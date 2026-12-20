@@ -6,7 +6,7 @@
     "features": {
     // moby: false = offizielles Docker statt Microsofts "Moby", das es für Debian trixie nicht gibt
     "ghcr.io/devcontainers/features/docker-in-docker:2": { "moby": false }
-  }
+  },
   // Wird einmal beim Erstellen ausgeführt: klont die Engine NEBEN dein Repo,
   // genau wie auf dem Mac. Dadurch funktioniert auch explore_base.py unverändert.
   "postCreateCommand": "git clone https://github.com/NathanNT/clash-battle-engine /workspaces/clash-battle-engine"
