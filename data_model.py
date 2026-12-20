@@ -188,6 +188,7 @@ def is_home_village(game_object: GameObject) -> bool:
             and not is_true(stats.get("EnabledByCalendar"))    # keine Event-Objekte
     )
 
+
 def highest_level(game_object: GameObject, limits: dict[str, int]) -> int:
     """Höchstes Level, bei dem JEDE Voraussetzung <= ihrem Limit ist (0 = keins).
 
@@ -293,6 +294,38 @@ def max_pet_level(pet: GameObject, town_hall: int) -> int:
 
 
 # ===========================================================================
+# Wie viele Gebäude/Fallen darf ein Rathaus haben? (Tabelle townhall_levels)
+# ===========================================================================
+
+@lru_cache(maxsize=None)
+def building_counts(town_hall: int) -> dict[str, int]:
+    """Anzahl je Gebäude/Falle bei diesem Rathaus, z. B. {"Cannon": 7, "Wall": 300, ...}.
+
+    In townhall_levels gibt es eine Datei pro Rathaus. Ihr Name ist die
+    Rathaus-Nummer als Text ("1" ... "19"). Jede Spalte mit einem
+    Gebäudenamen enthält die erlaubte Anzahl. Andere Spalten (AttackCost,
+    Loot-Werte ...) sind keine Gebäude. Wir behalten nur Spalten, deren Name
+    als Gebäude oder Falle existiert.
+
+    Annahme (noch zu prüfen): Ein leeres Feld bedeutet 0, nicht "wie vorher".
+    Der Selbsttest unten prüft das mit der Kanone bei Rathaus 19.
+    """
+    known_names = set(load_category("buildings")) | set(load_category("traps"))
+    folder = DATABASE / "townhall_levels"
+    for path in folder.glob("*.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data["identity"]["name"] != str(town_hall):
+            continue
+        fields = data["rows"][0]["raw_fields"]
+        return {
+            name: int(value)
+            for name, value in fields.items()
+            if name in known_names and str(value).isdigit() and int(value) > 0
+        }
+    raise KeyError(f"Rathaus {town_hall} nicht in townhall_levels gefunden")
+
+
+# ===========================================================================
 # Alles zusammen: Maximallevel für ein Rathaus
 # ===========================================================================
 
@@ -312,12 +345,20 @@ def town_hall_caps(town_hall: int) -> dict[str, dict[str, int]]:
         if level > 0:
             caps[group][name] = level
 
+    # Nur Gebäude und Fallen, die dieses Rathaus laut townhall_levels bauen darf.
+    # So fliegen Käfige, Tutorial-Kanone, alte Altäre, Event-Fallen usw. raus.
+    allowed = building_counts(town_hall)
+
     for building in load_category("buildings").values():
-        if is_home_village(building):
+        if building.name == "Town Hall":
+            # Sonderfall: Beim Rathaus bedeutet TownHallLevel "vorher nötiges Rathaus".
+            # Sein Level ist einfach das Rathaus-Level selbst.
+            caps["buildings"]["Town Hall"] = town_hall
+        elif building.name in allowed and is_home_village(building):
             add("buildings", building.name, max_building_level(building, town_hall))
 
     for trap in load_category("traps").values():
-        if is_home_village(trap):
+        if trap.name in allowed and is_home_village(trap):
             add("traps", trap.name, max_building_level(trap, town_hall))
 
     for troop in load_category("troops").values():
@@ -362,15 +403,21 @@ if __name__ == "__main__":
         ("Ballon RH 19", max_troop_level(find_object("troops", "Balloon"), 19), 14),
         ("Königin RH 7", max_hero_level(find_object("heroes", "Archer Queen"), 7), 0),
         ("Königin RH 19", max_hero_level(find_object("heroes", "Archer Queen"), 19), 115),
+        ("Kanone RH 19", building_counts(19).get("Cannon", 0) > 0, True),
+        ("Altar weg RH12", "Archer Queen Altar" in town_hall_caps(12)["buildings"], False),
+        ("Rathaus RH 12", town_hall_caps(12)["buildings"]["Town Hall"], 12),
     ]
     for label, actual, expected in checks:
         status = "OK  " if actual == expected else "FEHLER"
-        print(f"{status} {label:<14} ist {actual:>4}, erwartet {expected:>4}")
+        print(f"{status} {label:<14} ist {actual!s:>5}, erwartet {expected!s:>5}")
 
     # Übersicht für ein Rathaus. Vergleiche ein paar Werte mit dem Spiel/Wiki!
     town_hall = 12
     print(f"\nMaximallevel bei Rathaus {town_hall}:")
     for group, levels in town_hall_caps(town_hall).items():
         print(f"\n[{group}] {len(levels)} Einträge")
+        counts = building_counts(town_hall)
         for name, level in sorted(levels.items()):
-            print(f"  {name:<32} {level}")
+            # Bei Gebäuden und Fallen zusätzlich die erlaubte Anzahl anzeigen
+            count = f"  x{counts[name]}" if group in ("buildings", "traps") and name in counts else ""
+            print(f"  {name:<32} {level}{count}")
