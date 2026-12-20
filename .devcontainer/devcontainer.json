@@ -3,10 +3,10 @@
   "name": "coc-ai",
   // Fertiges Linux-Image von Microsoft mit Python 3.12 (die Engine braucht mindestens 3.11)
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
-  "features": {
-    // Docker im Container. Die Engine startet ihren Worker in einem eigenen Docker-Container.
-    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
-  },
+    "features": {
+    // moby: false = offizielles Docker statt Microsofts "Moby", das es für Debian trixie nicht gibt
+    "ghcr.io/devcontainers/features/docker-in-docker:2": { "moby": false }
+  }
   // Wird einmal beim Erstellen ausgeführt: klont die Engine NEBEN dein Repo,
   // genau wie auf dem Mac. Dadurch funktioniert auch explore_base.py unverändert.
   "postCreateCommand": "git clone https://github.com/NathanNT/clash-battle-engine /workspaces/clash-battle-engine"
