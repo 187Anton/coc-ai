@@ -297,32 +297,49 @@ def max_pet_level(pet: GameObject, town_hall: int) -> int:
 # Wie viele Gebäude/Fallen darf ein Rathaus haben? (Tabelle townhall_levels)
 # ===========================================================================
 
+@lru_cache(maxsize=1)
+def load_town_hall_table() -> dict[int, dict]:
+    """Alle Dateien aus townhall_levels laden: {Rathaus-Nummer: Spalten}.
+
+    Der Dateiname der Engine ist nicht nach Zahl sortiert ("10" kommt vor "2"),
+    deshalb nehmen wir die Nummer aus identity["name"].
+    """
+    table = {}
+    for path in (DATABASE / "townhall_levels").glob("*.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        name = data["identity"]["name"]
+        if str(name).isdigit():
+            table[int(name)] = data["rows"][0]["raw_fields"]
+    return table
+
+
 @lru_cache(maxsize=None)
 def building_counts(town_hall: int) -> dict[str, int]:
     """Anzahl je Gebäude/Falle bei diesem Rathaus, z. B. {"Cannon": 7, "Wall": 300, ...}.
 
-    In townhall_levels gibt es eine Datei pro Rathaus. Ihr Name ist die
-    Rathaus-Nummer als Text ("1" ... "19"). Jede Spalte mit einem
+    In townhall_levels gibt es eine Datei pro Rathaus. Jede Spalte mit einem
     Gebäudenamen enthält die erlaubte Anzahl. Andere Spalten (AttackCost,
-    Loot-Werte ...) sind keine Gebäude. Wir behalten nur Spalten, deren Name
-    als Gebäude oder Falle existiert.
+    Loot-Werte ...) sind keine Gebäude, die filtern wir über die bekannten Namen.
 
-    Annahme (noch zu prüfen): Ein leeres Feld bedeutet 0, nicht "wie vorher".
-    Der Selbsttest unten prüft das mit der Kanone bei Rathaus 19.
+    WICHTIG (von deinem Testlauf bestätigt): Ein leeres Feld heißt "wie beim
+    vorherigen Rathaus", genau wie bei den Level-Zeilen. Wir laufen deshalb von
+    Rathaus 1 bis zum gewünschten Rathaus hoch und merken uns jeden neuen Wert.
+    Steht irgendwann eine 0 drin (z. B. bei alten Altären), ist das Gebäude weg.
     """
+    table = load_town_hall_table()
+    if town_hall not in table:
+        raise KeyError(f"Rathaus {town_hall} nicht in townhall_levels gefunden")
+
     known_names = set(load_category("buildings")) | set(load_category("traps"))
-    folder = DATABASE / "townhall_levels"
-    for path in folder.glob("*.json"):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if data["identity"]["name"] != str(town_hall):
-            continue
-        fields = data["rows"][0]["raw_fields"]
-        return {
-            name: int(value)
-            for name, value in fields.items()
-            if name in known_names and str(value).isdigit() and int(value) > 0
-        }
-    raise KeyError(f"Rathaus {town_hall} nicht in townhall_levels gefunden")
+    current_counts: dict[str, int] = {}
+    for level in sorted(table):
+        if level > town_hall:
+            break
+        for name, value in table[level].items():
+            if name in known_names and str(value).isdigit():
+                current_counts[name] = int(value)   # neuer Wert überschreibt den alten
+
+    return {name: count for name, count in current_counts.items() if count > 0}
 
 
 # ===========================================================================
