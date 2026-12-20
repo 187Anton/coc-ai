@@ -1,6 +1,6 @@
 {
   // Name, der in Codespaces angezeigt wird
-  "name": "coc-ki",
+  "name": "coc-ai",
   // Fertiges Linux-Image von Microsoft mit Python 3.12 (die Engine braucht mindestens 3.11)
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
   "features": {
