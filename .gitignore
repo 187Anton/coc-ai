@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Große bzw. fremde Dateien, gehören nie ins Repo
+*.apk
+*.tar
+*.zip
+.idea/
