@@ -1,0 +1,25 @@
+diff --git a/tools/village-viewer/web/inference.js b/tools/village-viewer/web/inference.js
+index f1d7e3c..b18f203 100644
+--- a/tools/village-viewer/web/inference.js
++++ b/tools/village-viewer/web/inference.js
+@@ -213,8 +213,8 @@ function currentTroops() {
+   if (composition?.format_version !== 2) return (composition?.units ?? []).map(unit => ({
+     ...unit, level: troopPreview?.displayLevels?.[unit.source_id] ?? unit.level, kind: "troop"
+   }));
+-  return [["units", "troop"], ["heroes", "hero"], ["spells", "spell"], ["sieges", "siege"]]
+-    .flatMap(([group, kind]) => composition[group].map(unit => ({
++  return [["units", "troop"], ["heroes", "hero"], ["spells", "spell"], ["sieges", "siege"], ["squads", "squad"]]
++    .flatMap(([group, kind]) => (composition[group] ?? []).map(unit => ({
+       source_id: unit.id, level: unit.level, count: unit.count ?? 1, kind
+     })));
+ }
+@@ -1157,7 +1157,8 @@ async function loadExamples() {
+     const dataResponse = await api("/api/army-catalogue", {signal});
+     if (!dataResponse.ok) throw new Error();
+     const { groups } = await dataResponse.json();
+-    armyItems = Object.fromEntries([...groups.heroes, ...groups.spells, ...groups.sieges].map(unit => [unit.id, unit]));
++    armyItems = Object.fromEntries([...groups.heroes, ...groups.spells, ...groups.sieges, ...(groups.squads ?? [])]
++      .map(unit => [unit.id, unit]));
+     for (const item of [...groups.equipment, ...groups.pets]) {
+       attachmentCatalogue.set(item.id, item);
+       if (item.nativeId) attachmentCatalogue.set(item.nativeId, item);
