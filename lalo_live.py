@@ -1,49 +1,44 @@
 #!/usr/bin/env python3
-# lalo_live.py - Antons Lalo-Strategie als REGELN, die im Kampf reagieren (Schritt-Modus).
+# lalo_live.py (Version 4) - Antons Lalo-Strategie als REGELN, die im Kampf reagieren (Schritt-Modus).
 #
-# Grundsatz (Antons Regel, gilt ab jetzt immer):
-#   Taktik reagiert auf den Kampf, und zwar auf den Tick genau (16 ms),
-#   statt nach festen Sekunden.
+# Grundsatz (Antons Regel, gilt immer):
+#   Taktik reagiert auf den Kampf, auf den Tick genau (16 ms), statt nach festen Sekunden.
 #
-# Aufbau:
-#   - LaloController enthält deine Strategie als Regeln ("WENN ..., DANN ...").
-#     Jede Regel hat Stellschrauben (Parameter), z. B. "ab wie viel Flächenschaden
-#     wird der Wälzer gezündet". Die Suche findet die besten Werte.
-#   - Der Kampf läuft in kleinen Schritten (alle 8 Ticks = 0,128 s schauen wir hin).
-#     Wenn eine Regel etwas für einen bestimmten Tick plant (z. B. Erdbeben genau
-#     20 Ticks nach dem Riesenpfeil), springt die Schleife genau auf diesen Tick.
+# Neu in Version 4 (Antons Erklärung an der Basis, 21.12.):
+#   1. Helden-Auftakt wird VOR dem Kampf mit Probe-Kämpfen geplant (hero_planner.py):
+#      Drachenfürst-Start, Königin-Platz + Pfeil-Richtung und Erdbeben-Punkt nach zerstörtem WERT.
+#      Wert = Antons Rangliste (base_map.py): Feuerwerksturm > Multi-Inferno = Super-Magierturm
+#      = Clanburg > Luftabwehr.
+#   2. "Ecke leer" = keine VERTEIDIGUNG mehr nahe der Landestelle. Erst dann Hund + Ballons.
+#   3. Gift zuerst auf gegnerische Helden, die unsere Helden in der Ecke stören.
+#   4. Inferno-Drachen 3-8 s nach der Hauptlinie hinter die Ballons, etwas weg von der Ecke
+#      (in Laufrichtung), damit sie mit den Ballons mitfliegen.
+#   5. Ballons laufen den RING entlang (Richtung = Stellschraube). Seiten-Squads auf ÄUSSERE
+#      Gebäude vor der Ballonfront, damit die Ballons nicht nach außen abdriften.
+#   6. Beschützer (gegnerische Wächter-Truppe): Frost, wenn er nah an den Ballons ist,
+#      Totem HINTER ihn (Logger wirft dann vom Ballonpulk weg).
 #
-# Die Regeln (deine Beschreibung):
-#   R1 Trichter (Antons Erklärung): Ziel = eine gefährliche Luft-Verteidigung, die den "Ring
-#      des Kuchens" schließt. Drachenfürst auf der GEGENÜBERLIEGENDEN Seite, damit sein
-#      Raketenrucksack über die Mitte genau übers Ziel fliegt und er auf unserer Seite endet.
-#      Königin außen vor dem Ziel, ein paar Ticks später; dort steigen auch die Ballons ein.
-#   R2 Fähigkeiten: Raketenrucksack, WENN seine Linie (Position -> Mitte) nah am Ziel liegt.
-#      Riesenpfeil, WENN die Königin in Richtung Ziel schaut (Laufrichtung).
-#   R3 Erdbeben: aufs Ziel (+ evtl. gefährlichsten Nachbarn), ca. 1 s nach der SPÄTEREN
-#      Fähigkeit und schnell hintereinander, damit der Schaden gleichzeitig ankommt
-#      (sonst reparieren die Bauhütten dazwischen).
-#   R4 Hund + Wächter + Truppenwerfer: sobald die Erdbeben-Ziele zerstört sind
-#      (oder nach einer Höchstwartezeit), bei der gewählten Luftabwehr.
-#   R5 Hauptlinie: Squads kurz nach dem Hund, breit hinter dem Einstieg. Lakaienprinz dazu.
-#   R6 Seiten-Squads: einzeln auf Verteidigungen links/rechts, JEWEILS WENN die
-#      Hauptballons auf deren Höhe ankommen.
-#   R7 Wälzer: WENN die Ballons in 1 s mehr als X % ihres Lebens verlieren (Flächenschaden).
-#   R8 Frost: WENN mindestens N Ballons in Reichweite eines Infernos/Monoliths sind.
-#   R9 Wurzelzauber (Overgrowth): WENN die Ballons nahe genug an der Basismitte sind.
-#   R10 Gift: WENN mindestens 3 feindliche Truppen nahe bei den Ballons sind.
-#   R11 Eilzauber (Clanburg): nacheinander auf die Ballongruppe, wenn sie tiefer eindringt.
-#   R13 Totem (Köder): WENN Ballons gleich in Reichweite einer starken Luft-Verteidigung
-#      kommen, die nicht eingefroren ist, DANN Totem daneben (höchstens 2).
-#   Änderungen nach Antons Review (21.12.): Erdbeben gebündelt auf 1-2 benachbarte Gebäude,
-#   Wächter + Truppenwerfer mit der Hauptlinie statt mit dem Hund.
-#   R12 Aufräumen: Inferno-Drachen, Lakaien, Bogenschützen, WENN nur noch wenige Ballons
-#      leben oder alles verteilt ist und 5 s lang nichts mehr zerstört wurde.
+# Die Regeln:
+#   Auftakt (hero_planner.HeroOpening): Drachenfürst Tick 0; Raketenrucksack, sobald er da ist;
+#      Königin im selben Tick; Riesenpfeil, sobald sie in Plan-Richtung schaut; 3 Erdbeben ~1 s danach.
+#   R4  Hund allein zur Luftabwehr, WENN die Ecke keine Verteidigung mehr hat (oder Helden tot,
+#       oder Höchstwartezeit). Danach Hauptlinie.
+#   R5  Hauptlinie: Squads am Einstieg (Landestelle), Wächter + Lakaienprinz dazu, Truppenwerfer kurz danach.
+#   R6  Ring-Squads: einzeln auf äußere Gebäude vor der Front, WENN die Front nah genug dran ist.
+#   R7  Ewiger Wälzer: WENN die Ballons in 1 s mehr als X % Leben verlieren.
+#   R8  Frost: Multi-Inferno, Feuerwerksturm, Super-Magierturm, WENN genug Ballons in der Nähe.
+#   R9  Wurzelzauber auf die Mitte, WENN die Ballons nah dran sind.
+#   R10 Gift: a) gegnerische Helden nah an unseren Helden (vor den Ballons),
+#             b) sonst mind. 3 Clanburg-Truppen nah an den Ballons.
+#   R11 Eilzauber: nacheinander auf die Ballongruppe, je weiter sie den Ring entlang ist.
+#   R12 Aufräumen: Lakaien, Bogenschützen, restliche Squads, WENN kaum noch Ballons leben.
+#   R13 Totem neben starke Luft-Verteidigung (nicht eingefroren), WENN Ballons gleich in Reichweite.
+#   R14 Inferno-Drachen hinter den Ballons.
+#   R15 Beschützer: Frost / Totem dahinter.
 #
-# Aufruf (ohne Playground):
+# Aufruf:
 #     cd /workspaces/clash-battle-engine
-#     .tools/clash-playground-linux-venv/bin/python /workspaces/coc-ai/lalo_live.py
-#     ... --random 40 --improve 80 --workers 2
+#     .tools/clash-playground-linux-venv/bin/python /workspaces/coc-ai/lalo_live.py --random 40 --improve 80
 
 import argparse
 import csv
@@ -54,211 +49,141 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from engine_live import ENGINE_DIR, Engine, building_profiles, deployable, ticks
+from base_map import BUILDING_ID_OFFSET, BaseMap, cell_of, center, unit_vector
+from engine_live import ENGINE_DIR, Engine, guardian_types, ticks
+from hero_planner import OBSERVE_EVERY, HeroOpening, HeroPlanner, describe
 
 LAYOUT = ENGINE_DIR / "examples/villages/th19-7def0011b94c5d93.json"
 ARMY = ENGINE_DIR / "lalo_army.json"
-BUILDING_ID_OFFSET = 500_000_000   # Engine-ID eines Gebäudes = 500000000 + Platz in der Szene (local_replay.py)
 BALLOON = 4_000_005                # einzelner Ballon (Mitglied der Ballon-Squads)
-OBSERVE_EVERY = 8                  # alle 8 Ticks hinschauen
+HERO_TYPES = range(28_000_000, 29_000_000)
 
 # Stellschrauben: Name -> (kleinster, größter Wert). Ganze Zahlen.
 PARAMETER_RANGES = {
-    "funnel_target": (0, 7),       # R1: welche gefährliche Luft-Verteidigung rausgeschnitten wird
-                                   #     (0 = die mit der höchsten Luft-Gefahr, 1 = zweithöchste ...)
-    "duke_tolerance": (1, 6),      # R2: Raketenrucksack, wenn seine Linie (über die Mitte) so nah am Ziel liegt
-    "queen_delay": (0, 150),       # R1: Ticks nach dem Drachenfürst: Königin absetzen (Timing der beiden)
-    "queen_aim": (5, 45),          # R2: Riesenpfeil, wenn die Blickrichtung der Königin so genau (Grad) aufs Ziel zeigt
-    "quake_offset": (30, 100),     # R3: Ticks nach der späteren Fähigkeit bis zum 1. Erdbeben (62 = 1 s)
-    "quake_spacing": (0, 20),      # R3: Ticks zwischen den Erdbeben
-    "quake_split": (0, 1),         # R3: 0 = alle 3 auf das Ziel, 1 = 2 aufs Ziel + 1 auf den gefährlichsten Nachbarn
+    "plan_rank": (0, 2),           # welcher der 3 besten Helden-Pläne (0 = bester laut Probe)
+    "quake_offset": (30, 100),     # Ticks nach der späteren Fähigkeit bis zum 1. Erdbeben (62 = 1 s)
+    "quake_spacing": (0, 20),      # Ticks zwischen den Erdbeben
+    "corner_radius": (4, 12),      # R4: "Ecke" = Verteidigungen so nah (Felder) an der Landestelle
+    "corner_max_wait": (3, 30),    # R4: höchstens so viele Sekunden nach den Erdbeben auf die Ecke warten
     "hound_target": (0, 4),        # R4: welche Luftabwehr (0 = nächste zum Einstieg)
-    "hound_max_wait": (1, 12),     # R4: höchstens so viele Sekunden nach den Erdbeben warten
     "main_squads": (5, 8),         # R5: Squads in der Hauptlinie
     "main_spread": (1, 5),         # R5: Breite der Hauptlinie in Feldern
     "main_delay": (0, 120),        # R5: Ticks nach dem Hund
     "launcher_delay": (0, 120),    # R5: Ticks nach der Hauptlinie: Truppenwerfer
-    "totem_distance": (6, 14),     # R13: Totem, wenn Ballons so nah an einer starken Verteidigung sind
-    "side_trigger": (2, 12),       # R6: Seiten-Squad, wenn Ballons so viele Felder vor seinem Ziel sind
+    "ring_direction": (0, 1),      # R6: 0 = Ring in die eine Richtung, 1 = in die andere
+    "ring_spacing": (25, 90),      # R6: Grad zwischen zwei Ring-Squads
+    "ring_lead": (5, 45),          # R6: Ring-Squad, wenn die Front so viele Grad vor seinem Gebäude ist
+    "infdrag_delay": (3, 8),       # R14: Sekunden nach der Hauptlinie: Inferno-Drachen
+    "totem_distance": (6, 14),     # R13/R15: Totem, wenn Ballons so nah sind
     "tome_threshold": (3, 30),     # R7: Wälzer bei so viel % Ballon-Lebensverlust pro Sekunde
-    "freeze_balloons": (2, 10),    # R8: Frost, wenn so viele Ballons beim Inferno/Monolith sind
+    "freeze_balloons": (2, 10),    # R8/R15: Frost, wenn so viele Ballons in der Nähe sind
     "overgrowth_distance": (3, 12),# R9: Wurzel, wenn Ballons so nah an der Mitte sind
-    "haste_depth": (3, 15),        # R11: erster Eilzauber, wenn Ballons so tief in der Basis sind
+    "haste_progress": (10, 90),    # R11: erster Eilzauber nach so viel Grad Ring-Weg, dann alle 30°
     "cleanup_balloons": (0, 6),    # R12: Aufräumen, wenn nur noch so wenige Ballons leben
 }
 
-# Antons Wissen (siehe Thread 21.12.): Monolith ist gegen Spam-Armeen nicht so gefährlich,
-# Zauberturm einfrieren bringt nichts (löst auch beim Zerstören aus).
-# Frost gehört auf Multi-Inferno, Feuerwerksturm (Firecracker) und Super-Magierturm.
 TOTEM_TARGETS = {"Air Defense", "Inferno Tower", "Firecracker Tower", "Super Wizard Tower", "Wizard Tower"}
-FREEZE_NAMES = {"Firecracker Tower", "Super Wizard Tower"}       # + Inferno nur im Multi-Modus
-SIDE_TARGETS = {"Air Defense", "Air Sweeper", "Inferno Tower", "X-Bow", "Multi Archer Tower", "Ricochet Cannon",
-                "Wizard Tower", "Super Wizard Tower", "Firespitter", "Spell Tower", "Monolith", "Revenge Tower",
-                "Firecracker Tower", "Spiky Tower"}
-
-
-def center(item):
-    return item["x"] + (item["width"] or 1) / 2, item["y"] + (item["height"] or 1) / 2
-
-
-def cell_of(point):
-    """Kommazahl-Punkt -> Feld (x, y) innerhalb der Karte 0..49."""
-    return tuple(min(49, max(0, round(value))) for value in point)
-
-
-class BaseMap:
-    """Basis-Geometrie, einmal pro Basis berechnet."""
-
-    def __init__(self, scene):
-        self.buildings = [item for item in scene["objects"] if item["kind"] not in ("wall", "trap") and item["hitpoints"]]
-        centers = [center(item) for item in self.buildings]
-        self.center = (sum(x for x, _ in centers) / len(centers), sum(y for _, y in centers) / len(centers))
-        # Erlaubte Absetzfelder nahe der roten Zone
-        free = {(x, y) for x in range(50) for y in range(50) if deployable(scene, x + 0.5, y + 0.5)}
-        self.cells = [(x, y) for x, y in free
-                      if any((x + dx, y + dy) not in free for dx in (-2, 0, 2) for dy in (-2, 0, 2))] or list(free)
-        # Kampfwerte aus den Spieldaten (Reichweite, Luft/Boden, DPS, Flächenradius, Modus)
-        self.profiles = building_profiles(scene)
-
-    def air_threat(self, item):
-        """Wie gefährlich ist ein Gebäude für Ballons? Luft-DPS, Flächenschaden zählt stark.
-
-        Grobe Formel (später verfeinern): DPS x (1 + 2 x Flächenradius). Multi-Inferno x3,
-        weil es viele Ballons gleichzeitig trifft."""
-        profile = self.profiles.get(item["id"], {})
-        if not profile.get("air"):
-            return 0
-        threat = profile.get("dps", 0) * (1 + 2 * profile.get("splash", 0))
-        if profile.get("mode") == "multi":
-            threat *= 3
-        return threat
-
-    def is_freeze_target(self, item):
-        mode = self.profiles.get(item["id"], {}).get("mode")
-        return item["name"] in FREEZE_NAMES or (item["name"] == "Inferno Tower" and mode == "multi")
-
-    def nearest_cell(self, point):
-        return min(self.cells, key=lambda cell: math.dist(cell, point))
-
-    def opposite_cell(self, target):
-        """Absetzfeld auf der GEGENÜBERLIEGENDEN Seite: Linie Feld -> Mitte -> Ziel.
-
-        Für den Drachenfürst: Sein Raketenrucksack fliegt von ihm aus über die Mitte zur
-        anderen Seite. Steht er hier, liegt das Ziel auf seiner Fluglinie."""
-        cx, cy = self.center
-        tx, ty = target
-        far = (2 * cx - tx, 2 * cy - ty)       # Ziel an der Mitte gespiegelt
-        behind = [cell for cell in self.cells
-                  if (cell[0] - cx) * (tx - cx) + (cell[1] - cy) * (ty - cy) < 0
-                  and self.line_distance(cell, target, far) < 2.5]
-        return min(behind, key=lambda cell: math.dist(cell, self.center)) if behind else self.nearest_cell(far)
-
-    @staticmethod
-    def line_distance(point, start, end):
-        """Abstand eines Punktes von der Strecke start->end."""
-        (px, py), (ax, ay), (bx, by) = point, start, end
-        length = math.dist(start, end) or 1
-        return abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / length
 
 
 class LaloController:
     """Spielt einen Kampf nach Antons Regeln. Ein Objekt pro Kampf."""
 
-    def __init__(self, params, battle, base, ids):
+    def __init__(self, params, battle, base, ids, plans, guardians):
         self.p, self.battle, self.base, self.ids = params, battle, base, ids
-        # R1: Das Ziel des Trichters = eine gefährliche Luft-Verteidigung ("Kuchenstück rausschneiden")
-        threats = sorted((item for item in base.buildings if base.air_threat(item) > 0),
-                         key=base.air_threat, reverse=True)[:8] or base.buildings
-        self.funnel_target = threats[params["funnel_target"] % len(threats)]
-        target_point = center(self.funnel_target)
-        # Königin außen vor dem Ziel, Blick nach innen. Dort steigen auch die Ballons ein.
-        self.queen_cell = base.nearest_cell(target_point)
-        self.entry = self.queen_cell
-        # Drachenfürst gegenüber: seine Linie über die Mitte endet beim Ziel, also auf UNSERER Seite
-        self.duke_cell = base.opposite_cell(target_point)
-        self.ability_ticks = {}
-        self.last_position = {}        # Einheit -> (x, y) beim letzten Schritt, für die Blickrichtung
-        self.direction = self._unit(base.center[0] - self.entry[0], base.center[1] - self.entry[1])
-        self.scheduled = []           # geplante Aktionen: (tick, Funktion)
-        self.done = set()             # welche einmaligen Regeln schon ausgelöst wurden
-        self.balloon_history = []     # (tick, Ballon-Leben) für die Wälzer-Regel
-        self.start_actor_ids = None   # Einheiten, die schon bei Tick 0 da sind (= Verteidiger)
+        self.plan = dict(plans[params["plan_rank"] % len(plans)], ids=ids,
+                         quake_offset=params["quake_offset"], quake_spacing=params["quake_spacing"])
+        self.guardians = guardians
         self.log = []                 # was wann passiert ist (zum Nachvollziehen)
-        # Gebäude auf der Linie Einstieg -> Mitte, nach Tiefe sortiert
-        # R3: Erdbeben gebündelt aufs Trichter-Ziel, bei "split" eins auf den gefährlichsten Nachbarn
-        main_target = self.funnel_target
-        neighbours = sorted((item for item in base.buildings if item is not main_target
-                             and math.dist(center(item), center(main_target)) < 6),
-                            key=lambda item: (-base.air_threat(item), math.dist(center(item), center(main_target))))
-        second = neighbours[0] if params["quake_split"] and neighbours else main_target
-        self.quake_targets = [main_target, main_target, second]   # 3 Erdbeben
-        self.first_target = main_target
-        # Luftabwehren nach Abstand zum Einstieg
+        self.scheduled = []           # geplante Aktionen: (Tick, Funktion, Name)
+        self.done = set()             # welche einmaligen Regeln schon ausgelöst wurden
+        self.balloon_history = []     # (Tick, Ballon-Leben) für den Wälzer
+        self.start_ids = {actor["id"] for actor in battle.state.get("actors", [])}
+        self.opening = HeroOpening(battle, base, self.plan, self.start_ids, self.log)
+        # Einstieg der Ballons = Absetzfeld bei der Landestelle des Drachenfürsten (das geräumte Kuchenstück)
+        self.landing = tuple(self.plan["duke_landing"])
+        self.entry = base.nearest_cell(self.landing)
+        # Ring: Winkel um die Mitte. sign = +1 oder -1 je nach Laufrichtung
+        self.ring_sign = 1 if params["ring_direction"] == 0 else -1
+        self.entry_angle = base.ring_angle(self.entry)
+        # R4: Verteidigungen in der Ecke (nahe der Landestelle)
+        self.corner = [item for item in base.buildings if base.is_defense(item)
+                       and math.dist(center(item), self.landing) <= params["corner_radius"]]
+        # R4: Luftabwehren nach Abstand zum Einstieg
         defenses = sorted((item for item in base.buildings if item["name"] == "Air Defense"),
                           key=lambda item: math.dist(center(item), self.entry))
-        self.hound_target = defenses[params["hound_target"] % len(defenses)] if defenses else self.first_target
-        # Seitenziele: links/rechts der Linie, nach Tiefe sortiert
-        self.side_targets = sorted((item for item in base.buildings if item["name"] in SIDE_TARGETS
-                                    and 4 < abs(self._side(center(item))) < 16),
-                                   key=lambda item: self._depth(center(item)))
-        self.freeze_targets = [item for item in base.buildings if base.is_freeze_target(item)]
+        self.hound_target = defenses[params["hound_target"] % len(defenses)] if defenses else None
+        # R6: Ring-Gebäude = äußere Gebäude (nicht in der Ecke), nach Ring-Weg sortiert, im Abstand ring_spacing
+        outer = sorted((item for item in base.buildings
+                        if math.dist(center(item), base.center) >= 0.55 * base.radius
+                        and math.dist(center(item), self.landing) > params["corner_radius"]),
+                       key=lambda item: self._progress(center(item)))
+        self.ring_targets, last = [], 0.0
+        for item in outer:
+            progress = self._progress(center(item))
+            if progress - last >= params["ring_spacing"] and progress < 330:
+                self.ring_targets.append(item)
+                last = progress
+        self.freeze_targets = [item for item in base.buildings
+                               if item["name"] in ("Firecracker Tower", "Super Wizard Tower") or base.is_multi_inferno(item)]
+        self.totem_targets = [item for item in base.buildings if item["name"] in TOTEM_TARGETS]
         self.squads_left = 16
         self.hastes_cast = 0
         self.totems_cast = 0
-        self.totem_used = set()
-        self.totem_targets = [item for item in base.buildings if item["name"] in TOTEM_TARGETS]
+        self.freezes_cast = 0
         self.max_balloons_seen = 0
-        self.main_tick = 0
-        self.quakes_cast_tick = None
+        self.main_tick = None
+        self.front = 0.0              # R6/R11: wie weit die Ballonfront den Ring entlang ist (Grad)
 
-    # --- kleine Geometrie-Helfer --------------------------------------------------
-    @staticmethod
-    def _unit(dx, dy):
-        length = math.hypot(dx, dy) or 1
-        return dx / length, dy / length
-
-    def _depth(self, point):
-        """Wie weit liegt ein Punkt auf der Linie Richtung Mitte (in Feldern)?"""
-        return (point[0] - self.entry[0]) * self.direction[0] + (point[1] - self.entry[1]) * self.direction[1]
-
-    def _side(self, point):
-        """Wie weit liegt ein Punkt seitlich der Linie (negativ = links)?"""
-        return (point[0] - self.entry[0]) * -self.direction[1] + (point[1] - self.entry[1]) * self.direction[0]
+    # --- Helfer -----------------------------------------------------------------
+    def _progress(self, point):
+        """Wie weit (in Grad, 0-360) liegt ein Punkt den Ring entlang, ab dem Einstieg, in Laufrichtung?"""
+        difference = (self.base.ring_angle(point) - self.entry_angle) * self.ring_sign
+        return math.degrees(difference) % 360
 
     def _alive(self, item, state):
         row = state["buildings"].get(BUILDING_ID_OFFSET + item["id"])
         return row is not None and row[1] > 0
 
-    def _attackers(self, state):
-        """Unsere Einheiten. Mit Team-Info sicher, sonst: alles, was bei Tick 0 noch nicht da war."""
-        actors = [actor for actor in state.get("actors", []) if actor["hp"] > 0]
-        if actors and actors[0]["team"] is not None:
-            return [actor for actor in actors if actor["team"] == 0]
-        return [actor for actor in actors if actor["id"] not in self.start_actor_ids]
+    def _team(self, state, team):
+        """Lebende Einheiten eines Teams (0 = wir, 1 = Verteidiger). Ohne Team-Info: nach Start-IDs."""
+        result = []
+        for actor in state.get("actors", []):
+            if actor["hp"] <= 0:
+                continue
+            side = actor["team"] if actor["team"] is not None else (1 if actor["id"] in self.start_ids else 0)
+            if side == team:
+                result.append(actor)
+        return result
+
+    def _is_guardian(self, actor):
+        if self.guardians:
+            return actor["data_id"] in self.guardians
+        # Ersatzregel: Verteidiger-Truppe mit sehr viel Leben (kein Held)
+        return actor["data_id"] not in HERO_TYPES and actor["max_hp"] >= 4000
 
     def _schedule(self, tick, action, name):
         self.scheduled.append((tick, action, name))
 
+    def _spell(self, name, point, text):
+        self.battle.deploy("spell", self.ids[name], *cell_of(point))
+        self.log.append((self.battle.tick, text))
+
     # --- Hauptschleife -------------------------------------------------------------
     def run(self):
         battle = self.battle
+        self.opening.start()
         state = battle.state
-        self.start_actor_ids = {actor["id"] for actor in state.get("actors", [])}
-        # R1: Drachenfürst gegenüber, Königin queen_delay Ticks später vor dem Ziel
-        battle.deploy("hero", "Dragon Duke", *self.duke_cell)
-        self.log.append((battle.tick, f"Drachenfürst bei {self.duke_cell} (Ziel: {self.funnel_target['name']} "
-                                      f"bei {cell_of(center(self.funnel_target))})"))
-        self._schedule(battle.tick + self.p["queen_delay"] + 1,
-                       lambda: battle.deploy("hero", "Archer Queen", *self.queen_cell),
-                       f"Königin bei {self.queen_cell}")
         last_destruction, last_change = 0, 0
         while not battle.finished():
-            # nächster Tick: in 8 Ticks oder früher, falls etwas geplant ist
+            # nächster Tick: in 8 Ticks oder früher, falls etwas geplant ist (genau wie im Probe-Kampf)
             target = battle.tick + OBSERVE_EVERY
-            if self.scheduled:
-                target = min(target, min(tick for tick, _, _ in self.scheduled))
+            planned = [tick for tick, _, _ in self.scheduled]
+            if self.opening.next_tick() is not None:
+                planned.append(self.opening.next_tick())
+            if planned:
+                target = min(target, min(planned))
             state = battle.step_to(max(target, battle.tick + 1))
-            # geplante Aktionen ausführen, deren Tick erreicht ist
+            self.opening.update(state)              # Helden-Auftakt (wie geplant)
             due = [entry for entry in self.scheduled if entry[0] <= battle.tick]
             self.scheduled = [entry for entry in self.scheduled if entry[0] > battle.tick]
             for _, action, name in due:
@@ -273,194 +198,192 @@ class LaloController:
         return state
 
     def apply_rules(self, state):
-        battle, p, done = self.battle, self.p, self.done
-        attackers = self._attackers(state)
-        balloons = [actor for actor in attackers if actor["data_id"] == BALLOON]
-        queen = next((actor for actor in attackers if actor["data_id"] == 28_000_001), None)
-        duke = next((actor for actor in attackers if actor["data_id"] == 28_000_007), None)
-        target_point = center(self.funnel_target)
+        battle, p, done, tick = self.battle, self.p, self.done, self.battle.tick
+        ours = self._team(state, 0)
+        enemies = self._team(state, 1)
+        balloons = [actor for actor in ours if actor["data_id"] == BALLOON]
+        our_heroes = [actor for actor in ours if actor["data_id"] in HERO_TYPES]
+        main = "main" in done
+        quakes_tick = self.opening.ticks.get("quakes")
 
-        # R2a: Raketenrucksack, WENN die Linie Drachenfürst -> Mitte nah genug am Ziel vorbeigeht
-        if duke and "duke_ability" not in done:
-            miss = BaseMap.line_distance(target_point, (duke["x"], duke["y"]), self.base.center)
-            timeout = battle.tick > ticks(8)
-            if miss <= p["duke_tolerance"] or timeout:
-                battle.ability("Dragon Duke")
-                done.add("duke_ability")
-                self.ability_ticks["duke"] = battle.tick
-                reason = f"Linie {miss:.1f} Felder am Ziel vorbei" if not timeout else "Höchstzeit 8 s"
-                self.log.append((battle.tick, f"Raketenrucksack ({reason})"))
+        # R10a: Gift auf gegnerische Helden, die unsere Helden in der Ecke stören (vor den Ballons)
+        if "poison" not in done and not main and our_heroes:
+            near = [enemy for enemy in enemies if enemy["data_id"] in HERO_TYPES
+                    and min(math.dist((enemy["x"], enemy["y"]), (hero["x"], hero["y"])) for hero in our_heroes) < 6]
+            if near:
+                spot = (sum(e["x"] for e in near) / len(near), sum(e["y"] for e in near) / len(near))
+                self._spell("Poison", spot, "Gift auf gegnerische Helden (Unterstützung in der Ecke)")
+                done.add("poison")
 
-        # R2b: Riesenpfeil, WENN die Königin Richtung Ziel schaut (Blickrichtung = ihre Laufrichtung)
-        if queen and "queen_ability" not in done:
-            previous = self.last_position.get(queen["id"])
-            self.last_position[queen["id"]] = (queen["x"], queen["y"])
-            aim_error = None
-            if previous and math.dist(previous, (queen["x"], queen["y"])) > 0.05:
-                heading = math.atan2(queen["y"] - previous[1], queen["x"] - previous[0])
-                wanted = math.atan2(target_point[1] - queen["y"], target_point[0] - queen["x"])
-                aim_error = abs(math.degrees(math.atan2(math.sin(heading - wanted), math.cos(heading - wanted))))
-            timeout = battle.tick > ticks(10)
-            if (aim_error is not None and aim_error <= p["queen_aim"]) or timeout:
-                battle.ability("Archer Queen")
-                done.add("queen_ability")
-                self.ability_ticks["queen"] = battle.tick
-                reason = f"zielt {aim_error:.0f}° genau" if aim_error is not None and not timeout else "Höchstzeit 10 s"
-                self.log.append((battle.tick, f"Riesenpfeil ({reason})"))
-
-        # R3: Erdbeben, sobald BEIDE Fähigkeiten laufen: quake_offset Ticks nach der späteren
-        if "abilities" not in done and len(self.ability_ticks) == 2:
-            done.add("abilities")
-            start = max(self.ability_ticks.values())
-            for number, building in enumerate(self.quake_targets):
-                tick = start + p["quake_offset"] + number * p["quake_spacing"]
-                cell = cell_of(center(building))
-                self._schedule(tick, lambda cell=cell: battle.deploy("spell", self.ids["Earthquake"], *cell),
-                               f"Erdbeben auf {building['name']} {cell}")
-            self.quakes_cast_tick = start + p["quake_offset"] + 2 * p["quake_spacing"]
-
-        # R4: Lavahund allein, wenn die Erdbeben-Ziele weg sind (oder Höchstwartezeit)
-        if "hound" not in done and self.quakes_cast_tick is not None and battle.tick > self.quakes_cast_tick:
-            cleared = not any(self._alive(item, state) for item in self.quake_targets)
-            if cleared or battle.tick > self.quakes_cast_tick + ticks(p["hound_max_wait"]):
-                cell = self.base.nearest_cell(center(self.hound_target))
-                battle.deploy("troop", self.ids["Lava Hound"], *cell)
+        # R4: Ecke ohne Verteidigung? Erst DANN Lavahund (allein zur Luftabwehr), danach die Hauptlinie.
+        if "hound" not in done and quakes_tick is not None and tick > quakes_tick:
+            corner_left = [item for item in self.corner if self._alive(item, state)]
+            heroes_dead = not our_heroes
+            waited_out = tick > quakes_tick + ticks(p["corner_max_wait"])
+            if not corner_left or heroes_dead or waited_out:
+                reason = ("Ecke ohne Verteidigung" if not corner_left else "Helden tot" if heroes_dead
+                          else f"Höchstwartezeit, noch {len(corner_left)} Verteidigungen in der Ecke")
                 done.add("hound")
-                self.log.append((battle.tick, f"Lavahund auf {self.hound_target['name']} bei {cell}"))
-                self._schedule(battle.tick + p["main_delay"] + 1, self.deploy_main_line, "Hauptlinie")
+                if self.hound_target is not None:
+                    cell = self.base.nearest_cell(center(self.hound_target))
+                    battle.deploy("troop", self.ids["Lava Hound"], *cell)
+                    self.log.append((tick, f"Lavahund auf {self.hound_target['name']} bei {cell} ({reason})"))
+                self._schedule(tick + p["main_delay"] + 1, self.deploy_main_line, "Hauptlinie")
 
-        # R6: Seiten-Squads, wenn die Hauptballons auf Höhe ihres Ziels ankommen
-        if "main" in done and balloons and self.side_targets and self.squads_left > 0:
-            front = max(self._depth((actor["x"], actor["y"])) for actor in balloons)
-            target = self.side_targets[0]
-            if front >= self._depth(center(target)) - p["side_trigger"]:
-                self.side_targets.pop(0)
-                if self._alive(target, state):
-                    cell = self.base.nearest_cell(center(target))
-                    battle.deploy("squad", self.ids["Balloon Squad"], *cell)
-                    self.squads_left -= 1
-                    self.log.append((battle.tick, f"Seiten-Squad auf {target['name']}"))
+        if not main:
+            return
+
+        # Ring-Weg der Ballonfront (wie weit sind die vordersten Ballons den Ring entlang?)
+        # Nur Ballons außerhalb der Mitte zählen: nahe der Mitte springt der Winkel wild hin und her.
+        # Ausreißer in die falsche Richtung (> 300°) ignorieren. Die Front darf pro Schritt höchstens
+        # 2° wachsen (ein Ballon schafft in 0,128 s viel weniger), damit ein Sprung nicht alle
+        # Ring-Squads und Eilzauber auf einmal auslöst.
+        progresses = [self._progress((actor["x"], actor["y"])) for actor in balloons
+                      if math.dist((actor["x"], actor["y"]), self.base.center) >= 0.35 * self.base.radius]
+        leading = max((value for value in progresses if value < 300), default=self.front)
+        self.front = max(self.front, min(leading, self.front + 2))
+        front = self.front
+        middle = ((sum(a["x"] for a in balloons) / len(balloons), sum(a["y"] for a in balloons) / len(balloons))
+                  if balloons else None)
+
+        # R6: Ring-Squads auf äußere Gebäude vor der Front
+        while self.ring_targets and self.squads_left > 0 and balloons:
+            target = self.ring_targets[0]
+            if front < self._progress(center(target)) - p["ring_lead"]:
+                break
+            self.ring_targets.pop(0)
+            if self._alive(target, state):
+                cell = self.base.nearest_cell(center(target))
+                battle.deploy("squad", self.ids["Balloon Squad"], *cell)
+                self.squads_left -= 1
+                self.log.append((tick, f"Ring-Squad auf {target['name']} ({self._progress(center(target)):.0f}°)"))
 
         # R7: Wälzer bei starkem Flächenschaden auf die Ballons
         if balloons:
             total = sum(actor["hp"] for actor in balloons)
             maximum = sum(actor["max_hp"] for actor in balloons) or 1
-            self.balloon_history.append((battle.tick, total))
-            # Lebensverlust in der letzten Sekunde (62 Ticks)
-            old = [hp for tick, hp in self.balloon_history if tick <= battle.tick - 62]
-            if "tome" not in done and "main" in done and old and (old[-1] - total) / maximum * 100 >= p["tome_threshold"]:
+            self.balloon_history.append((tick, total))
+            old = [hp for old_tick, hp in self.balloon_history if old_tick <= tick - 62]
+            if "tome" not in done and old and (old[-1] - total) / maximum * 100 >= p["tome_threshold"]:
                 battle.ability("Grand Warden")
                 done.add("tome")
-                self.log.append((battle.tick, "Ewiger Wälzer (Flächenschaden)"))
+                self.log.append((tick, "Ewiger Wälzer (Flächenschaden)"))
 
-        # R8: Frost auf Inferno/Monolith, wenn genug Ballons in Reichweite (ca. 7 Felder)
-        freezes = sum(1 for name in done if name.startswith("freeze"))
-        if "main" in done and balloons and freezes < 3:
+        # R15: Beschützer nah an den Ballons -> Frost; sonst Totem HINTER ihn
+        for guardian in (enemy for enemy in enemies if self._is_guardian(enemy)):
+            position = (guardian["x"], guardian["y"])
+            close = sum(1 for actor in balloons if math.dist((actor["x"], actor["y"]), position) < 6)
+            key = f"guardian-freeze-{guardian['id']}"
+            if close >= p["freeze_balloons"] and key not in done and self.freezes_cast < 3:
+                self._spell("Freeze", position, "Frost auf den Beschützer")
+                done.add(key)
+                self.freezes_cast += 1
+            elif middle and self.totems_cast < 2 and f"guardian-totem-{guardian['id']}" not in done \
+                    and math.dist(position, middle) <= p["totem_distance"]:
+                away = unit_vector(position[0] - middle[0], position[1] - middle[1])
+                self._spell("Totem Spell", (position[0] + 3 * away[0], position[1] + 3 * away[1]),
+                            "Totem hinter den Beschützer")
+                done.add(f"guardian-totem-{guardian['id']}")
+                self.totems_cast += 1
+
+        # R8: Frost auf Multi-Inferno / Feuerwerksturm / Super-Magierturm, wenn genug Ballons dort sind
+        if balloons and self.freezes_cast < 3:
             for item in self.freeze_targets:
                 key = f"freeze-{item['id']}"
                 if key in done or not self._alive(item, state):
                     continue
                 close = sum(1 for actor in balloons if math.dist((actor["x"], actor["y"]), center(item)) < 7)
                 if close >= p["freeze_balloons"]:
-                    battle.deploy("spell", self.ids["Freeze"], *cell_of(center(item)))
+                    self._spell("Freeze", center(item), f"Frost auf {item['name']}")
                     done.add(key)
-                    self.log.append((battle.tick, f"Frost auf {item['name']}"))
+                    self.freezes_cast += 1
                     break
 
         # R9: Wurzelzauber auf die Mitte, wenn die Ballons nah genug dran sind
-        if "main" in done and balloons and "overgrowth" not in done:
+        if balloons and "overgrowth" not in done:
             closest = min(math.dist((actor["x"], actor["y"]), self.base.center) for actor in balloons)
             if closest <= p["overgrowth_distance"]:
-                battle.deploy("spell", self.ids["Overgrowth"], *cell_of(self.base.center))
+                self._spell("Overgrowth", self.base.center, "Wurzelzauber auf die Mitte")
                 done.add("overgrowth")
-                self.log.append((battle.tick, "Wurzelzauber auf die Mitte"))
 
-        # R10: Gift auf feindliche Truppen nahe den Ballons
-        if "main" in done and balloons and "poison" not in done and state.get("actors") and state["actors"][0]["team"] is not None:
-            enemies = [actor for actor in state["actors"] if actor["team"] == 1 and actor["hp"] > 0
-                       and actor["data_id"] < 28_000_000]   # keine Helden
-            near = [actor for actor in enemies
-                    if min(math.dist((actor["x"], actor["y"]), (b["x"], b["y"])) for b in balloons) < 5]
+        # R10b: Gift auf Clanburg-Truppen nahe den Ballons (falls noch nicht für Helden benutzt)
+        if balloons and "poison" not in done:
+            troops = [enemy for enemy in enemies if enemy["data_id"] not in HERO_TYPES and not self._is_guardian(enemy)]
+            near = [enemy for enemy in troops
+                    if min(math.dist((enemy["x"], enemy["y"]), (b["x"], b["y"])) for b in balloons) < 5]
             if len(near) >= 3:
-                spot = cell_of((sum(a["x"] for a in near) / len(near), sum(a["y"] for a in near) / len(near)))
-                battle.deploy("spell", self.ids["Poison"], *spot)
+                spot = (sum(e["x"] for e in near) / len(near), sum(e["y"] for e in near) / len(near))
+                self._spell("Poison", spot, "Gift auf Clanburg-Truppen")
                 done.add("poison")
-                self.log.append((battle.tick, "Gift auf Clanburg-Truppen"))
 
-        # R11: Eilzauber auf die Ballongruppe, je 3 Felder tiefer der nächste
-        if balloons and "main" in done and self.hastes_cast < 4:
-            positions = [(actor["x"], actor["y"]) for actor in balloons]
-            middle = (sum(x for x, _ in positions) / len(positions), sum(y for _, y in positions) / len(positions))
-            if self._depth(middle) >= p["haste_depth"] + 3 * self.hastes_cast:
-                battle.deploy("spell", self.ids["Haste"], *cell_of(middle))
-                self.hastes_cast += 1
-                self.log.append((battle.tick, f"Eilzauber {self.hastes_cast}"))
+        # R11: Eilzauber auf die Ballongruppe, je 30° weiter den Ring entlang der nächste
+        if middle and self.hastes_cast < 4 and front >= p["haste_progress"] + 30 * self.hastes_cast:
+            self.hastes_cast += 1
+            self._spell("Haste", middle, f"Eilzauber {self.hastes_cast}")
 
         # R13: Totem neben starke Luft-Verteidigung, bevor die Ballons in Reichweite kommen
-        if "main" in done and balloons and self.totems_cast < 2:
+        if balloons and self.totems_cast < 2:
             for item in self.totem_targets:
-                if item["id"] in self.totem_used or not self._alive(item, state):
+                if f"totem-{item['id']}" in done or f"freeze-{item['id']}" in done or not self._alive(item, state):
                     continue
-                if f"freeze-{item['id']}" in done:
-                    continue        # eingefroren -> Totem unnötig
                 nearest = min(balloons, key=lambda actor: math.dist((actor["x"], actor["y"]), center(item)))
-                distance = math.dist((nearest["x"], nearest["y"]), center(item))
-                if distance <= p["totem_distance"]:
-                    # 2 Felder vom Gebäude Richtung Ballons: dort lenkt er das Feuer ab
+                if math.dist((nearest["x"], nearest["y"]), center(item)) <= p["totem_distance"]:
                     cx, cy = center(item)
-                    dx, dy = self._unit(nearest["x"] - cx, nearest["y"] - cy)
-                    battle.deploy("spell", self.ids["Totem Spell"], *cell_of((cx + 2 * dx, cy + 2 * dy)))
-                    self.totem_used.add(item["id"])
+                    dx, dy = unit_vector(nearest["x"] - cx, nearest["y"] - cy)
+                    self._spell("Totem Spell", (cx + 2 * dx, cy + 2 * dy), f"Totem neben {item['name']}")
+                    done.add(f"totem-{item['id']}")
                     self.totems_cast += 1
-                    self.log.append((battle.tick, f"Totem neben {item['name']}"))
                     break
 
-        # R12: Aufräumen (erst wenn Ballons überhaupt schon da waren und mindestens 5 s nach der Hauptlinie)
+        # R12: Aufräumen (erst wenn Ballons schon da waren und mind. 5 s nach der Hauptlinie)
         self.max_balloons_seen = max(self.max_balloons_seen, len(balloons))
-        if ("cleanup" not in done and "main" in done and self.max_balloons_seen > 0
-                and battle.tick > self.main_tick + ticks(5)):
-            few = len(balloons) <= p["cleanup_balloons"]
-            if few or (self.squads_left == 0 and battle.tick > ticks(60)):
-                cell = self.entry
-                # Jeder Befehl setzt EINE Einheit ab, darum pro Truppe so oft wie in der Armee
-                for name, count in (("Inferno Dragon", 3), ("Minion", 4), ("Archer", 3)):
-                    for _ in range(count):
-                        battle.deploy("troop", self.ids[name], *cell)
-                # Rest der Squads auch noch rein
+        if "cleanup" not in done and self.max_balloons_seen > 0 and tick > self.main_tick + ticks(5):
+            if len(balloons) <= p["cleanup_balloons"] or (self.squads_left == 0 and tick > ticks(60)):
+                for name, count in (("Minion", 4), ("Archer", 3)):
+                    for _ in range(count):           # jeder Befehl setzt EINE Einheit ab
+                        battle.deploy("troop", self.ids[name], *self.entry)
                 while self.squads_left > 0:
-                    battle.deploy("squad", self.ids["Balloon Squad"], *cell)
+                    battle.deploy("squad", self.ids["Balloon Squad"], *self.entry)
                     self.squads_left -= 1
                 done.add("cleanup")
-                self.log.append((battle.tick, "Aufräumen"))
+                self.log.append((tick, "Aufräumen"))
 
     def deploy_main_line(self):
-        """R5: Hauptlinie quer zur Angriffsrichtung verteilt, dazu der Lakaienprinz."""
+        """R5: Hauptlinie quer zur Richtung Mitte am Einstieg, dazu Wächter + Lakaienprinz."""
+        direction = unit_vector(self.base.center[0] - self.entry[0], self.base.center[1] - self.entry[1])
         count = self.p["main_squads"]
         for index in range(count):
             side = (index / max(1, count - 1) * 2 - 1) * self.p["main_spread"]
-            point = (self.entry[0] - self.direction[1] * side, self.entry[1] + self.direction[0] * side)
+            point = (self.entry[0] - direction[1] * side, self.entry[1] + direction[0] * side)
             self.battle.deploy("squad", self.ids["Balloon Squad"], *self.base.nearest_cell(point))
         self.squads_left -= count
-        # Wächter + Lakaienprinz MIT der Hauptlinie (Antons Review)
         self.battle.deploy("hero", "Grand Warden", *self.entry)
         self.battle.deploy("hero", "Minion Prince", *self.entry)
         self.main_tick = self.battle.tick
         self.done.add("main")
-        # Truppenwerfer kurz danach, ebenfalls am Einstieg
         self._schedule(self.battle.tick + self.p["launcher_delay"] + 1,
                        lambda: self.battle.deploy("siege", self.ids["Air Troop Launcher"], *self.entry),
                        "Truppenwerfer (Clanburg)")
+        # R14: Inferno-Drachen ein paar Sekunden später, etwas weg von der Ecke IN Laufrichtung des Rings
+        tangent = (-math.sin(self.entry_angle) * self.ring_sign, math.cos(self.entry_angle) * self.ring_sign)
+        spot = self.base.nearest_cell((self.entry[0] + 4 * tangent[0], self.entry[1] + 4 * tangent[1]))
+
+        def dragons():
+            for _ in range(3):
+                self.battle.deploy("troop", self.ids["Inferno Dragon"], *spot)
+
+        self._schedule(self.battle.tick + ticks(self.p["infdrag_delay"]), dragons, f"Inferno-Drachen bei {spot}")
 
 
 # ---------------------------------------------------------------------------
 # Kampf ausführen + Suche
 # ---------------------------------------------------------------------------
 
-def play(engine, setup, base, ids, params, record=False):
-    """Einen Kampf mit diesen Parametern spielen. Gibt (Ergebnis-Dict, Protokoll) zurück.
+def play(engine, setup, base, ids, plans, guardians, params, record=False):
+    """Einen Kampf spielen. Gibt (Ergebnis-Dict, Protokoll) zurück.
     Mit record=True steht im Ergebnis zusätzlich die Aufnahme für den Playground."""
     with engine.battle(setup) as battle:
-        controller = LaloController(params, battle, base, ids)
+        controller = LaloController(params, battle, base, ids, plans, guardians)
         try:
             state = controller.run()
         except Exception as error:          # ein ungültiger Befehl soll nicht die ganze Suche stoppen
@@ -478,13 +401,14 @@ def score(result):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Lalo-Regeln im Schritt-Modus + Parametersuche")
+    parser = argparse.ArgumentParser(description="Lalo-Regeln im Schritt-Modus + Helden-Planer + Parametersuche")
     parser.add_argument("--random", type=int, default=30)
     parser.add_argument("--improve", type=int, default=50)
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--out", type=Path, default=Path("lalo_live_results"))
+    parser.add_argument("--out", type=Path, default=Path("/workspaces/coc-ai/lalo_live_results"))
     parser.add_argument("--params", help="keine Suche: nur diese Stellschrauben spielen (JSON-Text)")
+    parser.add_argument("--replan", action="store_true", help="Helden-Plan neu berechnen statt hero_plans.json zu laden")
     args = parser.parse_args()
     rng = random.Random(args.seed)
     args.out.mkdir(exist_ok=True)
@@ -497,12 +421,28 @@ def main():
                  for row in engine.library.catalogue()["groups"][group]}
         ids = {names[row["id"]]: row["id"] for group in ("units", "squads", "spells", "sieges")
                for row in setup["army"][group]}
+        base = BaseMap(setup["scene"])     # Geometrie + Werte nur einmal pro Basis berechnen
+        guardians = guardian_types()
+        print(f"Basis: {len(base.buildings)} Gebäude, {len(base.cells)} Absetzfelder, "
+              f"{len(guardians)} Beschützer-Typen bekannt")
 
-        base = BaseMap(setup["scene"])     # Geometrie nur einmal pro Basis berechnen
-        print(f"Basis: {len(base.buildings)} Gebäude, {len(base.cells)} Absetzfelder")
+        # --- 1. Helden-Auftakt planen (oder gespeicherten Plan laden) ---
+        plan_file = args.out / "hero_plans.json"
+        if plan_file.exists() and not args.replan:
+            plans = json.loads(plan_file.read_text(encoding="utf-8"))
+            print(f"Helden-Plan geladen aus {plan_file} (neu rechnen mit --replan)")
+        else:
+            started = time.perf_counter()
+            planner = HeroPlanner(engine, setup, base, ids, workers=args.workers)
+            plans = planner.plan()
+            plan_file.write_text(json.dumps(plans, indent=2, ensure_ascii=False), encoding="utf-8")
+            print(f"Helden-Plan: {planner.probes} Probe-Kämpfe in {time.perf_counter() - started:.0f} s")
+        for rank, plan in enumerate(plans):
+            print(f"  Plan {rank}: {describe(plan)}")
 
+        # --- 2. Parametersuche für den Rest des Angriffs ---
         def evaluate(params):
-            result, log = play(engine, setup, base, ids, params)
+            result, log = play(engine, setup, base, ids, plans, guardians, params)
             return params, result, log
 
         history, best = [], None
@@ -527,13 +467,11 @@ def main():
             new = dict(params)
             name = rng.choice(list(PARAMETER_RANGES))
             low, high = PARAMETER_RANGES[name]
-            step = 20 if name == "angle" else max(1, (high - low) // 5)
-            value = new[name] + rng.randint(-step, step)
-            new[name] = value % 360 if name == "angle" else min(high, max(low, value))
+            step = max(1, (high - low) // 5)
+            new[name] = min(high, max(low, new[name] + rng.randint(-step, step)))
             return new
 
         if args.params:
-            # Nur einen Angriff mit vorgegebenen Stellschrauben spielen (z. B. die besten von vorher)
             run_batch([json.loads(args.params)], "vorgegeben")
             args.improve = 0
         else:
@@ -544,9 +482,8 @@ def main():
             run_batch(batch, "verbessern")
             done += len(batch)
         elapsed = time.perf_counter() - started
-        # Den besten Angriff noch einmal spielen (deterministisch = gleiches Ergebnis)
-        # und als Aufnahme speichern. Die kannst du im Playground ansehen.
-        replay_result, _ = play(engine, setup, base, ids, best[0], record=True)
+        # Den besten Angriff noch einmal spielen (deterministisch) und als Aufnahme speichern
+        replay_result, _ = play(engine, setup, base, ids, plans, guardians, best[0], record=True)
         if "recording" in replay_result:
             (args.out / "best_replay.json").write_text(json.dumps(replay_result["recording"]), encoding="utf-8")
 
@@ -560,7 +497,7 @@ def main():
     (args.out / "best.json").write_text(json.dumps({"params": params, "result": result, "log": log}, indent=2,
                                                    ensure_ascii=False), encoding="utf-8")
     print(f"\nFertig: {len(history)} Kämpfe in {elapsed:.0f} s ({elapsed / len(history):.2f} s pro Kampf)")
-    print(f"Bester Angriff: {result['stars']} Sterne, {result['destruction']} %")
+    print(f"Bester Angriff: {result['stars']} Sterne, {result['destruction']} % (Plan {params['plan_rank']})")
     print("Ablauf des besten Angriffs:")
     for tick, text in log:
         print(f"  {tick / 62.5:6.2f} s (Tick {tick:5}): {text}")

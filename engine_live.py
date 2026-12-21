@@ -200,6 +200,10 @@ class Battle:
                 _, visual_rows = native["actorVisualFrame"]
                 for actor, visual in zip(state["actors"], visual_rows):
                     actor["team"] = visual[1]
+                    # Ziel der Einheit (Gebäude = 500000000 + Platz in der Szene, sonst eine Einheit),
+                    # -1 = keins. Wer steht und angreift, SCHAUT auf sein Ziel (so dreht auch der
+                    # Playground die Figuren). Daraus bestimmen wir die Blickrichtung der Königin.
+                    actor["target"] = visual[5]
         return state
 
 
@@ -243,3 +247,25 @@ def building_profiles(scene: dict) -> dict:
             profile["mode"] = initial["mode"]
         profiles[item["id"]] = profile
     return profiles
+
+
+# ---------------------------------------------------------------------------
+# Beschützer (Guardians): welche Einheiten-Typen sind das?
+# ---------------------------------------------------------------------------
+
+@lru_cache(maxsize=1)
+def guardian_types() -> frozenset:
+    """Datentypen aller Beschützer (z. B. Logger, Longshot, Smasher) aus den Spieldaten.
+
+    Der Beschützer ist eine Verteidiger-TRUPPE: viel Leben, viel Schaden, Flächenschaden,
+    große Reichweite, und Ballons greifen ihn nicht an (Antons Erklärung). Die Engine
+    markiert ihn im Kampf-Katalog mit "guardian". Klappt das Laden nicht, ist die Menge leer
+    und lalo_live.py erkennt ihn ersatzweise an seinem hohen Leben.
+    """
+    try:
+        from battle_catalogue import build_battle_catalogue   # Engine-Modul
+        actors = build_battle_catalogue()["actors"]
+        return frozenset(type_id for type_id, info in actors.items() if info.get("guardian"))
+    except Exception as error:                                 # noqa: BLE001  (nur ein Komfort-Extra)
+        print(f"Hinweis: Beschützer-Typen nicht geladen ({error}), nehme Ersatzregel")
+        return frozenset()
