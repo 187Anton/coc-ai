@@ -1,0 +1,171 @@
+#!/usr/bin/env python3
+# engine_live.py - Die Engine im SCHRITT-MODUS direkt aus Python steuern (ohne Playground).
+#
+# Warum? Bisher haben wir einen kompletten Angriffsplan an /api/inference geschickt
+# und am Ende nur das Ergebnis bekommen. Für echte Taktik ("Wälzer zünden, WENN viel
+# Flächenschaden kommt") müssen wir während des Kampfes hinschauen und reagieren.
+#
+# So funktioniert der Schritt-Modus (Engine-Code: tools/clash-replay/clash_sim.py,
+# tools/village-viewer/live_battle.py):
+#   - Ein Kampf ist eine "Session" auf einem Engine-Worker.
+#   - session.live_step(ziel_tick, befehle) rechnet bis ziel_tick und liefert den
+#     Zustand zurück: Lebenspunkte jedes Gebäudes, Position + Lebenspunkte jeder Einheit,
+#     Sterne, Prozent.
+#   - Ein Befehl (Truppe absetzen, Zauber, Fähigkeit) wird auf dem AKTUELLEN Tick
+#     eingereiht und beim Schritt zum nächsten Tick ausgeführt.
+#   - 1 Tick = 16 ms. Wir können also auf 16 ms genau timen statt auf ganze Sekunden.
+#
+# Diese Datei ist ein Baustein (Modul). Benutzt wird sie von step_test.py und später
+# von der neuen Lalo-Strategie.
+#
+# WICHTIG: Mit der Python-Umgebung des Playgrounds starten (die hat "jsonschema"):
+#     /workspaces/clash-battle-engine/.tools/clash-playground-linux-venv/bin/python ...
+
+import json
+import sys
+from contextlib import ExitStack
+from pathlib import Path
+
+ENGINE_DIR = Path("/workspaces/clash-battle-engine")
+# Die Engine-Module liegen nicht in unserem Repo. Wir sagen Python, wo es sie findet.
+sys.path.insert(0, str(ENGINE_DIR / "tools/village-viewer"))
+
+import serve                                  # noqa: E402  (Playground-Server, nur als Werkzeugkiste)
+from attack_plan import TICK_MS, deployable   # noqa: E402
+from live_battle import LiveOrders            # noqa: E402
+from local_replay import build_replay         # noqa: E402
+
+TICKS_PER_SECOND = 1000 / TICK_MS             # 62,5
+TILE_UNITS = 512                              # 1 Feld = 512 Engine-Einheiten
+
+
+def ticks(seconds: float) -> int:
+    """Sekunden -> Ticks (gerundet)."""
+    return round(seconds * TICKS_PER_SECOND)
+
+
+class Engine:
+    """Startet die Engine-Worker einmal und baut daraus beliebig viele Kämpfe.
+
+    Benutzung:
+        with Engine(workers=2) as engine:
+            setup = engine.prepare(layout, army, th=19, mode="max")
+            with engine.battle(setup) as battle:
+                ...
+    """
+
+    def __init__(self, workers: int = 1):
+        self.workers = workers
+        self.resources = ExitStack()
+
+    def __enter__(self):
+        # Dieselben Schritte wie serve.py beim Start (main), nur ohne Webserver:
+        self.sprites = serve.Sprites(serve.DERIVED / "village-viewer/assets", None)
+        self.library = serve.CompositionLibrary(serve.DERIVED / "village-viewer/compositions", self.sprites)
+        # Welche Engine-Laufzeit benutzt wird, entscheidet serve.py genauso:
+        bundle = serve.PREPARED_BUNDLE if serve.ready_bundle(serve.PREPARED_BUNDLE) else None
+        runtime = serve.DEFAULT_BIONIC if bundle and serve.DEFAULT_BIONIC.is_file() else None
+        command = serve.linux_worker_command(archive=runtime, bundle=bundle)
+        self.pool = self.resources.enter_context(serve.ReplayPool(self.workers, worker_command=command))
+        return self
+
+    def __exit__(self, *errors):
+        self.resources.close()
+
+    def prepare(self, layout: dict, army: dict, th: int = 19, mode: str = "max") -> dict:
+        """Basis + Armee -> alles, was ein Kampf braucht (wie start_live in serve.py)."""
+        army = merge_castle_spells(army)
+        village = serve.document_village(layout, th, mode, None, None, serve.upgrade_options({}))
+        scene = serve.visual_scene(village, self.sprites)
+        scene = serve.fill_defenses(scene, self.library.groups, None)
+        defense = serve.defense_for_replay(None, scene, self.library.groups)
+        # LiveOrders prüft und übersetzt unsere Befehle. Wir brauchen pro Kampf eine frische Kopie,
+        # deshalb merken wir uns nur die Zutaten.
+        orders = LiveOrders(army, self.library)
+        document, _, _, placed = build_replay(village, scene, army, defense=defense, library=self.library,
+                                              live_orders=orders)
+        return {"army": army, "scene": scene, "document": document, "placed": placed}
+
+    def battle(self, setup: dict) -> "Battle":
+        return Battle(self, setup)
+
+
+def merge_castle_spells(army: dict) -> dict:
+    """Clanburg-Zauber in die normale Zauberleiste legen (wie merge_castle_spells der Engine)."""
+    army = json.loads(json.dumps(army))      # tiefe Kopie, Original bleibt unverändert
+    castle = army.pop("castle", None) or {}
+    army["spells"] = army["spells"] + castle.get("spells", [])
+    return army
+
+
+class Battle:
+    """Ein laufender Kampf im Schritt-Modus."""
+
+    def __init__(self, engine: Engine, setup: dict):
+        self.engine = engine
+        self.setup = setup
+        self.orders = LiveOrders(setup["army"], engine.library)
+        self.document = json.loads(json.dumps(setup["document"]))
+        self.queued = []          # Befehle für den aktuellen Tick
+        self.state = None         # letzter beobachteter Zustand
+        self.tick = 0
+
+    def __enter__(self):
+        self.lease = self.engine.pool.session(self.document)
+        self.session = self.lease.__enter__()
+        self.state = self._observe(self.session.live_step(0))
+        return self
+
+    def __exit__(self, *errors):
+        self.lease.__exit__(*errors)
+
+    # --- Befehle ---------------------------------------------------------
+
+    def deploy(self, kind: str, source, x: int, y: int):
+        """Truppe/Held/Squad/Belagerung/Zauber auf Feld (x, y) für den AKTUELLEN Tick einreihen."""
+        self._queue({"kind": kind, "source_id": source, "x": x, "y": y})
+
+    def ability(self, hero: str):
+        """Heldenfähigkeit für den aktuellen Tick einreihen."""
+        self._queue({"kind": "hero_ability", "source_id": hero})
+
+    def _queue(self, action: dict):
+        command, event = self.orders.compile(action, self.tick)
+        self.orders.consume(event["kind"], event["sourceId"])
+        self.queued.append(command)
+
+    def can_deploy(self, x: int, y: int) -> bool:
+        """Darf man auf Feld (x, y) absetzen? (Regel aus attack_plan.py)"""
+        return deployable(self.setup["scene"], x + 0.5, y + 0.5)
+
+    # --- Zeit voranschreiten ----------------------------------------------
+
+    def step_to(self, target_tick: int) -> dict:
+        """Bis target_tick rechnen. Eingereihte Befehle werden dabei ausgeführt."""
+        target_tick = max(target_tick, self.tick + 1 if self.queued else self.tick)
+        native = self.session.live_step(target_tick, self.queued, buildings=True, actors=True, actor_health=True)
+        applied = native.get("commandApplied", [])
+        rejected = [command for command, ok in zip(self.queued, applied) if ok is False]
+        self.queued = []
+        self.state = self._observe(native)
+        self.state["rejected"] = rejected
+        return self.state
+
+    def finished(self) -> bool:
+        return self.state["finished"]
+
+    def _observe(self, native: dict) -> dict:
+        """Die Rohantwort der Engine in ein übersichtliches Dict übersetzen."""
+        self.tick = native["finalTick"]
+        state = {"tick": self.tick, "stars": native["stars"], "destruction": native["destruction"],
+                 "finished": bool(native["contextFinished"]) or self.tick >= self.document["end_tick"]}
+        if "frame" in native:
+            # Gebäude: id -> (Datentyp, Lebenspunkte, max. Lebenspunkte)
+            state["buildings"] = {row["id"]: (row["dataId"], row["hp"], row["maxHp"])
+                                  for row in native["frame"]["buildings"]}
+        if "actorFrame" in native:
+            # Einheiten: [id, Datentyp, x, y, Lebenspunkte, max. Lebenspunkte]; x/y in Engine-Einheiten
+            _, rows = native["actorFrame"]
+            state["actors"] = [{"id": row[0], "data_id": row[1], "x": row[2] / TILE_UNITS,
+                                "y": row[3] / TILE_UNITS, "hp": row[4], "max_hp": row[5]} for row in rows]
+        return state
