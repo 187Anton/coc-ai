@@ -30,9 +30,12 @@
 #   R9 Wurzelzauber (Overgrowth): WENN die Ballons nahe genug an der Basismitte sind.
 #   R10 Gift: WENN mindestens 3 feindliche Truppen nahe bei den Ballons sind.
 #   R11 Eilzauber (Clanburg): nacheinander auf die Ballongruppe, wenn sie tiefer eindringt.
+#   R13 Totem (Köder): WENN Ballons gleich in Reichweite einer starken Luft-Verteidigung
+#      kommen, die nicht eingefroren ist, DANN Totem daneben (höchstens 2).
+#   Änderungen nach Antons Review (21.12.): Erdbeben gebündelt auf 1-2 benachbarte Gebäude,
+#   Wächter + Truppenwerfer mit der Hauptlinie statt mit dem Hund.
 #   R12 Aufräumen: Inferno-Drachen, Lakaien, Bogenschützen, WENN nur noch wenige Ballons
 #      leben oder alles verteilt ist und 5 s lang nichts mehr zerstört wurde.
-#   OFFEN: Totemzauber (Wirkung bitte von Anton erklären lassen).
 #
 # Aufruf (ohne Playground):
 #     cd /workspaces/clash-battle-engine
@@ -62,12 +65,15 @@ PARAMETER_RANGES = {
     "ability_distance": (2, 10),   # R2: Fähigkeiten, wenn Königin so viele Felder vom 1. Ziel entfernt ist
     "quake_offset": (0, 90),       # R3: Ticks nach den Fähigkeiten bis zum 1. Erdbeben (90 = 1,4 s)
     "quake_spacing": (0, 20),      # R3: Ticks zwischen den Erdbeben
-    "quake_skip": (0, 2),          # R3: die ersten k Gebäude der Linie überspringen
+    "quake_target": (0, 3),        # R3: welches wichtige Gebäude der Linie (0 = vorderstes)
+    "quake_split": (0, 1),         # R3: 0 = alle 3 auf ein Gebäude, 1 = 2 + 1 auf zwei benachbarte
     "hound_target": (0, 4),        # R4: welche Luftabwehr (0 = nächste zum Einstieg)
     "hound_max_wait": (1, 12),     # R4: höchstens so viele Sekunden nach den Erdbeben warten
     "main_squads": (5, 8),         # R5: Squads in der Hauptlinie
     "main_spread": (1, 5),         # R5: Breite der Hauptlinie in Feldern
     "main_delay": (0, 120),        # R5: Ticks nach dem Hund
+    "launcher_delay": (0, 120),    # R5: Ticks nach der Hauptlinie: Truppenwerfer
+    "totem_distance": (6, 14),     # R13: Totem, wenn Ballons so nah an einer starken Verteidigung sind
     "side_trigger": (2, 12),       # R6: Seiten-Squad, wenn Ballons so viele Felder vor seinem Ziel sind
     "tome_threshold": (3, 30),     # R7: Wälzer bei so viel % Ballon-Lebensverlust pro Sekunde
     "freeze_balloons": (2, 10),    # R8: Frost, wenn so viele Ballons beim Inferno/Monolith sind
@@ -76,6 +82,7 @@ PARAMETER_RANGES = {
     "cleanup_balloons": (0, 6),    # R12: Aufräumen, wenn nur noch so wenige Ballons leben
 }
 
+TOTEM_TARGETS = {"Air Defense", "Inferno Tower", "Monolith", "Super Wizard Tower", "Spell Tower"}
 FREEZE_TARGETS = {"Inferno Tower", "Monolith", "Super Wizard Tower"}
 SIDE_TARGETS = {"Air Defense", "Air Sweeper", "Inferno Tower", "X-Bow", "Multi Archer Tower", "Ricochet Cannon",
                 "Wizard Tower", "Super Wizard Tower", "Firespitter", "Spell Tower", "Monolith", "Revenge Tower",
@@ -141,7 +148,14 @@ class LaloController:
                    if BaseMap.line_distance(center(item), self.entry, base.center) < 3.5]
         on_line.sort(key=lambda item: math.dist(center(item), self.entry))
         important = [item for item in on_line if item["name"] in QUAKE_PRIORITY] or on_line
-        self.quake_targets = important[params["quake_skip"]:][:3] or important[:3]
+        # R3: Erdbeben gebündelt. Hauptziel A, bei "split" ein zweites Ziel B direkt daneben.
+        main_target = important[params["quake_target"] % len(important)] if important else base.buildings[0]
+        neighbours = sorted((item for item in base.buildings if item is not main_target
+                             and math.dist(center(item), center(main_target)) < 6),
+                            key=lambda item: (item["name"] not in QUAKE_PRIORITY,
+                                              math.dist(center(item), center(main_target))))
+        second = neighbours[0] if params["quake_split"] and neighbours else main_target
+        self.quake_targets = [main_target, main_target, second]   # 3 Erdbeben
         self.first_target = (on_line or base.buildings)[0]
         # Luftabwehren nach Abstand zum Einstieg
         defenses = sorted((item for item in base.buildings if item["name"] == "Air Defense"),
@@ -154,6 +168,11 @@ class LaloController:
         self.freeze_targets = [item for item in base.buildings if item["name"] in FREEZE_TARGETS]
         self.squads_left = 16
         self.hastes_cast = 0
+        self.totems_cast = 0
+        self.totem_used = set()
+        self.totem_targets = [item for item in base.buildings if item["name"] in TOTEM_TARGETS]
+        self.max_balloons_seen = 0
+        self.main_tick = 0
         self.quakes_cast_tick = None
 
     # --- kleine Geometrie-Helfer --------------------------------------------------
@@ -227,25 +246,24 @@ class LaloController:
                 battle.ability("Archer Queen")
                 battle.ability("Dragon Duke")
                 done.add("abilities")
-                self.log.append((battle.tick, "Riesenpfeil + Raketenrucksack"))
+                reason = "Königin nah am Ziel" if near else "Höchstzeit 6 s"
+                self.log.append((battle.tick, f"Riesenpfeil + Raketenrucksack ({reason})"))
                 # R3: Erdbeben genau quake_offset Ticks später, im Abstand quake_spacing
                 for number, building in enumerate(self.quake_targets):
                     tick = battle.tick + p["quake_offset"] + number * p["quake_spacing"]
                     cell = cell_of(center(building))
                     self._schedule(tick, lambda cell=cell: battle.deploy("spell", self.ids["Earthquake"], *cell),
-                                   f"Erdbeben auf {building['name']}")
+                                   f"Erdbeben auf {building['name']} {cell}")
                 self.quakes_cast_tick = battle.tick + p["quake_offset"] + 2 * p["quake_spacing"]
 
-        # R4: Hund + Wächter + Truppenwerfer, wenn die Erdbeben-Ziele weg sind (oder Höchstwartezeit)
+        # R4: Lavahund allein, wenn die Erdbeben-Ziele weg sind (oder Höchstwartezeit)
         if "hound" not in done and self.quakes_cast_tick is not None and battle.tick > self.quakes_cast_tick:
             cleared = not any(self._alive(item, state) for item in self.quake_targets)
             if cleared or battle.tick > self.quakes_cast_tick + ticks(p["hound_max_wait"]):
                 cell = self.base.nearest_cell(center(self.hound_target))
-                battle.deploy("hero", "Grand Warden", *cell)
                 battle.deploy("troop", self.ids["Lava Hound"], *cell)
-                battle.deploy("siege", self.ids["Air Troop Launcher"], *cell)
                 done.add("hound")
-                self.log.append((battle.tick, f"Hund + Wächter + Werfer bei {cell}"))
+                self.log.append((battle.tick, f"Lavahund auf {self.hound_target['name']} bei {cell}"))
                 self._schedule(battle.tick + p["main_delay"] + 1, self.deploy_main_line, "Hauptlinie")
 
         # R6: Seiten-Squads, wenn die Hauptballons auf Höhe ihres Ziels ankommen
@@ -267,7 +285,7 @@ class LaloController:
             self.balloon_history.append((battle.tick, total))
             # Lebensverlust in der letzten Sekunde (62 Ticks)
             old = [hp for tick, hp in self.balloon_history if tick <= battle.tick - 62]
-            if "tome" not in done and "hound" in done and old and (old[-1] - total) / maximum * 100 >= p["tome_threshold"]:
+            if "tome" not in done and "main" in done and old and (old[-1] - total) / maximum * 100 >= p["tome_threshold"]:
                 battle.ability("Grand Warden")
                 done.add("tome")
                 self.log.append((battle.tick, "Ewiger Wälzer (Flächenschaden)"))
@@ -315,8 +333,29 @@ class LaloController:
                 self.hastes_cast += 1
                 self.log.append((battle.tick, f"Eilzauber {self.hastes_cast}"))
 
-        # R12: Aufräumen
-        if "cleanup" not in done and "main" in done:
+        # R13: Totem neben starke Luft-Verteidigung, bevor die Ballons in Reichweite kommen
+        if "main" in done and balloons and self.totems_cast < 2:
+            for item in self.totem_targets:
+                if item["id"] in self.totem_used or not self._alive(item, state):
+                    continue
+                if f"freeze-{item['id']}" in done:
+                    continue        # eingefroren -> Totem unnötig
+                nearest = min(balloons, key=lambda actor: math.dist((actor["x"], actor["y"]), center(item)))
+                distance = math.dist((nearest["x"], nearest["y"]), center(item))
+                if distance <= p["totem_distance"]:
+                    # 2 Felder vom Gebäude Richtung Ballons: dort lenkt er das Feuer ab
+                    cx, cy = center(item)
+                    dx, dy = self._unit(nearest["x"] - cx, nearest["y"] - cy)
+                    battle.deploy("spell", self.ids["Totem Spell"], *cell_of((cx + 2 * dx, cy + 2 * dy)))
+                    self.totem_used.add(item["id"])
+                    self.totems_cast += 1
+                    self.log.append((battle.tick, f"Totem neben {item['name']}"))
+                    break
+
+        # R12: Aufräumen (erst wenn Ballons überhaupt schon da waren und mindestens 5 s nach der Hauptlinie)
+        self.max_balloons_seen = max(self.max_balloons_seen, len(balloons))
+        if ("cleanup" not in done and "main" in done and self.max_balloons_seen > 0
+                and battle.tick > self.main_tick + ticks(5)):
             few = len(balloons) <= p["cleanup_balloons"]
             if few or (self.squads_left == 0 and battle.tick > ticks(60)):
                 cell = self.entry
@@ -339,8 +378,15 @@ class LaloController:
             point = (self.entry[0] - self.direction[1] * side, self.entry[1] + self.direction[0] * side)
             self.battle.deploy("squad", self.ids["Balloon Squad"], *self.base.nearest_cell(point))
         self.squads_left -= count
+        # Wächter + Lakaienprinz MIT der Hauptlinie (Antons Review)
+        self.battle.deploy("hero", "Grand Warden", *self.entry)
         self.battle.deploy("hero", "Minion Prince", *self.entry)
+        self.main_tick = self.battle.tick
         self.done.add("main")
+        # Truppenwerfer kurz danach, ebenfalls am Einstieg
+        self._schedule(self.battle.tick + self.p["launcher_delay"] + 1,
+                       lambda: self.battle.deploy("siege", self.ids["Air Troop Launcher"], *self.entry),
+                       "Truppenwerfer (Clanburg)")
 
 
 # ---------------------------------------------------------------------------
