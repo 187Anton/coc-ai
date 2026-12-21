@@ -23,7 +23,12 @@
 #      Königin im selben Tick; Riesenpfeil, sobald sie in Plan-Richtung schaut; 3 Erdbeben ~1 s danach.
 #   R4  Hund allein zur Luftabwehr, WENN die Ecke keine Verteidigung mehr hat (oder Helden tot,
 #       oder Höchstwartezeit). Danach Hauptlinie.
-#   R5  Hauptlinie: Squads am Einstieg (Landestelle), Wächter + Lakaienprinz dazu, Truppenwerfer kurz danach.
+#   R5  Hauptlinie: Squads am Einstieg NEBEN der Ecke (main_offset in Ring-Richtung), Wächter + Lakaienprinz
+#       dazu, Truppenwerfer kurz danach.
+#
+# Version 4.1 (Antons Review von Lauf 4): Ecke wird ab dem ersten Gebäude gemessen (nicht ab dem
+#   Kartenrand), mind. 8 s Höchstwartezeit, Hauptlinie + Wächter neben statt in die Helden-Ecke,
+#   Lavahund auf die Luftabwehr, auf die die Ballons am Ring zuerst treffen. Neu: --modifier.
 #   R6  Ring-Squads: einzeln auf äußere Gebäude vor der Front, WENN die Front nah genug dran ist.
 #   R7  Ewiger Wälzer: WENN die Ballons in 1 s mehr als X % Leben verlieren.
 #   R8  Frost: Multi-Inferno, Feuerwerksturm, Super-Magierturm, WENN genug Ballons in der Nähe.
@@ -39,6 +44,7 @@
 # Aufruf:
 #     cd /workspaces/clash-battle-engine
 #     .tools/clash-playground-linux-venv/bin/python /workspaces/coc-ai/lalo_live.py --random 40 --improve 80
+#     ... --modifier legend_two      (schwerer: Legendenliga "Minus Zwei")
 
 import argparse
 import csv
@@ -50,7 +56,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from base_map import BUILDING_ID_OFFSET, BaseMap, cell_of, center, unit_vector
-from engine_live import ENGINE_DIR, Engine, guardian_types, ticks
+from engine_live import ENGINE_DIR, Engine, battle_modifiers, guardian_types, ticks
 from hero_planner import OBSERVE_EVERY, HeroOpening, HeroPlanner, describe
 
 LAYOUT = ENGINE_DIR / "examples/villages/th19-7def0011b94c5d93.json"
@@ -63,9 +69,10 @@ PARAMETER_RANGES = {
     "plan_rank": (0, 2),           # welcher der 3 besten Helden-Pläne (0 = bester laut Probe)
     "quake_offset": (30, 100),     # Ticks nach der späteren Fähigkeit bis zum 1. Erdbeben (62 = 1 s)
     "quake_spacing": (0, 20),      # Ticks zwischen den Erdbeben
-    "corner_radius": (4, 12),      # R4: "Ecke" = Verteidigungen so nah (Felder) an der Landestelle
-    "corner_max_wait": (3, 30),    # R4: höchstens so viele Sekunden nach den Erdbeben auf die Ecke warten
-    "hound_target": (0, 4),        # R4: welche Luftabwehr (0 = nächste zum Einstieg)
+    "corner_radius": (6, 14),      # R4: "Ecke" = Verteidigungen so nah (Felder) am ersten Gebäude bei der Landestelle
+    "corner_max_wait": (8, 30),    # R4: höchstens so viele Sekunden nach den Erdbeben auf die Ecke warten
+    "hound_target": (0, 2),        # R4: welche Luftabwehr (0 = die erste, auf die die Ballons am Ring treffen)
+    "main_offset": (0, 12),        # R5: Hauptlinie so viele Felder NEBEN der Ecke, in Laufrichtung des Rings
     "main_squads": (5, 8),         # R5: Squads in der Hauptlinie
     "main_spread": (1, 5),         # R5: Breite der Hauptlinie in Feldern
     "main_delay": (0, 120),        # R5: Ticks nach dem Hund
@@ -99,23 +106,31 @@ class LaloController:
         self.balloon_history = []     # (Tick, Ballon-Leben) für den Wälzer
         self.start_ids = {actor["id"] for actor in battle.state.get("actors", [])}
         self.opening = HeroOpening(battle, base, self.plan, self.start_ids, self.log)
-        # Einstieg der Ballons = Absetzfeld bei der Landestelle des Drachenfürsten (das geräumte Kuchenstück)
+        # Die Ecke (das Kuchenstück), die die Helden räumen: um das erste Gebäude bei der Landestelle.
+        # (Lauf 4: Die Landestelle lag am Kartenrand, im Umkreis von 4 Feldern stand nichts ->
+        #  "Ecke leer" sofort. Darum messen wir jetzt ab dem ersten Gebäude der Basis.)
         self.landing = tuple(self.plan["duke_landing"])
-        self.entry = base.nearest_cell(self.landing)
+        self.corner_anchor = center(base.nearest_building(self.landing))
+        self.corner = [item for item in base.buildings if base.is_defense(item)
+                       and math.dist(center(item), self.corner_anchor) <= params["corner_radius"]]
         # Ring: Winkel um die Mitte. sign = +1 oder -1 je nach Laufrichtung
         self.ring_sign = 1 if params["ring_direction"] == 0 else -1
+        # Einstieg der Ballons: NEBEN der Ecke, main_offset Felder in Laufrichtung (Antons Erklärung:
+        # die Ballons laufen vom Kuchenstück weg den Ring entlang, hinter ihnen ist nichts mehr).
+        corner_cell = base.nearest_cell(self.landing)
+        angle = base.ring_angle(corner_cell)
+        tangent = (-math.sin(angle) * self.ring_sign, math.cos(angle) * self.ring_sign)
+        self.entry = base.nearest_cell((corner_cell[0] + params["main_offset"] * tangent[0],
+                                        corner_cell[1] + params["main_offset"] * tangent[1]))
         self.entry_angle = base.ring_angle(self.entry)
-        # R4: Verteidigungen in der Ecke (nahe der Landestelle)
-        self.corner = [item for item in base.buildings if base.is_defense(item)
-                       and math.dist(center(item), self.landing) <= params["corner_radius"]]
-        # R4: Luftabwehren nach Abstand zum Einstieg
+        # R4: Luftabwehren in der Reihenfolge, in der die Ballons am Ring auf sie treffen
         defenses = sorted((item for item in base.buildings if item["name"] == "Air Defense"),
-                          key=lambda item: math.dist(center(item), self.entry))
+                          key=lambda item: self._progress(center(item)))
         self.hound_target = defenses[params["hound_target"] % len(defenses)] if defenses else None
         # R6: Ring-Gebäude = äußere Gebäude (nicht in der Ecke), nach Ring-Weg sortiert, im Abstand ring_spacing
         outer = sorted((item for item in base.buildings
                         if math.dist(center(item), base.center) >= 0.55 * base.radius
-                        and math.dist(center(item), self.landing) > params["corner_radius"]),
+                        and math.dist(center(item), self.corner_anchor) > params["corner_radius"]),
                        key=lambda item: self._progress(center(item)))
         self.ring_targets, last = [], 0.0
         for item in outer:
@@ -409,6 +424,9 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("/workspaces/coc-ai/lalo_live_results"))
     parser.add_argument("--params", help="keine Suche: nur diese Stellschrauben spielen (JSON-Text)")
     parser.add_argument("--replan", action="store_true", help="Helden-Plan neu berechnen statt hero_plans.json zu laden")
+    parser.add_argument("--modifier", default="none",
+                        choices=["none", "hard_mode", "legend_one", "legend_two", "legend_three"],
+                        help="Kampf schwerer machen (Legendenliga-Modifier der Engine), z. B. legend_two")
     args = parser.parse_args()
     rng = random.Random(args.seed)
     args.out.mkdir(exist_ok=True)
@@ -416,7 +434,10 @@ def main():
     layout = json.loads(LAYOUT.read_bytes())
     army = json.loads(ARMY.read_bytes())
     with Engine(workers=args.workers) as engine:
-        setup = engine.prepare(layout, army, th=19, mode="max")
+        modifier = None if args.modifier == "none" else args.modifier
+        setup = engine.prepare(layout, army, th=19, mode="max", modifier=modifier)
+        if modifier:
+            print(f"Modifier {modifier}: {battle_modifiers()[modifier]}")
         names = {row["id"]: row["name"] for group in ("units", "squads", "spells", "sieges")
                  for row in engine.library.catalogue()["groups"][group]}
         ids = {names[row["id"]]: row["id"] for group in ("units", "squads", "spells", "sieges")
@@ -427,7 +448,8 @@ def main():
               f"{len(guardians)} Beschützer-Typen bekannt")
 
         # --- 1. Helden-Auftakt planen (oder gespeicherten Plan laden) ---
-        plan_file = args.out / "hero_plans.json"
+        # Pro Modifier ein eigener Plan (mit Modifier richten die Helden weniger/anders Schaden an)
+        plan_file = args.out / ("hero_plans.json" if not modifier else f"hero_plans_{modifier}.json")
         if plan_file.exists() and not args.replan:
             plans = json.loads(plan_file.read_text(encoding="utf-8"))
             print(f"Helden-Plan geladen aus {plan_file} (neu rechnen mit --replan)")

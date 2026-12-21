@@ -20,11 +20,11 @@ VALUE = {
     "Firecracker Tower": 10,
     "Super Wizard Tower": 8,
     "Clan Castle": 8,            # zerstört = keine Clanburg-Truppen mehr
-    "Revenge Tower": 8,          # geschätzt
     "Air Defense": 6,
     "Town Hall": 5,              # geschätzt (bringt einen Stern)
     "Air Sweeper": 4,            # geschätzt
     "Wizard Tower": 4,           # geschätzt
+    "Revenge Tower": 4,          # geschätzt
     "Monolith": 1.5,             # Anton: gegen Spam-Armeen nicht gefährlich
     "Spell Tower": 1.5,          # Anton: kein gutes Ziel
 }
@@ -128,6 +128,9 @@ class BaseMap:
     # --- Geometrie ----------------------------------------------------------------
     def nearest_cell(self, point):
         return min(self.cells, key=lambda cell: math.dist(cell, point))
+
+    def nearest_building(self, point):
+        return min(self.buildings, key=lambda item: math.dist(center(item), point))
 
     def ring_angle(self, point):
         """Winkel eines Punktes um die Basismitte (Bogenmaß). Für "am Ring entlang"."""

@@ -40,6 +40,7 @@ from recorded_replay import make_recording    # noqa: E402
 
 from armies import DATABASE                   # noqa: E402  (Ordner game_database)
 from trial_stats import building_stats        # noqa: E402  (liest Reichweite, Schaden, Luft/Boden ...)
+from battle_modifiers import battle_modifiers # noqa: E402  (Legenden-Modifier: Werte zum Anzeigen)
 
 TICKS_PER_SECOND = 1000 / TICK_MS             # 62,5
 TILE_UNITS = 512                              # 1 Feld = 512 Engine-Einheiten
@@ -78,8 +79,13 @@ class Engine:
     def __exit__(self, *errors):
         self.resources.close()
 
-    def prepare(self, layout: dict, army: dict, th: int = 19, mode: str = "max") -> dict:
-        """Basis + Armee -> alles, was ein Kampf braucht (wie start_live in serve.py)."""
+    def prepare(self, layout: dict, army: dict, th: int = 19, mode: str = "max", modifier: str | None = None) -> dict:
+        """Basis + Armee -> alles, was ein Kampf braucht (wie start_live in serve.py).
+
+        modifier = Kampf-Modifier der Engine (battle_modifiers.py), macht den Kampf schwerer:
+          "hard_mode", "legend_one", "legend_two", "legend_three" (Legendenliga "Minus Eins/Zwei/Drei")
+          oder None = normaler Kampf. Er ändert Schaden der Verteidigung, der Helden und des
+          Beschützers und kann Ausrüstungslevel abziehen (Werte aus game_database/battle_modifiers)."""
         army = merge_castle_spells(army)
         village = serve.document_village(layout, th, mode, None, None, serve.upgrade_options({}))
         scene = serve.visual_scene(village, self.sprites)
@@ -89,7 +95,7 @@ class Engine:
         # deshalb merken wir uns nur die Zutaten.
         orders = LiveOrders(army, self.library)
         document, _, _, placed = build_replay(village, scene, army, defense=defense, library=self.library,
-                                              live_orders=orders)
+                                              battle_modifier=modifier, live_orders=orders)
         return {"army": army, "scene": scene, "document": document, "placed": placed}
 
     def battle(self, setup: dict) -> "Battle":
