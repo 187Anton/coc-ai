@@ -20,11 +20,11 @@ VALUE = {
     "Firecracker Tower": 10,
     "Super Wizard Tower": 8,
     "Clan Castle": 8,            # zerstört = keine Clanburg-Truppen mehr
+    "Revenge Tower": 8,          # geschätzt
     "Air Defense": 6,
     "Town Hall": 5,              # geschätzt (bringt einen Stern)
     "Air Sweeper": 4,            # geschätzt
     "Wizard Tower": 4,           # geschätzt
-    "Revenge Tower": 4,          # geschätzt
     "Monolith": 1.5,             # Anton: gegen Spam-Armeen nicht gefährlich
     "Spell Tower": 1.5,          # Anton: kein gutes Ziel
 }
