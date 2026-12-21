@@ -32,6 +32,7 @@ sys.path.insert(0, str(ENGINE_DIR / "tools/village-viewer"))
 
 import serve                                  # noqa: E402  (Playground-Server, nur als Werkzeugkiste)
 from attack_plan import TICK_MS, deployable   # noqa: E402
+from clash_sim import MAX_TICKS               # noqa: E402  (höchster erlaubter Tick, 11250 = 180 s)
 from live_battle import LiveOrders            # noqa: E402
 from local_replay import build_replay         # noqa: E402
 
@@ -109,6 +110,8 @@ class Battle:
         self.queued = []          # Befehle für den aktuellen Tick
         self.state = None         # letzter beobachteter Zustand
         self.tick = 0
+        # Letzter Tick des Kampfes: das Ende laut Dokument, aber nie mehr als die Engine erlaubt
+        self.end_tick = min(self.document["end_tick"], MAX_TICKS)
 
     def __enter__(self):
         self.lease = self.engine.pool.session(self.document)
@@ -143,6 +146,7 @@ class Battle:
     def step_to(self, target_tick: int) -> dict:
         """Bis target_tick rechnen. Eingereihte Befehle werden dabei ausgeführt."""
         target_tick = max(target_tick, self.tick + 1 if self.queued else self.tick)
+        target_tick = min(target_tick, self.end_tick)   # nie über das Kampfende hinaus
         native = self.session.live_step(target_tick, self.queued, buildings=True, actors=True, actor_health=True)
         applied = native.get("commandApplied", [])
         rejected = [command for command, ok in zip(self.queued, applied) if ok is False]
@@ -158,7 +162,7 @@ class Battle:
         """Die Rohantwort der Engine in ein übersichtliches Dict übersetzen."""
         self.tick = native["finalTick"]
         state = {"tick": self.tick, "stars": native["stars"], "destruction": native["destruction"],
-                 "finished": bool(native["contextFinished"]) or self.tick >= self.document["end_tick"]}
+                 "finished": bool(native["contextFinished"]) or self.tick >= self.end_tick}
         if "frame" in native:
             # Gebäude: id -> (Datentyp, Lebenspunkte, max. Lebenspunkte)
             state["buildings"] = {row["id"]: (row["dataId"], row["hp"], row["maxHp"])

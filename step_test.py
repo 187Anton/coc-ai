@@ -86,9 +86,17 @@ def main():
             # Kampf laufen lassen und beobachten
             seen_ids = set()
             last_print, last_hp = battle.tick, balloon_status(state)[1]
+            last_change_tick, last_destruction = battle.tick, state["destruction"]
             while not battle.finished():
                 state = battle.step_to(battle.tick + OBSERVE_EVERY)
                 steps += 1
+                # Früher aufhören: Alle Ballons tot und seit 10 s keine neue Zerstörung?
+                # Dann passiert nichts mehr. Spart viel Rechenzeit (wichtig für die Suche).
+                if state["destruction"] != last_destruction:
+                    last_change_tick, last_destruction = battle.tick, state["destruction"]
+                if balloon_status(state)[0] == 0 and battle.tick - last_change_tick > ticks(10):
+                    print(f"  {battle.tick / 62.5:6.1f} s: nichts passiert mehr, Abbruch")
+                    break
                 seen_ids |= {actor["data_id"] for actor in state.get("actors", [])}
                 if battle.tick - last_print >= PRINT_EVERY or battle.finished():
                     alive, hp = balloon_status(state)
