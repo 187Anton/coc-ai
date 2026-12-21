@@ -1,0 +1,142 @@
+[
+  {
+    "duke_cell": [
+      1,
+      12
+    ],
+    "duke_landing": [
+      51.880859375,
+      39.177734375
+    ],
+    "value_duke": 5.000000000000001,
+    "destroyed_duke": [
+      "Air Sweeper"
+    ],
+    "queen_cell": [
+      49,
+      42
+    ],
+    "queen_angle": -164.7,
+    "value_heroes": 21.599999999999998,
+    "destroyed_heroes": [
+      "Air Defense",
+      "Air Defense",
+      "Air Sweeper",
+      "Air Sweeper"
+    ],
+    "quake_spot": [
+      38.5,
+      34.5
+    ],
+    "value_total": 31.799999999999997,
+    "destroyed_total": [
+      "Air Defense",
+      "Air Defense",
+      "Air Defense",
+      "Air Sweeper",
+      "Air Sweeper",
+      "Wizard Tower"
+    ],
+    "queen_fired_angle": -164.74488129694222,
+    "quake_targets": [
+      "Air Defense",
+      "Wizard Tower"
+    ]
+  },
+  {
+    "duke_cell": [
+      1,
+      40
+    ],
+    "duke_landing": [
+      49.044921875,
+      9.041015625
+    ],
+    "value_duke": 7.0,
+    "destroyed_duke": [
+      "Hidden Tesla",
+      "Hidden Tesla"
+    ],
+    "queen_cell": [
+      49,
+      6
+    ],
+    "queen_angle": 143.1,
+    "value_heroes": 17.0,
+    "destroyed_heroes": [
+      "Air Defense",
+      "Hidden Tesla",
+      "Hidden Tesla"
+    ],
+    "quake_spot": [
+      24.61,
+      25.94
+    ],
+    "value_total": 28.999999999999996,
+    "destroyed_total": [
+      "Air Defense",
+      "Clan Castle",
+      "Hidden Tesla",
+      "Hidden Tesla",
+      "Revenge Tower"
+    ],
+    "queen_fired_angle": 143.13010235415598,
+    "quake_targets": [
+      "Clan Castle",
+      "Monolith",
+      "Spell Tower",
+      "Spell Tower",
+      "Town Hall"
+    ]
+  },
+  {
+    "duke_cell": [
+      40,
+      1
+    ],
+    "duke_landing": [
+      8.984375,
+      48.958984375
+    ],
+    "value_duke": 7.000000000000001,
+    "destroyed_duke": [
+      "Hidden Tesla",
+      "Hidden Tesla"
+    ],
+    "queen_cell": [
+      15,
+      49
+    ],
+    "queen_angle": -39.9,
+    "value_heroes": 24.599999999999998,
+    "destroyed_heroes": [
+      "Air Defense",
+      "Air Sweeper",
+      "Builders Hut",
+      "Hidden Tesla",
+      "Hidden Tesla",
+      "Hidden Tesla"
+    ],
+    "quake_spot": [
+      24.61,
+      25.94
+    ],
+    "value_total": 27.599999999999998,
+    "destroyed_total": [
+      "Air Defense",
+      "Air Sweeper",
+      "Builders Hut",
+      "Hidden Tesla",
+      "Hidden Tesla",
+      "Hidden Tesla"
+    ],
+    "queen_fired_angle": -39.865712280714135,
+    "quake_targets": [
+      "Clan Castle",
+      "Monolith",
+      "Spell Tower",
+      "Spell Tower",
+      "Town Hall"
+    ]
+  }
+]

@@ -1,4 +1,4 @@
-
+python3 /workspaces/coc-ai/random_search.py
 ### Ballon-Squad (Fallen-Schutz)
   Punkt (25,1), Mitglieder [4000005], Zerstörung L1: 0 %, L2: 0 %, L3: 0 %
     L1 gegen L2: identisch

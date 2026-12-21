@@ -79,18 +79,37 @@ class Engine:
     def __exit__(self, *errors):
         self.resources.close()
 
-    def prepare(self, layout: dict, army: dict, th: int = 19, mode: str = "max", modifier: str | None = None) -> dict:
+    def prepare(self, layout: dict, army: dict, th: int = 19, mode: str = "max", modifier: str | None = None,
+                defense_profiles: dict | None = None) -> dict:
         """Basis + Armee -> alles, was ein Kampf braucht (wie start_live in serve.py).
 
         modifier = Kampf-Modifier der Engine (battle_modifiers.py), macht den Kampf schwerer:
           "hard_mode", "legend_one", "legend_two", "legend_three" (Legendenliga "Minus Eins/Zwei/Drei")
           oder None = normaler Kampf. Er ändert Schaden der Verteidigung, der Helden und des
-          Beschützers und kann Ausrüstungslevel abziehen (Werte aus game_database/battle_modifiers)."""
+          Beschützers und kann Ausrüstungslevel abziehen (Werte aus game_database/battle_modifiers).
+
+        defense_profiles = Verteidigungs-Einstellungen aus dem Playground (Inferno Single/Multi,
+          Beschützer, Helden auf den Bannern, ...). Entweder direkt ein Dokument
+          {"format_version": 1, "placements": {...}} oder die Datei aus export_defense.js
+          (mehrere Basen, Schlüssel "village-defense-v1:<defenseKey>"). None = die Engine würfelt
+          alles Fehlende (fest pro Basis, aber NICHT unbedingt wie im echten Spiel)."""
         army = merge_castle_spells(army)
         village = serve.document_village(layout, th, mode, None, None, serve.upgrade_options({}))
         scene = serve.visual_scene(village, self.sprites)
         scene = serve.fill_defenses(scene, self.library.groups, None)
-        defense = serve.defense_for_replay(None, scene, self.library.groups)
+        if defense_profiles and defense_profiles.get("format") == "defense_spec":
+            # Kurze Regeln ("alle Infernos multi", ...) -> Dokument (siehe defense_spec.py)
+            from defense_spec import build_document
+            document, notes = build_document(defense_profiles, scene, self.library.groups)
+            for note in notes:
+                print("  " + note)
+        else:
+            document = pick_defense_document(defense_profiles, scene)
+        # Engine prüft das Dokument (falsche Werte -> Fehler) und ergänzt alles, was fehlt
+        defense = serve.defense_for_replay(document, scene, self.library.groups)
+        # Die eigenen Wahlen auch in die Szene schreiben, damit BaseMap (z. B. "ist das ein
+        # Multi-Inferno?") dieselbe Basis sieht wie die Engine
+        scene = apply_defense_choices(scene, document)
         # LiveOrders prüft und übersetzt unsere Befehle. Wir brauchen pro Kampf eine frische Kopie,
         # deshalb merken wir uns nur die Zutaten.
         orders = LiveOrders(army, self.library)
@@ -100,6 +119,73 @@ class Engine:
 
     def battle(self, setup: dict) -> "Battle":
         return Battle(self, setup)
+
+
+def pick_defense_document(profiles: dict | None, scene: dict) -> dict | None:
+    """Passendes Verteidigungs-Dokument für diese Basis heraussuchen.
+
+    Der Playground speichert die Wahlen im Browser pro Basis unter "village-defense-v1:<defenseKey>".
+    defenseKey hängt vom Inhalt der Layout-Datei ab (Hash + Rathaus). Wir nehmen:
+      1. den Eintrag, dessen Schlüssel genau zu dieser Basis passt,
+      2. sonst, wenn es nur einen Eintrag gibt, diesen (mit Warnung),
+      3. sonst Fehler mit Liste der Schlüssel."""
+    if not profiles:
+        return None
+    if "placements" in profiles:                       # schon ein fertiges Dokument
+        return profiles
+    key = f"village-defense-v1:{scene.get('defenseKey')}"
+    if key in profiles:
+        saved = profiles[key]
+    elif len(profiles) == 1:
+        (other, saved), = profiles.items()
+        print(f"WARNUNG: Verteidigungs-Profil {other} passt nicht genau zu dieser Basis ({key}). "
+              "Ich nehme es trotzdem (es gibt nur eines). Prüfe die Ausgabe 'Verteidigung:' unten.")
+    else:
+        raise SystemExit(f"Kein Verteidigungs-Profil für {key}. Vorhanden: {list(profiles)}")
+    # Im Browser liegt nur {Platz-ID: Wahl}; die Engine will das in einem Dokument
+    return {"format_version": 1, "placements": saved}
+
+
+def apply_defense_choices(scene: dict, document: dict | None) -> dict:
+    """Wahlen aus dem Dokument in defense.initial der Szene übernehmen (wie der Playground es anzeigt).
+
+    Inferno/X-Bogen/Munition: nur die gewählten Felder überschreiben (z. B. nur "mode").
+    Beschützer/Held/Rest: die Wahl ersetzt den gewürfelten Wert ganz."""
+    if not document:
+        return scene
+    placements = document["placements"]
+    objects = []
+    for item in scene["objects"]:
+        settings = item.get("defense")
+        choice = placements.get(str(item["id"]))
+        if settings and choice is not None:
+            initial = settings.get("initial")
+            partial = "ammo" in settings or settings["role"] == "gear_tower"
+            if partial and isinstance(choice, str):     # altes Format: nur der Modus als Text
+                choice = {"ammo": 0} if choice == "unloaded" else {"mode": choice}
+            if partial and isinstance(initial, dict) and isinstance(choice, dict):
+                initial = {**initial, **choice}
+            else:
+                initial = choice
+            item = {**item, "defense": {**settings, "initial": initial, "generated": []}}
+        objects.append(item)
+    return {**scene, "objects": objects}
+
+
+def describe_defenses(scene: dict) -> list[str]:
+    """Kurze Liste der wichtigen Verteidigungs-Einstellungen (zum Prüfen in der Ausgabe)."""
+    lines = []
+    for item in scene["objects"]:
+        settings = item.get("defense") or {}
+        role, initial = settings.get("role"), settings.get("initial")
+        where = f"Platz {item['id']} {item['name']} ({item['x']},{item['y']})"
+        if role in ("inferno", "x_bow", "gear_tower") and isinstance(initial, dict):
+            lines.append(f"{where}: {initial.get('mode')}")
+        elif role in ("guardian", "hero", "crafting_station") and isinstance(initial, dict):
+            lines.append(f"{where}: {initial.get('id')} L{initial.get('level', initial.get('levels'))}")
+        elif role in ("firespitter", "air_sweeper", "spell_tower", "skeleton_trap"):
+            lines.append(f"{where}: {initial}")
+    return lines
 
 
 def merge_castle_spells(army: dict) -> dict:

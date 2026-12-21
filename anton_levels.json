@@ -1,0 +1,25 @@
+{
+  "replace": {"Lava Hound": "Ice Hound"},
+  "levels": {
+    "Ice Hound": 7,
+    "Dragon Duke": 25,
+    "Archer Queen": 110,
+    "Grand Warden": 81,
+    "Minion Prince": 94,
+    "Inferno Dragon": 11,
+    "Minion": 13,
+    "Archer": 14,
+    "Air Troop Launcher": 4,
+    "Totem Spell": 4,
+    "Earthquake": 5,
+    "Freeze": 8,
+    "Overgrowth": 3,
+    "Poison": 9
+  },
+  "pets": {
+    "Dragon Duke": ["Phoenix", 10],
+    "Archer Queen": ["Frosty", 14],
+    "Grand Warden": ["Sneezy", 10],
+    "Minion Prince": ["Crow", 4]
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "format": "defense_spec",
+  "inferno": "multi",
+  "x_bow": "air_ground",
+  "gear_tower": "long_range",
+  "guardian": "smasher",
+  "crafting_station": "Rocket Artillery",
+  "firespitter": [
+    "7:30",
+    "4:30"
+  ],
+  "air_sweeper": [
+    "7:30",
+    "4:30"
+  ],
+  "heroes": [
+    "Dragon Duke",
+    "Archer Queen",
+    "Minion Prince",
+    "Barbarian King"
+  ],
+  "spell_tower": "rage",
+  "castle": [
+    {
+      "name": "Ice Golem",
+      "count": 1
+    },
+    {
+      "name": "Witch",
+      "count": 1
+    },
+    {
+      "name": "Headhunter",
+      "count": 4
+    },
+    {
+      "name": "Archer",
+      "count": 9
+    }
+  ],
+  "placements": {}
+}

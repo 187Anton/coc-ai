@@ -61,11 +61,9 @@ HEROES = [
     (["Grand Warden"], [(["Eternal Tome"], 18), (["Life Gem"], 18)]),
 ]
 # Clanburg: Belagerungsmaschine mit Truppen darin, dazu Clanburg-Zauber.
-# "Himmelsbrecher" heißt englisch vermutlich "Sky Wrecker" (nicht sicher!).
-CASTLE_SIEGE = ["Sky Wrecker", "Skywrecker", "Sky Breaker"]
+CASTLE_SIEGE = ["Air Troop Launcher"]
 CASTLE_TROOPS = [(["Lava Hound"], 1), (["Dragon"], 1)]
 CASTLE_SPELLS = [(["Haste"], 4)]
-
 
 def find(group_rows: list, candidates: list, group: str) -> dict:
     """Ein Teil im Katalog finden. Zuerst exakte ID/Name, dann Teilwort (Groß/klein egal)."""

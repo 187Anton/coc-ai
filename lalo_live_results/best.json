@@ -1,0 +1,164 @@
+{
+  "params": {
+    "plan_rank": 1,
+    "queen_choice": 1,
+    "quake_choice": 1,
+    "quake_offset": 69,
+    "quake_spacing": 10,
+    "corner_radius": 12,
+    "corner_max_wait": 45,
+    "extra_wait": 12,
+    "opening_choice": 1,
+    "enemy_hero_radius": 14,
+    "poison_min": 2,
+    "hound_target": 0,
+    "corner_squads": 0,
+    "main_offset": 8,
+    "main_squads": 7,
+    "squads_per_building": 1,
+    "main_delay": 17,
+    "launcher_delay": 52,
+    "ring_flip": 1,
+    "entry_side": 1,
+    "hound_cross": 1,
+    "ring_spacing": 47,
+    "ring_lead": 25,
+    "infdrag_delay": 6,
+    "totem_margin": 1,
+    "tome_threshold": 18,
+    "tome_splash": 3,
+    "freeze_balloons": 7,
+    "overgrowth_mode": 1,
+    "overgrowth_group": 2,
+    "overgrowth_margin": 4,
+    "haste_cluster": 4,
+    "haste_gap": 4,
+    "wave2_balloons": 2,
+    "wave2_squads": 3,
+    "mp_last": 4,
+    "cleanup_balloons": 1
+  },
+  "result": {
+    "stars": 2,
+    "destruction": 65,
+    "tick": 7219
+  },
+  "log": [
+    [
+      0,
+      "Drachenfürst bei [1, 13]"
+    ],
+    [
+      8,
+      "Raketenrucksack"
+    ],
+    [
+      8,
+      "Königin bei [48, 45]"
+    ],
+    [
+      17,
+      "Riesenpfeil auf den Tick genau (Probe: trifft Air Defense)"
+    ],
+    [
+      57,
+      "Gift auf 2 Gegner in der Ecke (2 Helden, 0 Truppen)"
+    ],
+    [
+      86,
+      "Erdbeben auf (44, 40)"
+    ],
+    [
+      96,
+      "Erdbeben auf (44, 40)"
+    ],
+    [
+      106,
+      "Erdbeben auf (44, 40)"
+    ],
+    [
+      2314,
+      "Seite gewählt: Einstieg bei 4:45 Uhr (49, 30), Ballons laufen Richtung 2:45 Uhr (umgedreht)"
+    ],
+    [
+      2314,
+      "Ice Hound auf Air Defense bei (48, 38) (quer von der anderen Flanke, unsere Helden tot)"
+    ],
+    [
+      2332,
+      "Hauptgruppe: 7 Squads auf 7 Verteidigungen (X-Bow, Inferno Tower, Builders Hut, Bomb Tower, Ricochet Cannon, Firecracker Tower, Hidden Tesla), Felder [(48, 23), (48, 28), (48, 26), (48, 30), (48, 32), (48, 34), (48, 37)]"
+    ],
+    [
+      2332,
+      "Hauptlinie"
+    ],
+    [
+      2340,
+      "Wurzelzauber (Sperre hinter den Ballons) auf Inferno Tower"
+    ],
+    [
+      2385,
+      "Truppenwerfer (Clanburg)"
+    ],
+    [
+      2553,
+      "Totem neben Inferno Tower"
+    ],
+    [
+      2633,
+      "Zauberturm löst aus (Ballons in Reichweite)"
+    ],
+    [
+      2633,
+      "Totem beim Firecracker Tower (Wutturm)"
+    ],
+    [
+      2707,
+      "Inferno-Drachen bei [(48, 21), (48, 25), (48, 23)]"
+    ],
+    [
+      2707,
+      "Inferno-Drachen"
+    ],
+    [
+      2899,
+      "Eilzauber 1 (4 Ballons bei Firecracker Tower)"
+    ],
+    [
+      2915,
+      "Ring-Squad auf Spell Factory (53°)"
+    ],
+    [
+      2931,
+      "Frost auf Firecracker Tower (7 Ballons in Reichweite)"
+    ],
+    [
+      3011,
+      "Frost auf Inferno Tower (7 Ballons in Reichweite)"
+    ],
+    [
+      3267,
+      "Frost auf den Beschützer"
+    ],
+    [
+      3627,
+      "Eilzauber 2 (4 Ballons bei Firecracker Tower)"
+    ],
+    [
+      4147,
+      "Ring-Squad auf Helper Hut (104°)"
+    ],
+    [
+      4955,
+      "Zweite Welle: 3 Squads auf Inferno Tower, Hidden Tesla, Inferno Tower, Felder [(48, 28), (48, 39), (48, 36)]"
+    ],
+    [
+      5995,
+      "Aufräumen verteilt auf 7 Gebäude"
+    ],
+    [
+      6003,
+      "Eilzauber 3 (8 Ballons bei Wizard Tower)"
+    ]
+  ]
+}

@@ -19,12 +19,12 @@ BUILDING_ID_OFFSET = 500_000_000   # Engine-ID eines Gebäudes = 500000000 + Pla
 VALUE = {
     "Firecracker Tower": 10,
     "Super Wizard Tower": 8,
-    "Clan Castle": 8,            # zerstört = keine Clanburg-Truppen mehr
+    "Clan Castle": 6,            # Anton 21.12. abends: 2 weniger, Ballons visieren sie nicht an -> bricht den Ring kaum
     "Air Defense": 6,
     "Town Hall": 5,              # geschätzt (bringt einen Stern)
     "Air Sweeper": 4,            # geschätzt
     "Wizard Tower": 4,           # geschätzt
-    "Revenge Tower": 4,          # geschätzt
+    "Revenge Tower": 8,          # Anton 21.12.: Ring-Brecher, gezielt mit dem Drachenfürst rausgenommen
     "Monolith": 1.5,             # Anton: gegen Spam-Armeen nicht gefährlich
     "Spell Tower": 1.5,          # Anton: kein gutes Ziel
 }
@@ -33,6 +33,22 @@ SINGLE_INFERNO_VALUE = 5         # geschätzt
 OTHER_AIR_DEFENSE_VALUE = 3      # geschätzt: sonstige Verteidigung, die Ballons trifft
 GROUND_DEFENSE_VALUE = 1         # geschätzt: trifft nur Bodentruppen
 JUNK_VALUE = 0.2                 # Lager, Minen, Kasernen ... ("Müll", zählt nur für Prozent)
+CRAFTED_VALUE = 7                # Anton: Cake-a-pult (Handwerks-Verteidigung) "so 7, 8", hoher Flächenschaden
+# Gegnerischer Held (auf einem Banner) getötet. Anton (Video 21.12.): "unten sind noch alle 4 Helden,
+# was ja ein riesiger Wert ist". Zahl GESCHÄTZT: etwa wie ein Super-Magierturm.
+ENEMY_HERO_VALUE = 8
+HERO_TYPES = range(28_000_000, 29_000_000)
+
+
+def enemy_heroes(state, start_ids=None):
+    """IDs der lebenden GEGNERISCHEN Helden (Team 1). Ohne Team-Info: Helden, die schon bei Tick 0 da waren."""
+    alive = set()
+    for actor in state.get("actors", []):
+        if actor["data_id"] not in HERO_TYPES or actor["hp"] <= 0:
+            continue
+        if actor.get("team") == 1 or (actor.get("team") is None and start_ids and actor["id"] in start_ids):
+            alive.add(actor["id"])
+    return alive
 
 
 def center(item):
@@ -101,6 +117,8 @@ class BaseMap:
 
     def value(self, item):
         """Wert eines Gebäudes für den Lalo-Angriff (Antons Rangliste + Schätzungen, siehe VALUE)."""
+        if (item.get("defense") or {}).get("role") == "crafting_station":
+            return CRAFTED_VALUE
         if item["name"] == "Inferno Tower":
             return MULTI_INFERNO_VALUE if self.is_multi_inferno(item) else SINGLE_INFERNO_VALUE
         if item["name"] in VALUE:
@@ -111,9 +129,13 @@ class BaseMap:
             return GROUND_DEFENSE_VALUE
         return JUNK_VALUE
 
-    def destroyed_value(self, state):
-        """Summe der Werte aller zerstörten Gebäude in einem Kampfzustand."""
+    def destroyed_value(self, state, heroes_seen=None):
+        """Summe der Werte aller zerstörten Gebäude in einem Kampfzustand.
+        heroes_seen = IDs der gegnerischen Helden, die im Kampf schon da waren: jeder davon, der
+        jetzt nicht mehr lebt, zählt ENEMY_HERO_VALUE (die Helden-Ecke ist viel wert)."""
         total = 0.0
+        if heroes_seen:
+            total += ENEMY_HERO_VALUE * len(heroes_seen - enemy_heroes(state))
         for native_id, item in self.by_native.items():
             row = state["buildings"].get(native_id)
             if row is not None and row[1] <= 0:

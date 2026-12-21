@@ -27,16 +27,19 @@
 import math
 from concurrent.futures import ThreadPoolExecutor
 
-from base_map import angle_between, cell_of, center
+from base_map import angle_between, cell_of, center, enemy_heroes
 from engine_live import ticks
 
 OBSERVE_EVERY = 8                 # alle 8 Ticks (0,128 s) hinschauen, wie in lalo_live.py
 DUKE, QUEEN = 28_000_007, 28_000_001
-QUEEN_AIM_TOLERANCE = 20          # Grad: so genau muss die Königin in die geplante Richtung schauen
+QUEEN_AIM_TOLERANCE = 10          # Grad: so genau muss die Königin in die geplante Richtung schauen (Anton: 20 zu viel)
 QUEEN_TIMEOUT = ticks(6)          # Notfall: so lange nach dem Absetzen spätestens zünden
 DEFAULT_QUAKE_OFFSET = 62         # Ticks nach der späteren Fähigkeit bis zum 1. Erdbeben (~1 s)
 DEFAULT_QUAKE_SPACING = 8         # Ticks zwischen den Erdbeben
-MEASURE_AFTER = ticks(6)          # so lange nach der letzten Aktion messen wir den zerstörten Wert
+# So lange nach der letzten Aktion messen wir den zerstörten Wert. v5: 25 s statt 6 s, weil die Helden
+# danach noch die ganze Ecke räumen (Antons Angriff: ~35-40 s warten, bis unten alles weg war).
+# Gezählt werden dann auch getötete gegnerische Helden.
+MEASURE_AFTER = ticks(25)
 
 
 def own_unit(state, data_id, start_ids):
@@ -98,7 +101,11 @@ class HeroOpening:
 
     def next_tick(self):
         """Nächster Tick, an dem der Auftakt etwas tun muss (oder None)."""
-        return min((tick for tick, _ in self.scheduled), default=None)
+        ticks_due = [tick for tick, _ in self.scheduled]
+        fire = self.plan.get("queen_fire_tick")
+        if fire is not None and "queen" not in self.ticks:
+            ticks_due.append(fire)
+        return min(ticks_due, default=None)
 
     def update(self, state):
         battle, plan, tick = self.battle, self.plan, self.battle.tick
@@ -129,7 +136,18 @@ class HeroOpening:
             self.queen_previous = (queen["x"], queen["y"])
             angle = math.degrees(math.atan2(direction[1], direction[0])) if direction else None
             wanted = plan.get("queen_angle")
-            if wanted is None:
+            fire_tick = plan.get("queen_fire_tick")
+            if fire_tick is not None:
+                # v6c: Pfeil auf den TICK genau, der vorher im Probe-Kampf ausprobiert wurde. Die Engine ist
+                # deterministisch: Die Königin schaut in diesem Tick genau so wie in der Probe -> der Pfeil
+                # trifft genau die Gebäude, die die Probe gemessen hat. Kein Schätzen der Blickrichtung mehr.
+                if tick >= fire_tick:
+                    battle.ability("Archer Queen")
+                    self.ticks["queen"] = tick
+                    self.queen_fired_angle = angle
+                    hits = ", ".join(plan.get("queen_hits", [])) or "nur Kleinkram"
+                    self.log.append((tick, f"Riesenpfeil auf den Tick genau (Probe: trifft {hits})"))
+            elif wanted is None:
                 if angle is not None:
                     self.queen_facings.append((tick, angle))      # nur zuschauen (Probe)
             else:
@@ -144,7 +162,8 @@ class HeroOpening:
                     self.log.append((tick, f"Riesenpfeil Richtung {wanted:.0f}° ({text})"))
 
         # Erdbeben planen, sobald beide Fähigkeiten gezündet sind (oder nur der Drachenfürst geplant ist)
-        abilities_done = "duke" in self.ticks and ("queen" in self.ticks or plan.get("queen_angle") is None)
+        abilities_done = "duke" in self.ticks and ("queen" in self.ticks or (
+            plan.get("queen_angle") is None and plan.get("queen_fire_tick") is None))
         if plan.get("quake_spot") and abilities_done and "quakes" not in self.ticks:
             later = max(self.ticks.get("duke", 0), self.ticks.get("queen", 0))
             offset = plan.get("quake_offset", DEFAULT_QUAKE_OFFSET)
@@ -183,6 +202,7 @@ class HeroPlanner:
             opening = HeroOpening(battle, self.base, plan, start_ids)
             opening.start()
             state = battle.state
+            heroes_seen = enemy_heroes(state, start_ids)     # gegnerische Helden, die wir schon gesehen haben
             while not battle.finished():
                 target = battle.tick + OBSERVE_EVERY
                 scheduled = opening.next_tick()
@@ -190,6 +210,7 @@ class HeroPlanner:
                     target = min(target, scheduled)
                 state = battle.step_to(max(target, battle.tick + 1))
                 opening.update(state)
+                heroes_seen |= enemy_heroes(state, start_ids)
                 if observe_queen:
                     # zuschauen, bis die Königin 6 s auf dem Feld war
                     if "queen_deploy" in opening.ticks and battle.tick > opening.ticks["queen_deploy"] + QUEEN_TIMEOUT:
@@ -199,10 +220,10 @@ class HeroPlanner:
                         and ("quakes" in opening.ticks or not plan.get("quake_spot")) \
                         and battle.tick > opening.last_action_tick() + MEASURE_AFTER:
                     break
-                if battle.tick > ticks(30):          # Sicherheitsnetz
+                if battle.tick > ticks(50):          # Sicherheitsnetz
                     break
         self.probes += 1
-        return self.base.destroyed_value(state), opening, state
+        return self.base.destroyed_value(state, heroes_seen), opening, state
 
     def _many(self, plans, **options):
         with ThreadPoolExecutor(max_workers=self.workers) as pool:
@@ -312,3 +333,235 @@ def describe(plan):
             f"    + 3 Erdbeben auf {tuple(plan['quake_spot'])} ({', '.join(plan['quake_targets']) or '-'}): "
             f"Wert {plan['value_total']:.1f}\n"
             f"    zerstört: {', '.join(plan['destroyed_total'])}")
+
+
+# ---------------------------------------------------------------------------
+# v6: Auftakt-Kandidaten als LINIEN, bewertet durch GANZE Kämpfe (nicht durch eine Wertzahl)
+# ---------------------------------------------------------------------------
+# Antons Punkt (21.12. abends): Der Planer hat nach "zerstörtem Wert" gewählt und dabei immer eine
+# seitliche Linie genommen. Was wirklich zählt (Ring offen, richtiger Ballon-Weg), sieht nur ein
+# ganzer Kampf. Darum: pro Winkel EINE Linie bauen und jede komplett durchspielen (lalo_live.py).
+#
+# Eine Linie (wie in Antons Video):
+#   - Drachenfürst am Rand, Raketenrucksack fliegt über die Mitte zur anderen Seite.
+#   - Königin an der anderen Seite (wo der Drachenfürst landet), Pfeil zurück Richtung Mitte
+#     -> beide Fähigkeiten treffen dieselbe Schneise und beide Helden enden auf derselben Seite.
+#   - 3 Erdbeben auf ein wertvolles Gebäude nahe der Linie (nah an der Mitte), sonst auf die Mitte.
+
+def screen_to_grid(sx, sy):
+    """Bildschirm-Richtung (isometrisch) -> Raster-Richtung. Umkehrung von x_b = x - y, y_b = x + y."""
+    return (sx + sy) / 2, (sy - sx) / 2
+
+
+def clock_direction(hours):
+    """Uhrzeit auf dem Bildschirm (12 = oben, 3 = rechts) -> Raster-Richtung (Einheitsvektor)."""
+    angle = math.radians(hours % 12 * 30)
+    dx, dy = screen_to_grid(math.sin(angle), -math.cos(angle))
+    length = math.hypot(dx, dy) or 1
+    return dx / length, dy / length
+
+
+def clock_of_direction(dx, dy):
+    """Raster-Richtung -> Uhrzeit auf dem Bildschirm (für die Ausgabe)."""
+    hours = math.degrees(math.atan2(dx - dy, -(dx + dy))) % 360 / 30
+    whole = int(hours) or 12
+    return f"{whole}:{int((hours - int(hours)) * 60) // 15 * 15:02d}"
+
+
+def _cell_on_line(base, through, direction, width=1.5):
+    """Absetzfeld auf der Linie (durch `through`, Richtung `direction`), auf dieser Seite, möglichst NAH an der
+    Basis. Lauf 9: Die alte Version nahm das Feld weit draußen (Kartenecke 1,1 / 49,49), die Königin lief
+    dann ewig. Anton setzt beide Helden direkt am Rand der Basis ab."""
+    from base_map import line_distance
+    end = (through[0] + direction[0], through[1] + direction[1])
+    on_side = [cell for cell in base.cells
+               if (cell[0] - through[0]) * direction[0] + (cell[1] - through[1]) * direction[1] > 0]
+    near_line = [cell for cell in on_side if line_distance(cell, through, end) <= width]
+    pool = near_line or on_side or base.cells
+    if near_line:
+        return min(pool, key=lambda cell: math.dist(cell, through))
+    # nichts direkt auf der Linie: das Feld mit dem kleinsten Abstand zur Linie (und dann zur Basis)
+    return min(pool, key=lambda cell: (round(line_distance(cell, through, end)), math.dist(cell, through)))
+
+
+def line_plan(base, direction, label=None):
+    """Ein Auftakt als Linie. direction = Raster-Richtung von der Mitte zum STARTPUNKT des Drachenfürsten."""
+    from base_map import line_distance
+    cx, cy = base.center
+    start = _cell_on_line(base, base.center, direction)
+    queen = _cell_on_line(base, base.center, (-direction[0], -direction[1]))
+    sx, sy = start
+    landing = (cx - direction[0] * base.radius * 0.8, cy - direction[1] * base.radius * 0.8)
+    queen_angle = math.degrees(math.atan2(cy - queen[1], cx - queen[0]))   # Pfeil zurück zur Mitte
+    # Erdbeben-Ziele: die 3 wertvollsten Gebäude höchstens 3 Felder neben der Linie (näher an der Mitte = besser).
+    # Welches davon genommen wird, entscheidet die Suche (Stellschraube quake_choice).
+    near_line = sorted((item for item in base.buildings if base.value(item) >= 4
+                        and line_distance(center(item), start, queen) <= 3),
+                       key=lambda item: base.value(item) - 0.2 * math.dist(center(item), base.center), reverse=True)
+    options = [{"spot": [round(v, 2) for v in center(item)], "name": item["name"]} for item in near_line[:3]]
+    options = options or [{"spot": [round(cx, 2), round(cy, 2)], "name": "Mitte"}]
+    clock = clock_of_direction(sx - cx, sy - cy)
+    return {"duke_cell": list(start), "duke_landing": [round(v, 1) for v in landing],
+            "queen_cell": list(queen), "queen_angle": round(queen_angle, 1),
+            "quake_options": options, "quake_spot": options[0]["spot"], "quake_targets": [options[0]["name"]],
+            "label": label or f"Linie {clock} Uhr", "clock": clock}
+
+
+def line_plans(base, sectors=24, extra_clocks=()):
+    """Alle Linien rundherum (sectors Stück) + Vorgaben als Uhrzeit (z. B. Antons 12 Uhr)."""
+    plans = []
+    for index in range(sectors):
+        angle = 2 * math.pi * index / sectors
+        plans.append(line_plan(base, (math.cos(angle), math.sin(angle))))
+    for hours in extra_clocks:
+        plans.append(line_plan(base, clock_direction(hours), label=f"Vorgabe: Drachenfürst von {hours} Uhr"))
+    # doppelte Startfelder entfernen (nahe Winkel landen manchmal auf demselben Absetzfeld)
+    unique, seen = [], set()
+    for plan in reversed(plans):           # Vorgaben zuerst behalten
+        key = (tuple(plan["duke_cell"]), tuple(plan["queen_cell"]))
+        if key not in seen:
+            seen.add(key)
+            unique.append(plan)
+    return list(reversed(unique))
+
+
+def describe_line(plan):
+    text = (f"{plan['label']}: Drachenfürst {tuple(plan['duke_cell'])}, Königin {tuple(plan['queen_cell'])} "
+            f"(Pfeil {plan['queen_angle']:.0f}°), Erdbeben-Ziele: {' / '.join(o['name'] for o in plan['quake_options'])}")
+    if "opening_result" in plan:
+        result = plan["opening_result"]
+        text += f" -> {result['stars']} Sterne, {result['destruction']} %"
+    return text
+
+
+def _short_probe(engine, setup, base, ids, plan, until, quakes=False):
+    """Nur der Helden-Auftakt bis Tick `until` (Erdbeben nur mit quakes=True und plan["quake_spot"]).
+    Gibt die IDs der zerstörten Gebäude zurück."""
+    plan = dict(plan, ids=ids) if quakes else dict(plan, ids=ids, quake_spot=None)
+    with engine.battle(setup) as battle:
+        start_ids = {actor["id"] for actor in battle.state.get("actors", [])}
+        opening = HeroOpening(battle, base, plan, start_ids)
+        opening.start()
+        state = battle.state
+        while not battle.finished() and battle.tick < until:
+            target = battle.tick + OBSERVE_EVERY
+            due = opening.next_tick()
+            if due is not None:
+                target = min(target, due)
+            state = battle.step_to(max(min(target, until), battle.tick + 1))
+            opening.update(state)
+    return {item["id"] for native_id, item in base.by_native.items()
+            if state["buildings"].get(native_id, (0, 1))[1] <= 0}, opening
+
+
+def queen_options(engine, setup, base, ids, plan, workers=2, keep=3, step=6, window=ticks(5)):
+    """Pfeil-Zeitpunkte für eine Linie VORHER ausprobieren (Antons Idee: "vorher simulieren, was man raushaben will").
+
+    1. Probe ohne Pfeil -> was fällt schon durch den Drachenfürsten (Grundlinie).
+    2. Für jeden Tick (alle `step` Ticks, bis `window` nach dem Absetzen der Königin) den Pfeil genau dann
+       zünden und messen, welche Gebäude ZUSÄTZLICH fallen.
+    3. Die `keep` besten Zeitpunkte (nach Wert der zusätzlich zerstörten Gebäude) zurückgeben.
+    Weil die Engine deterministisch ist, passiert im echten Kampf beim selben Tick genau dasselbe."""
+    watch = {key: plan[key] for key in ("duke_cell", "queen_cell")}
+    baseline, opening = _short_probe(engine, setup, base, ids, watch, until=ticks(13))
+    deploy = opening.ticks.get("queen_deploy")
+    if deploy is None:
+        return []
+    fire_ticks = list(range(deploy + 1, deploy + window, step))
+
+    def trial(fire):
+        destroyed, _ = _short_probe(engine, setup, base, ids, dict(watch, queen_fire_tick=fire), until=ticks(13))
+        return fire, destroyed - baseline
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(trial, fire_ticks))
+    by_id = {item["id"]: item for item in base.buildings}
+    options, seen = [], set()
+    for fire, extra in sorted(results, key=lambda entry: (-sum(base.value(by_id[i]) for i in entry[1]), entry[0])):
+        key = frozenset(extra)
+        if not extra or key in seen:
+            continue
+        seen.add(key)
+        options.append({"tick": fire, "value": round(sum(base.value(by_id[i]) for i in extra), 1),
+                        "hits": sorted(by_id[i]["name"] for i in extra if base.value(by_id[i]) >= 1)})
+        if len(options) == keep:
+            break
+    if not options and results:
+        # Pfeil trifft von hier nichts Zusätzliches: trotzdem einen Zeitpunkt liefern (der späteste,
+        # dann ist die Königin am weitesten in der Basis), damit das Feld nicht wegfällt
+        options.append({"tick": results[-1][0], "value": 0, "hits": []})
+    return options
+
+
+# ---------------------------------------------------------------------------
+# Plan A (Drehbuch): Auftakt KOMPLETT messen statt nach Faustregeln vorwählen
+# ---------------------------------------------------------------------------
+
+def base_corner_cell(base, direction):
+    """Absetzfeld an der äußersten Ecke der Basis in Richtung `direction` (Raster-Richtung von der Mitte).
+    Anton: "einfacher wäre es gewesen, die Queen einfach ganz in der Ecke zu platzieren"."""
+    extreme = max((center(item) for item in base.buildings),
+                  key=lambda point: (point[0] - base.center[0]) * direction[0] + (point[1] - base.center[1]) * direction[1])
+    return base.nearest_cell(extreme)
+
+
+def queen_cells_around(base, around, extra=(), radius=5, spacing=2, limit=6):
+    """Absetzfelder um `around` (mind. `spacing` auseinander) + feste Extra-Felder (z. B. die Ecke)."""
+    chosen = [tuple(cell) for cell in extra]
+    for cell in sorted((cell for cell in base.cells if math.dist(cell, around) <= radius),
+                       key=lambda cell: math.dist(cell, around)):
+        if len(chosen) >= limit + len(extra):
+            break
+        if all(math.dist(cell, other) >= spacing for other in chosen):
+            chosen.append(cell)
+    return chosen
+
+
+def measure_opening(engine, setup, base, ids, plan, queen_cells, quake_names=(), workers=2, keep=4, must_cells=()):
+    """Den Auftakt einer Linie komplett durchmessen:
+      1. Für jedes Königin-Feld die besten Pfeil-Ticks (queen_options).
+      2. Für die 3 besten (Feld, Tick): Erdbeben auf jedes wertvolle Gebäude in Reichweite der Linie
+         (und auf die Wunsch-Ziele aus dem Drehbuch) -> messen, was zusätzlich fällt.
+    Gibt die `keep` besten Varianten zurück: {queen_cell, queen_fire_tick, queen_hits, quake_spot, quake_name,
+    value, destroyed}. Gemessen wird mit der Engine, also mit dem echten Erdbeben-Radius."""
+    from base_map import line_distance
+    combos = []
+    for cell in queen_cells:
+        for option in queen_options(engine, setup, base, ids, dict(plan, queen_cell=list(cell)),
+                                    workers=workers, keep=2, step=8):
+            combos.append({"queen_cell": list(cell), "queen_fire_tick": option["tick"],
+                           "queen_hits": option["hits"], "arrow_value": option["value"]})
+    combos.sort(key=lambda combo: combo["arrow_value"], reverse=True)
+    targets = [item for item in base.buildings if base.value(item) >= 3
+               and line_distance(center(item), plan["duke_cell"], plan["queen_cell"]) <= 9]
+    targets += [item for item in base.buildings if item["name"] in quake_names and item not in targets]
+    by_id = {item["id"]: item for item in base.buildings}
+
+    def trial(job):
+        combo, target = job
+        variant = dict(plan, queen_cell=combo["queen_cell"], queen_fire_tick=combo["queen_fire_tick"],
+                       quake_spot=list(center(target)))
+        variant.pop("queen_angle", None)
+        destroyed, _ = _short_probe(engine, setup, base, ids, variant, until=ticks(14), quakes=True)
+        value = sum(base.value(by_id[i]) for i in destroyed if i in by_id)
+        return {**combo, "quake_spot": [round(v, 2) for v in center(target)], "quake_name": target["name"],
+                "value": round(value, 1),
+                "destroyed": sorted(by_id[i]["name"] for i in destroyed if i in by_id and base.value(by_id[i]) >= 3)}
+
+    chosen = combos[:3]
+    for cell in must_cells:             # Drehbuch-Feld (z. B. die Ecke) immer mitmessen, auch wenn es nicht top 3 ist
+        best_here = next((combo for combo in combos if tuple(combo["queen_cell"]) == tuple(cell)), None)
+        if best_here is not None and best_here not in chosen:
+            chosen.append(best_here)
+    jobs = [(combo, target) for combo in chosen for target in targets]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        variants = list(pool.map(trial, jobs))
+    variants.sort(key=lambda variant: variant["value"], reverse=True)
+    return variants[:keep], variants
+
+
+def describe_opening(variant):
+    return (f"Königin {tuple(variant['queen_cell'])}, Pfeil bei {variant['queen_fire_tick'] / 62.5:.2f} s "
+            f"(trifft {', '.join(variant['queen_hits']) or '-'}), Erdbeben auf {variant['quake_name']} "
+            f"-> Wert {variant['value']} ({', '.join(variant['destroyed'])})")
+
