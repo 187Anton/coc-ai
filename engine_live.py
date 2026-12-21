@@ -147,7 +147,11 @@ class Battle:
         """Bis target_tick rechnen. Eingereihte Befehle werden dabei ausgeführt."""
         target_tick = max(target_tick, self.tick + 1 if self.queued else self.tick)
         target_tick = min(target_tick, self.end_tick)   # nie über das Kampfende hinaus
-        native = self.session.live_step(target_tick, self.queued, buildings=True, actors=True, actor_health=True)
+        # actor_visuals liefert u. a. das TEAM jeder Einheit (0 = Angreifer, 1 = Verteidiger).
+        # Nur einschalten, wenn die installierte Engine das kann.
+        visuals = getattr(self.engine.pool, "actor_visuals_available", False)
+        native = self.session.live_step(target_tick, self.queued, buildings=True, actors=True, actor_health=True,
+                                        actor_visuals=visuals)
         applied = native.get("commandApplied", [])
         rejected = [command for command, ok in zip(self.queued, applied) if ok is False]
         self.queued = []
@@ -171,5 +175,11 @@ class Battle:
             # Einheiten: [id, Datentyp, x, y, Lebenspunkte, max. Lebenspunkte]; x/y in Engine-Einheiten
             _, rows = native["actorFrame"]
             state["actors"] = [{"id": row[0], "data_id": row[1], "x": row[2] / TILE_UNITS,
-                                "y": row[3] / TILE_UNITS, "hp": row[4], "max_hp": row[5]} for row in rows]
+                                "y": row[3] / TILE_UNITS, "hp": row[4], "max_hp": row[5], "team": None}
+                               for row in rows]
+            if "actorVisualFrame" in native:
+                # Gleiche Reihenfolge wie actorFrame: [id, Team, Level, Höhe, Winkel, Ziel-id, Flags]
+                _, visual_rows = native["actorVisualFrame"]
+                for actor, visual in zip(state["actors"], visual_rows):
+                    actor["team"] = visual[1]
         return state
