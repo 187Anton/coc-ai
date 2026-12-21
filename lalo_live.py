@@ -29,6 +29,14 @@
 # Version 4.1 (Antons Review von Lauf 4): Ecke wird ab dem ersten Gebäude gemessen (nicht ab dem
 #   Kartenrand), mind. 8 s Höchstwartezeit, Hauptlinie + Wächter neben statt in die Helden-Ecke,
 #   Lavahund auf die Luftabwehr, auf die die Ballons am Ring zuerst treffen. Neu: --modifier.
+#
+# Version 4.2 (Antons Review von Lauf 5):
+#   - Lavahund vom EINSTIEG aus auf die nächste noch LEBENDE Luftabwehr (nicht auf die andere Seite).
+#   - Rest-Verteidigungen der Ecke nach der Höchstwartezeit: je 1 Squad drauf.
+#   - Nichts mehr auf einen Punkt: Hauptgruppe 1-2 Squads pro Verteidigung, Rand 1 pro Gebäude,
+#     Inferno-Drachen, Lakaien, Bogenschützen und Rest-Squads auf VERSCHIEDENE Gebäude.
+#   - Totem/Frost nach der echten Reichweite der Verteidigung (Spieldaten), nicht nach festem Abstand.
+#   - Eilzauber auf den Weg zur nächsten Verteidigung.
 #   R6  Ring-Squads: einzeln auf äußere Gebäude vor der Front, WENN die Front nah genug dran ist.
 #   R7  Ewiger Wälzer: WENN die Ballons in 1 s mehr als X % Leben verlieren.
 #   R8  Frost: Multi-Inferno, Feuerwerksturm, Super-Magierturm, WENN genug Ballons in der Nähe.
@@ -71,19 +79,20 @@ PARAMETER_RANGES = {
     "quake_spacing": (0, 20),      # Ticks zwischen den Erdbeben
     "corner_radius": (6, 14),      # R4: "Ecke" = Verteidigungen so nah (Felder) am ersten Gebäude bei der Landestelle
     "corner_max_wait": (8, 30),    # R4: höchstens so viele Sekunden nach den Erdbeben auf die Ecke warten
-    "hound_target": (0, 2),        # R4: welche Luftabwehr (0 = die erste, auf die die Ballons am Ring treffen)
+    "hound_target": (0, 1),        # R4: welche LEBENDE Luftabwehr (0 = nächste zum Einstieg, 1 = zweitnächste)
+    "corner_squads": (0, 2),       # R4: so viele Squads (je 1 pro Gebäude) auf Rest-Verteidigungen der Ecke
     "main_offset": (0, 12),        # R5: Hauptlinie so viele Felder NEBEN der Ecke, in Laufrichtung des Rings
     "main_squads": (5, 8),         # R5: Squads in der Hauptlinie
-    "main_spread": (1, 5),         # R5: Breite der Hauptlinie in Feldern
+    "squads_per_building": (1, 2), # R5: Squads pro Verteidigung in der Hauptgruppe (Anton: 1-2)
     "main_delay": (0, 120),        # R5: Ticks nach dem Hund
     "launcher_delay": (0, 120),    # R5: Ticks nach der Hauptlinie: Truppenwerfer
     "ring_direction": (0, 1),      # R6: 0 = Ring in die eine Richtung, 1 = in die andere
     "ring_spacing": (25, 90),      # R6: Grad zwischen zwei Ring-Squads
     "ring_lead": (5, 45),          # R6: Ring-Squad, wenn die Front so viele Grad vor seinem Gebäude ist
     "infdrag_delay": (3, 8),       # R14: Sekunden nach der Hauptlinie: Inferno-Drachen
-    "totem_distance": (6, 14),     # R13/R15: Totem, wenn Ballons so nah sind
+    "totem_margin": (0, 4),        # R13/R15: Totem, wenn Ballons so viele Felder VOR der Reichweite sind
     "tome_threshold": (3, 30),     # R7: Wälzer bei so viel % Ballon-Lebensverlust pro Sekunde
-    "freeze_balloons": (2, 10),    # R8/R15: Frost, wenn so viele Ballons in der Nähe sind
+    "freeze_balloons": (2, 10),    # R8/R15: Frost, wenn so viele Ballons IN REICHWEITE sind
     "overgrowth_distance": (3, 12),# R9: Wurzel, wenn Ballons so nah an der Mitte sind
     "haste_progress": (10, 90),    # R11: erster Eilzauber nach so viel Grad Ring-Weg, dann alle 30°
     "cleanup_balloons": (0, 6),    # R12: Aufräumen, wenn nur noch so wenige Ballons leben
@@ -123,10 +132,6 @@ class LaloController:
         self.entry = base.nearest_cell((corner_cell[0] + params["main_offset"] * tangent[0],
                                         corner_cell[1] + params["main_offset"] * tangent[1]))
         self.entry_angle = base.ring_angle(self.entry)
-        # R4: Luftabwehren in der Reihenfolge, in der die Ballons am Ring auf sie treffen
-        defenses = sorted((item for item in base.buildings if item["name"] == "Air Defense"),
-                          key=lambda item: self._progress(center(item)))
-        self.hound_target = defenses[params["hound_target"] % len(defenses)] if defenses else None
         # R6: Ring-Gebäude = äußere Gebäude (nicht in der Ecke), nach Ring-Weg sortiert, im Abstand ring_spacing
         outer = sorted((item for item in base.buildings
                         if math.dist(center(item), base.center) >= 0.55 * base.radius
@@ -148,6 +153,7 @@ class LaloController:
         self.max_balloons_seen = 0
         self.main_tick = None
         self.front = 0.0              # R6/R11: wie weit die Ballonfront den Ring entlang ist (Grad)
+        self.state = battle.state     # letzter beobachteter Zustand (für Helfer wie _alive_buildings)
 
     # --- Helfer -----------------------------------------------------------------
     def _progress(self, point):
@@ -175,6 +181,41 @@ class LaloController:
             return actor["data_id"] in self.guardians
         # Ersatzregel: Verteidiger-Truppe mit sehr viel Leben (kein Held)
         return actor["data_id"] not in HERO_TYPES and actor["max_hp"] >= 4000
+
+    def _range(self, item):
+        """Reichweite einer Verteidigung in Feldern (aus den Spieldaten, sonst 7)."""
+        return self.base.profiles.get(item["id"], {}).get("range") or 7
+
+    def _alive_buildings(self, defenses_only=False):
+        state = self.state
+        return [item for item in self.base.buildings if self._alive(item, state)
+                and (not defenses_only or self.base.is_defense(item))]
+
+    def _spread(self, kind, source, count, targets, per_target=1, anchor=None, radius=8):
+        """count Einheiten verteilen: je per_target auf das Absetzfeld vor einem anderen Ziel.
+        So bekommt jedes Gebäude seine eigene kleine Gruppe (Anton: nicht alles auf einen Punkt).
+        Mit anchor: nur Absetzfelder höchstens radius Felder vom anchor (die Gruppe bleibt auf
+        unserer Seite, statt dass ein Squad zu einem fernen Gebäude auf der anderen Seite geht)."""
+        allowed = self.base.cells
+        if anchor is not None:
+            allowed = [cell for cell in self.base.cells if math.dist(cell, anchor) <= radius] or [anchor]
+        # Pro Ziel EIN Feld; die Felder verschiedener Ziele mind. 2 Felder auseinander
+        # (Anton: 1-3 Felder Abstand, damit sie verschiedene Gebäude angreifen und nicht
+        # alle zusammen von Flächenschaden getroffen werden).
+        target_cells = {}
+        for target in targets:
+            goal = center(target)
+            free = [cell for cell in allowed if all(math.dist(cell, other) >= 2 for other in target_cells.values())]
+            target_cells[target["id"]] = min(free or allowed, key=lambda cell: math.dist(cell, goal))
+        cells = []
+        for index in range(count):
+            if targets:
+                cells.append(target_cells[targets[(index // per_target) % len(targets)]["id"]])
+            else:
+                cells.append(self.entry)
+        for cell in cells:
+            self.battle.deploy(kind, source, *cell)
+        return cells
 
     def _schedule(self, tick, action, name):
         self.scheduled.append((tick, action, name))
@@ -213,6 +254,7 @@ class LaloController:
         return state
 
     def apply_rules(self, state):
+        self.state = state
         battle, p, done, tick = self.battle, self.p, self.done, self.battle.tick
         ours = self._team(state, 0)
         enemies = self._team(state, 1)
@@ -239,10 +281,23 @@ class LaloController:
                 reason = ("Ecke ohne Verteidigung" if not corner_left else "Helden tot" if heroes_dead
                           else f"Höchstwartezeit, noch {len(corner_left)} Verteidigungen in der Ecke")
                 done.add("hound")
-                if self.hound_target is not None:
-                    cell = self.base.nearest_cell(center(self.hound_target))
+                # Rest-Verteidigungen der Ecke: je 1 Squad pro Gebäude, damit der Trichter ganz aufgeht
+                leftovers = corner_left[:p["corner_squads"]]
+                if leftovers and self.squads_left >= len(leftovers):
+                    self._spread("squad", self.ids["Balloon Squad"], len(leftovers), leftovers)
+                    self.squads_left -= len(leftovers)
+                    self.log.append((tick, f"{len(leftovers)} Squad(s) auf Rest der Ecke: "
+                                           f"{', '.join(item['name'] for item in leftovers)}"))
+                # Lavahund: lebende Luftabwehren nach Abstand zum Einstieg; absetzen nahe am Einstieg
+                # (höchstens 6 Felder weg), auf dem Feld, das der Luftabwehr am nächsten ist.
+                air_defenses = sorted((item for item in self._alive_buildings() if item["name"] == "Air Defense"),
+                                      key=lambda item: math.dist(center(item), self.entry))
+                if air_defenses:
+                    target = air_defenses[min(p["hound_target"], len(air_defenses) - 1)]
+                    near_entry = [cell for cell in self.base.cells if math.dist(cell, self.entry) <= 6] or [self.entry]
+                    cell = min(near_entry, key=lambda cell: math.dist(cell, center(target)))
                     battle.deploy("troop", self.ids["Lava Hound"], *cell)
-                    self.log.append((tick, f"Lavahund auf {self.hound_target['name']} bei {cell} ({reason})"))
+                    self.log.append((tick, f"Lavahund auf {target['name']} bei {cell} ({reason})"))
                 self._schedule(tick + p["main_delay"] + 1, self.deploy_main_line, "Hauptlinie")
 
         if not main:
@@ -294,7 +349,7 @@ class LaloController:
                 done.add(key)
                 self.freezes_cast += 1
             elif middle and self.totems_cast < 2 and f"guardian-totem-{guardian['id']}" not in done \
-                    and math.dist(position, middle) <= p["totem_distance"]:
+                    and math.dist(position, middle) <= 6 + p["totem_margin"]:
                 away = unit_vector(position[0] - middle[0], position[1] - middle[1])
                 self._spell("Totem Spell", (position[0] + 3 * away[0], position[1] + 3 * away[1]),
                             "Totem hinter den Beschützer")
@@ -307,9 +362,10 @@ class LaloController:
                 key = f"freeze-{item['id']}"
                 if key in done or not self._alive(item, state):
                     continue
-                close = sum(1 for actor in balloons if math.dist((actor["x"], actor["y"]), center(item)) < 7)
+                reach = self._range(item)
+                close = sum(1 for actor in balloons if math.dist((actor["x"], actor["y"]), center(item)) <= reach)
                 if close >= p["freeze_balloons"]:
-                    self._spell("Freeze", center(item), f"Frost auf {item['name']}")
+                    self._spell("Freeze", center(item), f"Frost auf {item['name']} ({close} Ballons in Reichweite)")
                     done.add(key)
                     self.freezes_cast += 1
                     break
@@ -334,7 +390,14 @@ class LaloController:
         # R11: Eilzauber auf die Ballongruppe, je 30° weiter den Ring entlang der nächste
         if middle and self.hastes_cast < 4 and front >= p["haste_progress"] + 30 * self.hastes_cast:
             self.hastes_cast += 1
-            self._spell("Haste", middle, f"Eilzauber {self.hastes_cast}")
+            # Auf den Weg zur nächsten Verteidigung: 3 Felder von der Ballongruppe in ihre Richtung
+            defenses = self._alive_buildings(defenses_only=True)
+            spot = middle
+            if defenses:
+                goal = center(min(defenses, key=lambda item: math.dist(center(item), middle)))
+                step = unit_vector(goal[0] - middle[0], goal[1] - middle[1])
+                spot = (middle[0] + 3 * step[0], middle[1] + 3 * step[1])
+            self._spell("Haste", spot, f"Eilzauber {self.hastes_cast} (Weg zur nächsten Verteidigung)")
 
         # R13: Totem neben starke Luft-Verteidigung, bevor die Ballons in Reichweite kommen
         if balloons and self.totems_cast < 2:
@@ -342,7 +405,7 @@ class LaloController:
                 if f"totem-{item['id']}" in done or f"freeze-{item['id']}" in done or not self._alive(item, state):
                     continue
                 nearest = min(balloons, key=lambda actor: math.dist((actor["x"], actor["y"]), center(item)))
-                if math.dist((nearest["x"], nearest["y"]), center(item)) <= p["totem_distance"]:
+                if math.dist((nearest["x"], nearest["y"]), center(item)) <= self._range(item) + p["totem_margin"]:
                     cx, cy = center(item)
                     dx, dy = unit_vector(nearest["x"] - cx, nearest["y"] - cy)
                     self._spell("Totem Spell", (cx + 2 * dx, cy + 2 * dy), f"Totem neben {item['name']}")
@@ -354,24 +417,36 @@ class LaloController:
         self.max_balloons_seen = max(self.max_balloons_seen, len(balloons))
         if "cleanup" not in done and self.max_balloons_seen > 0 and tick > self.main_tick + ticks(5):
             if len(balloons) <= p["cleanup_balloons"] or (self.squads_left == 0 and tick > ticks(60)):
+                # Verteilt auf die übrigen Gebäude: zuerst die, die am nächsten am Rand (an einem
+                # Absetzfeld) stehen. Jede Einheit bekommt ein anderes Gebäude.
+                def edge_distance(item):
+                    return math.dist(self.base.nearest_cell(center(item)), center(item))
+
+                remaining = sorted(self._alive_buildings(), key=edge_distance)
+                defenses = sorted(self._alive_buildings(defenses_only=True), key=edge_distance) or remaining
                 for name, count in (("Minion", 4), ("Archer", 3)):
-                    for _ in range(count):           # jeder Befehl setzt EINE Einheit ab
-                        battle.deploy("troop", self.ids[name], *self.entry)
-                while self.squads_left > 0:
-                    battle.deploy("squad", self.ids["Balloon Squad"], *self.entry)
-                    self.squads_left -= 1
+                    self._spread("troop", self.ids[name], count, remaining)
+                if self.squads_left > 0:
+                    self._spread("squad", self.ids["Balloon Squad"], self.squads_left, defenses)
+                    self.squads_left = 0
                 done.add("cleanup")
-                self.log.append((tick, "Aufräumen"))
+                self.log.append((tick, f"Aufräumen verteilt auf {min(len(remaining), 7)} Gebäude"))
 
     def deploy_main_line(self):
         """R5: Hauptlinie quer zur Richtung Mitte am Einstieg, dazu Wächter + Lakaienprinz."""
-        direction = unit_vector(self.base.center[0] - self.entry[0], self.base.center[1] - self.entry[1])
-        count = self.p["main_squads"]
-        for index in range(count):
-            side = (index / max(1, count - 1) * 2 - 1) * self.p["main_spread"]
-            point = (self.entry[0] - direction[1] * side, self.entry[1] + direction[0] * side)
-            self.battle.deploy("squad", self.ids["Balloon Squad"], *self.base.nearest_cell(point))
+        # Anton: 1-2 Squads pro Verteidigung, nicht alle auf einen Punkt. Ziele = die lebenden
+        # Verteidigungen, die dem Einstieg am nächsten sind (Ballons greifen nur Verteidigungen an).
+        count = min(self.p["main_squads"], self.squads_left)
+        per = self.p["squads_per_building"]
+        # Die nächsten Verteidigungen zum Einstieg. Die Absetzfelder bleiben trotzdem auf unserer Seite
+        # (anchor, 8 Felder) und liegen je Ziel mind. 2 Felder auseinander.
+        targets = sorted(self._alive_buildings(defenses_only=True),
+                         key=lambda item: math.dist(center(item), self.entry))[:math.ceil(count / per)]
+        cells = self._spread("squad", self.ids["Balloon Squad"], count, targets, per_target=per,
+                             anchor=self.entry, radius=8)
         self.squads_left -= count
+        self.log.append((self.battle.tick, f"Hauptgruppe: {count} Squads auf {len(targets)} Verteidigungen "
+                                           f"({', '.join(item['name'] for item in targets)}), Felder {cells}"))
         self.battle.deploy("hero", "Grand Warden", *self.entry)
         self.battle.deploy("hero", "Minion Prince", *self.entry)
         self.main_tick = self.battle.tick
@@ -384,10 +459,12 @@ class LaloController:
         spot = self.base.nearest_cell((self.entry[0] + 4 * tangent[0], self.entry[1] + 4 * tangent[1]))
 
         def dragons():
-            for _ in range(3):
-                self.battle.deploy("troop", self.ids["Inferno Dragon"], *spot)
+            # jeder Drache auf ein anderes Gebäude nahe diesem Punkt (verschiedene Ziele)
+            targets = sorted(self._alive_buildings(), key=lambda item: math.dist(center(item), spot))[:3]
+            cells = self._spread("troop", self.ids["Inferno Dragon"], 3, targets, anchor=spot, radius=6)
+            self.log.append((self.battle.tick, f"Inferno-Drachen bei {cells}"))
 
-        self._schedule(self.battle.tick + ticks(self.p["infdrag_delay"]), dragons, f"Inferno-Drachen bei {spot}")
+        self._schedule(self.battle.tick + ticks(self.p["infdrag_delay"]), dragons, "Inferno-Drachen")
 
 
 # ---------------------------------------------------------------------------
