@@ -54,8 +54,10 @@ MAX_TIME_BONUS = 99           # Zeitbonus liegt zwischen 0 und 99
 
 # Truppen-IDs für den Testangriff (aus deiner tables.txt)
 BALLOON = 4_000_005
-# Eine Rathaus-19-Basis, die mit der Engine mitkommt (relativ zum Engine-Ordner)
-DEFAULT_LAYOUT = Path("examples/villages/th19-7def0011b94c5d93.json")
+# Engine-Ordner im Codespace. Mit festem Pfad klappt der Aufruf aus jedem Ordner.
+ENGINE_DIR = Path("/workspaces/clash-battle-engine")
+# Eine Rathaus-19-Basis, die mit der Engine mitkommt
+DEFAULT_LAYOUT = ENGINE_DIR / "examples/villages/th19-7def0011b94c5d93.json"
 
 
 # ---------------------------------------------------------------------------
