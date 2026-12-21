@@ -24,6 +24,7 @@
 import json
 import sys
 from contextlib import ExitStack
+from functools import lru_cache
 from pathlib import Path
 
 ENGINE_DIR = Path("/workspaces/clash-battle-engine")
@@ -35,6 +36,10 @@ from attack_plan import TICK_MS, deployable   # noqa: E402
 from clash_sim import MAX_TICKS               # noqa: E402  (höchster erlaubter Tick, 11250 = 180 s)
 from live_battle import LiveOrders            # noqa: E402
 from local_replay import build_replay         # noqa: E402
+from recorded_replay import make_recording    # noqa: E402
+
+from armies import DATABASE                   # noqa: E402  (Ordner game_database)
+from trial_stats import building_stats        # noqa: E402  (liest Reichweite, Schaden, Luft/Boden ...)
 
 TICKS_PER_SECOND = 1000 / TICK_MS             # 62,5
 TILE_UNITS = 512                              # 1 Feld = 512 Engine-Einheiten
@@ -136,6 +141,8 @@ class Battle:
         command, event = self.orders.compile(action, self.tick)
         self.orders.consume(event["kind"], event["sourceId"])
         self.queued.append(command)
+        # Jeden Befehl auch ins Dokument schreiben: daraus wird am Ende die Aufnahme
+        self.document["cmd"].append(command)
 
     def can_deploy(self, x: int, y: int) -> bool:
         """Darf man auf Feld (x, y) absetzen? (Regel aus attack_plan.py)"""
@@ -158,6 +165,17 @@ class Battle:
         self.state = self._observe(native)
         self.state["rejected"] = rejected
         return self.state
+
+    def recording(self) -> dict:
+        """Aufnahme des Kampfes im Format des Playgrounds ("Open replay file").
+
+        Wie LiveBattle.finish/recording in live_battle.py: Dokument mit allen Befehlen,
+        end_tick = aktueller Tick, dazu das erwartete Ergebnis.
+        """
+        document = json.loads(json.dumps(self.document))
+        document["end_tick"] = self.tick
+        score = {"stars": self.state["stars"], "destruction": self.state["destruction"], "finalTick": self.tick}
+        return make_recording(document, score)
 
     def finished(self) -> bool:
         return self.state["finished"]
@@ -183,3 +201,45 @@ class Battle:
                 for actor, visual in zip(state["actors"], visual_rows):
                     actor["team"] = visual[1]
         return state
+
+
+# ---------------------------------------------------------------------------
+# Verteidigungs-Profil: Werte jedes Gebäudes direkt aus den Spieldaten
+# ---------------------------------------------------------------------------
+
+@lru_cache(maxsize=1)
+def _building_tables() -> dict:
+    """Alle Gebäude-Tabellen aus game_database/buildings, nach Namen (einmal laden, dann merken)."""
+    tables = {}
+    for path in sorted((DATABASE / "buildings").glob("*.json")):
+        if not path.name.startswith("_"):
+            data = json.loads(path.read_bytes())
+            tables.setdefault(data["identity"]["name"], data)
+    return tables
+
+
+def building_profiles(scene: dict) -> dict:
+    """Pro Gebäude der Szene (Schlüssel = Platz-Nummer "id"): Kampfwerte auf seinem Level.
+
+    Werte aus trial_stats.building_stats der Engine, in Feldern und Millisekunden:
+      range (Reichweite), min, air/ground (trifft Luft/Boden), dps, splash (Flächenradius), ...
+    Dazu "mode" für Gebäude mit Modus, z. B. Inferno "single"/"multi".
+    """
+    tables = _building_tables()
+    profiles = {}
+    for item in scene["objects"]:
+        data = tables.get(item["name"])
+        if data is None or item["kind"] in ("wall", "trap"):
+            continue
+        try:
+            levels = building_stats([row["raw_fields"] for row in data["rows"]], False)
+        except (ValueError, KeyError):
+            continue          # Gebäude mit ungewöhnlichen Werten überspringen
+        if not levels:
+            continue
+        profile = dict(levels[min(max(item["level"], 1), len(levels)) - 1])
+        initial = (item.get("defense") or {}).get("initial")
+        if isinstance(initial, dict) and "mode" in initial:
+            profile["mode"] = initial["mode"]
+        profiles[item["id"]] = profile
+    return profiles
