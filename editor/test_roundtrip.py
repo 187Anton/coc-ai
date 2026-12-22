@@ -74,6 +74,31 @@ class EditorTest(unittest.TestCase):
                 return [free, after, before, suggestions().map(i => i.x)];
             }""")
             self.assertEqual(result, [[8, 12], 409, 407, [8, 9, 10, 11, 12, 13]])
+            # Repeated objects should require confirmation and respect occupied tiles.
+            result = page.evaluate("""() => {
+                clearMatches();
+                const g = background.getContext("2d");
+                g.fillStyle = "black";
+                g.fillRect(0,0,S,S);
+                for(const col of [3,15,27]){
+                    g.fillStyle = "red";
+                    g.fillRect(col*T-13,6*T-12,3*T,3*T);
+                }
+                items = [{x:3,y:6,key:"Spiky Tower",level:2},
+                         {x:28,y:7,key:"Wall",level:1}];
+                $("find").click();
+                review({x:4,y:7},false);
+                const before = [items.length, proposals.map(i => [i.x,i.y])];
+                review({x:16,y:7},true);
+                const afterReject = items.length;
+                review({x:4,y:7},false);
+                review({x:16,y:7},false);
+                const accepted = items.at(-1);
+                $("undo").click();
+                return [before, afterReject, accepted, items.length];
+            }""")
+            self.assertEqual(result, [[2, [[15, 6]]], 2,
+                                      {"x":15,"y":6,"key":"Spiky Tower","level":2}, 2])
             browser.close()
 
 

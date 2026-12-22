@@ -184,7 +184,20 @@
     <strong><span>COC-AI</span>　Layout-Editor</strong
     ><small class="grow">RH19　/　44 × 44</small> <button id="new">Neu</button
     ><button id="open">JSON öffnen</button
-    ><button id="photo">Screenshot laden</button>
+    ><button
+      id="series"
+      title="Gleicher Ausschnitt wie Base01, Dateinamen mit _0, _90, _180 oder _270"
+    >
+      Bildserie laden
+    </button>
+    <input
+      hidden
+      id="frames"
+      type="file"
+      multiple
+      accept="image/png,image/webp,image/jpeg"
+    />
+    <button id="photo">Screenshot laden</button>
     <button id="save">Entwurf sichern</button
     ><button class="primary" id="export">JSON exportieren ↓</button>
   </header>
@@ -247,6 +260,18 @@
         <label class="row"
           >Objekte <input id="objects" type="range" value="48"
         /></label>
+        <div id="angles" hidden>
+          <label
+            >Aufnahme
+            <select id="angle"></select
+          ></label>
+          <button id="auto">Mauern suchen</button>
+          <p>
+            Base01 · gleicher Zoom und Bildausschnitt erforderlich.
+            Ansichtswechsel beendet die Suche.
+          </p>
+        </div>
+        <button id="find">Ähnliche finden</button>
         <button id="scan">Mauer als Muster wählen</button>
         <div id="results" hidden>
           <p id="hits"></p>
@@ -259,6 +284,17 @@
         </div>
       </div>
       <hr />
+      <details id="stock">
+        <summary id="summary" style="cursor: pointer"></summary>
+        <p>
+          Platziert / Referenz. Beide RH19-Beispielbasen haben diese
+          Stückzahlen. Andere Ausbaustände können abweichen.
+        </p>
+        <div
+          id="diff"
+          style="max-height: 160px; overflow: auto; display: grid; gap: 3px"
+        ></div>
+      </details>
       <h2>Gebäude & Fallen</h2>
       <input
         type="search"
@@ -320,6 +356,19 @@
       "Hidden Tesla": "Tesla",
       "Inferno Tower": "Infernoturm",
       "X-Bow": "X-Bogen",
+      "Bomb Tower": "Bombenturm",
+      "Firecracker Tower": "Firecracker",
+      "Spiky Tower": "Spiky",
+      "Siege Workshop": "Werkstatt",
+      "Hero Hall": "Heldenhalle",
+      "Gold Storage": "Goldlager",
+      "Revenge Tower": "Revenge",
+      "Squad Barracks": "Squads",
+      "Builders Hut": "Bauhütte",
+      "Dark Spell Factory": "Dunkle ZF",
+      "Ricochet Cannon": "Ricochet",
+      "Super Wizard Tower": "Super Mage",
+      Barracks: "Kaserne",
     };
     const FORMAT = "clash-playground-village";
     // Only the view rotates. Engine coordinates and image calibration stay fixed.
@@ -464,7 +513,373 @@
       matches = null;
     const samples = new Set(),
       excluded = new Set();
+    // Counts agree in both bundled RH19 layouts. They are hints, not placement limits.
+    const reference = {
+      "Town Hall": 1,
+      "Gold Mine": 7,
+      "Army Camp": 4,
+      "Builders Hut": 5,
+      "Clan Castle": 1,
+      "Elixir Collector": 7,
+      "Elixir Storage": 4,
+      "Gold Storage": 4,
+      Barracks: 1,
+      Wall: 350,
+      Mortar: 4,
+      Laboratory: 1,
+      "Air Defense": 5,
+      "Spell Factory": 1,
+      "Air Sweeper": 2,
+      "Dark Elixir Drill": 3,
+      "Hidden Tesla": 5,
+      "Dark Elixir Storage": 1,
+      "Dark Barracks": 1,
+      "Dark Spell Factory": 1,
+      "Bomb Tower": 2,
+      "X-Bow": 4,
+      "Wizard Tower": 2,
+      "Inferno Tower": 3,
+      "Siege Workshop": 1,
+      "BOBs Hut": 1,
+      "Pet House": 1,
+      "Spell Tower": 2,
+      Monolith: 1,
+      Blacksmith: 1,
+      "Multi Archer Tower": 3,
+      "Ricochet Cannon": 3,
+      "Hero Hall": 1,
+      "Helper Hut": 1,
+      Firespitter: 2,
+      "Multi Gear Tower": 1,
+      "Crafting Station": 1,
+      "Revenge Tower": 1,
+      "Super Wizard Tower": 2,
+      "Squad Barracks": 1,
+      "Guardian Building": 1,
+      "Spiky Tower": 2,
+      "Firecracker Tower": 2,
+      Bomb: 8,
+      "Spring Trap": 10,
+      "Air Bomb": 8,
+      "Giant Bomb": 8,
+      "Seeking Air Mine": 9,
+      "Skeleton Trap": 4,
+      "Tornado Trap": 1,
+      "Giga Bomb": 1,
+      EmptyHeroFlag: 4,
+    };
+    let lastItems = null,
+      finding = false,
+      template = null,
+      proposals = [];
+    function inventory() {
+      if (lastItems === items) return;
+      lastItems = items;
+      const counts = new Map();
+      for (const { key } of items) counts.set(key, (counts.get(key) || 0) + 1);
+      const differences = Object.keys(palette).filter(
+        (k) => (counts.get(k) || 0) !== (reference[k] || 0),
+      );
+      $("summary").textContent =
+        "RH19-Vergleich · " + differences.length + " Abweichungen";
+      $("diff").replaceChildren();
+      for (const k of differences) {
+        const b = document.createElement("button");
+        b.textContent =
+          k + "  " + (counts.get(k) || 0) + " / " + (reference[k] || 0);
+        b.onclick = () => {
+          $("search").value = "";
+          $("group").value = "";
+          choose(k);
+          $("stock").open = false;
+        };
+        $("diff").append(b);
+      }
+    }
+    function stopFind() {
+      finding = false;
+      template = null;
+      proposals = [];
+    }
+    // Compare ground-aligned patches in the original (unrotated) warped grid.
+    // The top of the sprite projects towards smaller x and y.
+    function similar(source) {
+      const { w, h } = palette[source.key];
+      const pixels = background.getContext("2d").getImageData(0, 0, S, S).data;
+      const offsets = [];
+      for (let dy = -10 * h; dy < 10 * h; dy += 4)
+        for (let dx = -11 * w; dx < 11 * w; dx += 4) offsets.push([dx, dy]);
+      const origin = (x, y) => [
+        (x + w / 2) * T + [-13, -12, 13, 12][active],
+        (y + h / 2) * T + [-12, 13, 12, -13][active],
+      ];
+      const [rx, ry] = origin(source.x, source.y);
+      const occupied = new Uint8Array(N * N);
+      for (const item of items) {
+        const size = palette[item.key];
+        for (let col = item.x; col < item.x + size.w; col++)
+          for (let row = item.y; row < item.y + size.h; row++)
+            occupied[col + row * N] = 1;
+      }
+      const ranked = [];
+      for (let x = 0; x <= N - w; x++)
+        next: for (let y = 0; y <= N - h; y++) {
+          for (let col = x; col < x + w; col++)
+            for (let row = y; row < y + h; row++)
+              if (occupied[col + row * N]) continue next;
+          const [u, v] = origin(x, y);
+          let sum = 0,
+            count = 0;
+          for (const [dx, dy] of offsets) {
+            if (
+              Math.min(u, rx) + dx < 0 ||
+              Math.min(v, ry) + dy < 0 ||
+              Math.max(u, rx) + dx >= S ||
+              Math.max(v, ry) + dy >= S
+            )
+              continue;
+            const i = 4 * ((v + dy) * S + u + dx),
+              j = 4 * ((ry + dy) * S + rx + dx);
+            for (let c = 0; c < 3; c++)
+              sum += (pixels[i + c] - pixels[j + c]) ** 2;
+            count++;
+          }
+          if (count < offsets.length * 0.5) continue;
+          const distance = Math.sqrt(sum / (3 * count));
+          if (distance <= (w === 1 ? 23 : 35)) ranked.push({ x, y, distance });
+        }
+      const best = [];
+      for (const { x, y } of ranked.sort((a, b) => a.distance - b.distance)) {
+        if (best.some((i) => Math.abs(i.x - x) < w && Math.abs(i.y - y) < h))
+          continue;
+        best.push({ key: source.key, level: source.level, x, y });
+        if (best.length === 10) break;
+      }
+      return best;
+    }
+    $("find").onclick = () => {
+      if (finding) {
+        stopFind();
+        status("");
+      } else {
+        clearMatches();
+        finding = true;
+        status(
+          "Ein bereits platziertes Gebäude oder eine Falle als Muster anklicken.",
+        );
+      }
+      draw();
+    };
+    function review(tile, discard) {
+      const hit = proposals.find((i) => contains(i, tile.x, tile.y));
+      if (hit) {
+        if (!discard) {
+          const remaining = proposals.filter((i) => i !== hit),
+            source = template;
+          change(items.concat(hit));
+          finding = true;
+          template = source;
+          proposals = remaining;
+        } else proposals = proposals.filter((i) => i !== hit);
+      } else {
+        const obj = items.find((i) => contains(i, tile.x, tile.y));
+        if (!obj || obj.key === "Wall" || discard) {
+          status("Bitte ein platziertes Gebäude oder eine Falle wählen.");
+          return;
+        }
+        template = obj;
+        proposals = similar(obj);
+      }
+      status(
+        template.key +
+          " · " +
+          proposals.length +
+          " Vorschläge. Klick übernimmt, Rechtsklick verwirft.",
+      );
+      draw();
+    }
+    // Base01 calibration, in the unscaled 2360 x 1640 capture.
+    const captureWidth = 2360,
+      captureHeight = 1640,
+      originX = 1155,
+      originY = 116,
+      dxTile = 22.7,
+      dyTile = 17.025;
+    // 24 reference descriptors (5 x 5 RGB means) from manually selected wall caps.
+    // No layout coordinates enter the matching step.
+    // prettier-ignore
+    const capFeatures=[[175,162,94,142,129,105,130,102,41,122,107,84,179,167,97,90,82,97,53,50,64,109,92,63,129,125,129,91,87,98,52,45,64,45,39,60,79,73,90,87,80,94,102,96,112,52,44,64,53,46,65,73,68,84,110,101,118,104,95,113,31,29,59,59,51,71,90,82,99,96,84,102,92,94,117],[143,100,37,195,162,67,252,232,118,134,130,99,68,59,68,101,68,21,87,63,20,105,96,103,84,67,82,98,80,96,110,99,66,92,82,95,110,90,106,121,104,119,87,73,87,81,70,84,114,97,112,111,96,111,84,72,80,103,106,125,100,82,100,99,85,99,84,79,93,98,108,121,147,139,126],[149,145,111,170,158,92,169,157,91,170,157,92,171,158,93,67,56,64,149,142,114,174,162,95,175,164,96,175,163,97,102,83,101,56,42,51,121,118,116,173,162,96,173,161,95,95,75,88,76,59,76,88,72,88,86,78,92,166,157,119,80,90,104,65,55,65,94,75,94,58,44,56,54,44,57],[61,60,59,133,97,56,153,123,88,112,110,122,76,65,75,84,77,45,102,69,46,97,83,98,99,83,98,88,69,86,113,109,102,69,58,69,120,102,118,117,99,114,99,91,110,88,75,88,111,94,110,115,100,113,80,73,82,173,186,213,103,91,103,82,66,76,92,96,113,101,109,119,177,179,164],[162,148,88,163,149,89,166,154,90,136,134,121,72,61,71,170,158,94,165,155,98,113,102,113,92,75,90,87,68,85,160,153,118,80,70,82,116,97,114,118,101,116,83,68,82,84,70,84,119,103,118,115,98,113,82,72,80,103,109,129,104,90,104,87,72,83,88,86,101,94,102,113,159,148,134],[181,165,94,179,163,93,121,102,158,125,155,162,147,191,195,181,166,94,153,161,137,141,181,182,164,211,212,176,216,218,147,175,161,146,188,191,180,228,230,162,199,201,116,88,176,152,196,199,194,239,240,125,142,159,86,74,122,86,60,132,193,235,235,91,93,131,148,181,193,167,213,211,92,97,116],[172,160,90,170,157,89,194,182,137,234,224,187,247,237,193,177,165,94,196,183,146,229,196,118,254,228,90,253,231,129,164,152,100,193,160,104,255,203,71,240,219,159,240,228,203,204,184,157,158,114,36,200,167,101,223,207,183,205,189,163,193,142,47,197,146,50,191,170,144,175,160,136,199,181,155],[136,133,116,170,154,90,169,154,91,169,154,92,172,154,92,68,52,62,137,132,117,171,156,92,166,152,90,175,158,95,94,76,94,49,37,46,107,101,108,171,159,101,180,167,97,83,65,75,77,60,77,102,87,101,68,57,72,163,157,123,74,85,100,63,57,65,90,72,90,72,56,71,55,42,57],[137,138,86,143,140,157,104,97,112,101,92,92,99,72,61,114,109,121,109,101,117,103,97,112,107,100,116,93,85,98,66,57,74,81,75,90,118,111,127,119,113,130,123,115,132,64,57,74,73,66,83,85,78,90,134,125,143,123,115,133,31,28,55,78,72,90,95,87,104,101,93,109,83,83,103],[90,91,103,130,126,140,103,96,111,99,92,102,68,56,66,121,119,124,116,109,126,103,97,112,106,99,114,92,85,100,72,65,79,77,69,86,108,102,117,131,125,143,118,110,127,63,56,73,70,63,80,83,76,89,134,125,143,129,121,139,31,31,61,66,60,79,94,87,103,112,102,119,95,96,121],[152,142,96,138,135,145,103,96,111,104,96,100,154,143,91,120,118,124,112,105,122,103,97,112,108,102,118,90,84,98,69,62,78,75,67,84,108,101,116,125,118,136,121,113,130,64,59,77,70,64,80,86,78,91,135,125,144,129,121,140,64,100,153,69,68,89,94,86,103,111,105,125,115,135,170],[159,145,99,141,138,151,104,97,112,106,98,100,160,148,89,113,110,118,107,100,116,103,97,112,110,103,119,98,91,106,68,59,77,77,69,86,112,105,121,116,110,126,124,117,134,65,60,77,75,68,84,89,82,95,134,126,144,125,118,137,85,137,191,75,74,94,94,86,103,111,112,134,130,160,187],[164,148,86,133,130,126,111,104,120,115,105,100,69,61,76,126,123,127,131,123,141,103,97,112,102,96,111,96,88,105,78,72,86,80,72,89,104,97,112,145,138,158,108,102,117,63,56,74,65,58,75,95,88,103,125,116,133,131,123,141,32,30,57,67,61,79,95,88,104,122,114,130,89,86,105],[122,125,105,135,133,139,103,96,111,99,90,93,101,73,25,119,117,123,115,109,125,103,97,112,105,99,114,93,86,100,72,65,79,77,69,86,108,102,117,131,124,142,118,110,127,63,56,73,71,64,80,84,76,89,134,125,144,129,121,139,31,31,60,66,60,80,94,87,103,112,102,119,95,96,121],[45,45,61,136,133,151,105,98,113,102,95,106,70,58,69,117,112,124,110,103,118,103,97,112,102,95,111,93,85,100,65,58,74,84,78,93,116,109,126,124,118,135,119,112,128,64,57,74,71,64,82,90,82,96,134,125,143,125,117,135,31,27,53,80,73,91,95,88,104,102,93,108,85,85,107],[134,129,117,139,136,147,104,97,112,104,97,105,76,63,75,115,112,119,107,101,117,103,97,112,109,102,118,96,89,104,68,60,77,77,68,85,111,104,119,118,112,128,123,116,133,68,64,83,74,67,83,88,81,94,135,126,144,128,123,141,170,233,249,84,85,108,94,86,103,122,128,151,198,240,247],[189,178,130,213,186,131,220,179,83,210,198,161,177,163,103,218,181,128,254,200,60,255,204,65,255,217,75,214,210,183,200,172,135,211,144,31,255,200,60,254,217,85,242,234,212,158,146,128,201,187,164,243,228,202,246,243,223,183,168,144,124,113,98,131,120,105,168,153,131,168,153,131,170,153,130],[211,200,154,176,162,100,184,172,114,180,167,106,240,221,193,213,189,127,236,227,204,230,216,193,220,213,187,245,220,125,221,207,186,251,236,213,245,233,209,253,241,216,224,209,187,204,191,170,209,196,169,239,226,202,243,232,207,249,246,223,140,130,105,197,182,160,227,210,186,235,230,204,173,157,135],[219,208,165,185,166,107,195,183,128,187,174,116,243,223,197,215,192,134,235,226,203,236,222,200,219,212,186,248,224,132,219,205,184,251,236,213,246,233,210,253,240,215,225,211,189,201,189,167,208,196,169,237,223,198,243,233,208,246,243,220,130,121,105,192,178,156,223,206,182,229,223,198,149,136,118],[175,160,90,164,149,90,124,111,174,123,160,162,155,200,204,179,165,98,145,164,150,145,186,188,172,218,220,164,204,206,139,177,170,150,194,196,187,235,237,146,176,187,117,85,178,64,91,101,194,239,240,107,115,142,85,72,121,86,61,136,52,41,76,59,56,99,162,203,208,160,203,203,83,77,105],[110,111,120,124,123,136,105,98,114,100,95,103,68,57,69,117,114,122,115,108,124,103,97,112,102,95,111,98,90,105,71,64,78,82,74,90,109,103,118,131,124,142,114,107,123,63,57,74,73,66,82,91,83,97,134,125,143,129,120,139,30,27,55,70,65,84,94,87,104,114,104,121,86,88,109],[151,147,124,141,139,140,115,107,122,127,120,110,182,169,108,124,122,127,128,122,137,115,109,123,117,111,125,115,108,120,82,77,89,99,92,107,130,125,138,154,148,163,133,127,141,81,75,91,98,93,106,126,120,131,158,152,166,156,150,165,62,59,82,104,100,114,135,130,142,155,148,162,133,133,147],[42,44,60,138,135,153,105,97,112,102,95,106,71,57,69,116,112,123,110,102,118,103,97,112,103,96,112,93,85,100,65,57,73,84,77,92,117,110,126,123,117,134,120,113,129,64,57,74,72,65,82,89,81,95,134,125,143,125,116,135,31,27,54,79,73,91,95,88,104,100,92,107,85,84,106],[126,130,106,135,133,142,104,97,112,107,102,103,69,56,66,115,112,120,112,105,121,103,97,112,104,97,113,98,90,106,69,62,77,80,72,89,110,104,119,127,120,138,117,109,126,63,56,74,74,67,83,87,80,93,134,125,144,127,119,137,31,28,56,71,65,84,94,87,103,109,100,116,93,97,124]];
+    let views = [],
+      active = 0,
+      automatic = false;
+    function framePoints(n) {
+      const f = fit(),
+        corners = [
+          [originX, originY],
+          [originX + N * dxTile, originY + N * dyTile],
+          [originX, originY + 2 * N * dyTile],
+          [originX - N * dxTile, originY + N * dyTile],
+        ];
+      return corners.map((_, k) => {
+        const [x, y] = corners[(k + n) % 4];
+        return {
+          x: f.x + (f.w * x) / captureWidth,
+          y: f.y + (f.h * y) / captureHeight,
+        };
+      });
+    }
+    function syncViews(next) {
+      views = next;
+      active = 0;
+      $("angle").replaceChildren(
+        ...views.map(({ n }) => new Option(n * 90 + "°", n)),
+      );
+      $("angles").hidden = !views.length;
+    }
+    function showView(n) {
+      clearMatches();
+      active = n;
+      const frame = views.find((v) => v.n === n);
+      $("angle").value = String(n);
+      warp(frame.img, framePoints(n));
+      hover = drag = null;
+      status("");
+      draw();
+    }
+    $("angle").onchange = () => showView(+$("angle").value);
+    function frameCheck(img) {
+      if (
+        Math.abs(img.width / img.height - captureWidth / captureHeight) > 0.004
+      )
+        throw Error(
+          "Anderer Bildausschnitt. Für diese Serie wird das Seitenverhältnis von Base01 benötigt.",
+        );
+      return img;
+    }
+    $("series").onclick = () => $("frames").click();
+    $("frames").onchange = async (e) => {
+      const files = Array.from(e.target.files);
+      e.target.value = "";
+      try {
+        const entries = [],
+          seen = new Set();
+        let prefix;
+        for (const file of files) {
+          const m = file.name.match(
+            /^(.+)[_-](0|90|180|270)\.(?:png|webp|jpe?)/i,
+          );
+          if (
+            !m ||
+            m[0].length !== file.name.length ||
+            seen.has(m[2]) ||
+            (prefix && prefix !== m[1])
+          )
+            throw Error(
+              "Eine Serie wählen, z. B. Base01_0.PNG und Base01_90.PNG.",
+            );
+          prefix = m[1];
+          seen.add(m[2]);
+          const src = await new Promise((ok, fail) => {
+            const reader = new FileReader();
+            reader.onload = () => ok(reader.result);
+            reader.onerror = () => fail(reader.error);
+            reader.readAsDataURL(file);
+          });
+          entries.push({ n: +m[2] / 90, img: frameCheck(await image(src)) });
+        }
+        if (!seen.has("0")) throw Error("Bitte die 0°-Ansicht mit auswählen.");
+        entries.sort((a, b) => a.n - b.n);
+        if (
+          (photo || items.length) &&
+          !confirm(
+            "Bilder ersetzen und platzierte Objekte behalten? Für eine andere Basis zuerst Neu wählen.",
+          )
+        )
+          return;
+        photo = entries[0].img;
+        points = framePoints(0);
+        calibrating = false;
+        dirty = true;
+        syncViews(entries);
+        showView(0);
+        status(
+          "Base01-Raster aktiv. Vor der Suche prüfen, ob alle Ansichten deckungsgleich sind.",
+        );
+      } catch (err) {
+        status(err.message);
+      }
+    };
+    function wallErrors({ n, img }) {
+      const tmp = document.createElement("canvas");
+      tmp.width = captureWidth;
+      tmp.height = captureHeight;
+      const context = tmp.getContext("2d");
+      context.drawImage(img, 0, 0, tmp.width, tmp.height);
+      const data = context.getImageData(0, 0, tmp.width, tmp.height).data;
+      tmp.width = tmp.height = 1;
+      const errors = new Float32Array(N * N);
+      for (let k = 0; k < N * N; k++) {
+        let x = k % N,
+          y = Math.floor(k / N);
+        for (let r = 0; r < n; r++) [x, y] = [N - 1 - y, x];
+        const u = Math.round(originX + dxTile * (x - y)),
+          v = Math.round(originY - 17 + dyTile * (x + y + 1));
+        const values = capSignature(data, u, v);
+        let best = Infinity;
+        for (const ref of capFeatures) {
+          let sum = 0;
+          for (let i = 0; i < values.length && sum < best; i++)
+            sum += (values[i] - ref[i]) ** 2;
+          best = Math.min(best, sum);
+        }
+        errors[k] = Math.sqrt(best / values.length);
+      }
+      return errors;
+    }
+    function capSignature(data, u, v) {
+      const a = [];
+      for (let j = -8; j <= 8; j += 4)
+        for (let l = -8; l <= 8; l += 4) {
+          let R = 0,
+            G = 0,
+            B = 0;
+          for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+              let idx = 4 * ((v + j + dy) * captureWidth + u + l + dx);
+              R += data[idx];
+              G += data[idx + 1];
+              B += data[idx + 2];
+            }
+          a.push(Math.round(R / 9), Math.round(G / 9), Math.round(B / 9));
+        }
+      return a;
+    }
+
+    $("auto").onclick = () => {
+      clearMatches();
+      const scores = views.map((frame) => (frame.errors ??= wallErrors(frame)));
+      matches = [];
+      for (let x = 0; x < N; x++)
+        for (let y = 0; y < N; y++) {
+          if (items.some((i) => contains(i, x, y))) continue;
+          matches.push({
+            x,
+            y,
+            error: Math.min(...scores.map((s) => s[x + N * y])),
+          });
+        }
+      automatic = true;
+      picking = true;
+      $("tolerance").value = 22;
+      $("results").hidden = false;
+      status(
+        "Nur freie Felder. Rechtsklick verwirft Treffer. Übernehmen setzt die gelben Mauern.",
+      );
+      draw();
+    };
     function clearMatches() {
+      automatic = false;
+      stopFind();
       samples.clear();
       excluded.clear();
       picking = false;
@@ -478,8 +893,17 @@
         const sig = [];
         for (let dy = -8; dy <= 8; dy += 4)
           for (let dx = -8; dx <= 8; dx += 4) {
-            const u = Math.max(0, T * x + dx),
-              v = Math.max(0, T * y + dy),
+            const u = Math.min(
+                S - 1,
+                Math.max(0, T * (x + Number(active >= 2)) + dx),
+              ),
+              v = Math.min(
+                S - 1,
+                Math.max(
+                  0,
+                  T * (y + Number(active === 1 || active === 2)) + dy,
+                ),
+              ),
               i = (v * S + u) * 4;
             sig.push(pixels[i], pixels[i + 1], pixels[i + 2]);
           }
@@ -517,6 +941,7 @@
         .map(({ x, y }) => ({ key: "Wall", level: palette.Wall.level, x, y }));
     }
     $("scan").onclick = () => {
+      stopFind();
       if (picking) {
         clearMatches();
         status("");
@@ -552,6 +977,7 @@
         y: f.y + (y * f.h) / 1423,
       }));
       warp();
+      syncViews([]);
       calibrating = false;
       dirty = true;
       hover = null;
@@ -576,16 +1002,19 @@
       }
     }
     function renderBoard() {
+      inventory();
+      $("find").textContent = finding ? "Suche beenden" : "Ähnliche finden";
       $("scan").textContent = picking
         ? "Suche abbrechen"
         : "Mauermuster wählen";
+      $("series").disabled = calibrating;
       $("overlay").hidden = calibrating || !background;
       $("lava").hidden =
         !photo || Math.abs(photo.width / photo.height - 2048 / 1423) > 0.004;
       $("undo").disabled = calibrating || !historyBack.length;
       $("redo").disabled = calibrating || !future.length;
       $("caltools").hidden = !calibrating;
-      $("cal").hidden = !photo || calibrating;
+      $("cal").hidden = !photo || calibrating || !!views.length;
       const walls = items.filter((i) => i.key === "Wall").length,
         traps = items.filter((i) => palette[i.key].group === "trap").length;
       $("counts").textContent =
@@ -684,8 +1113,9 @@
       if (matches) {
         const extra = suggestions();
         $("hits").textContent =
-          samples.size +
-          " Muster · " +
+          (automatic
+            ? views.length + " Ansichten · "
+            : samples.size + " Muster · ") +
           extra.length +
           " Vorschläge in Gelb. Rechtsklick blendet einzelne Treffer aus oder wieder ein.";
         $("accept").disabled = !extra.length;
@@ -693,6 +1123,16 @@
         ctx.lineWidth = 4;
         for (const i of extra)
           ctx.strokeRect(i.x * T + 2, i.y * T + 2, T - 4, T - 4);
+      }
+      if (finding) {
+        for (const i of [template, ...proposals]) {
+          if (!i) continue;
+          const { w, h } = palette[i.key];
+          ctx.strokeStyle = i === template ? "#70ffcf" : "#ffdc40";
+          ctx.lineWidth = 5;
+          ctx.strokeRect(i.x * T + 3, i.y * T + 3, w * T - 6, h * T - 6);
+        }
+        return;
       }
       if (picking) return;
       ctx.fillStyle = tool ? "#98ffd778" : "#ff58589e";
@@ -711,14 +1151,14 @@
       return { x: (S - w) / 2, y: (S - h) / 2, w, h };
     }
     // Project a unit square onto four source corners, sampling the screenshot backwards.
-    function warp() {
-      const [a, b, c, d] = points,
+    function warp(input = photo, corners = points) {
+      const [a, b, c, d] = corners,
         sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y }),
         cross = (a, b) => a.x * b.y - a.y * b.x;
       for (let i = 0; i < 4; i++) {
-        let u = points[i],
-          v = points[(i + 1) % 4],
-          w = points[(i + 2) % 4];
+        let u = corners[i],
+          v = corners[(i + 1) % 4],
+          w = corners[(i + 2) % 4];
         if (cross(sub(v, u), sub(w, v)) < 100)
           throw Error("Ecken im Uhrzeigersinn ab oben markieren.");
       }
@@ -732,7 +1172,7 @@
       source.width = source.height = S;
       const sc = source.getContext("2d"),
         f = fit();
-      sc.drawImage(photo, f.x, f.y, f.w, f.h);
+      sc.drawImage(input, f.x, f.y, f.w, f.h);
       const pixels = sc.getImageData(0, 0, S, S).data,
         out = sc.createImageData(S, S);
       for (let y = 0; y < S; y++)
@@ -800,6 +1240,7 @@
         if (points.length === 4) {
           try {
             warp();
+            syncViews([]);
             calibrating = false;
             dirty = true;
             status(
@@ -814,12 +1255,17 @@
         draw();
         return;
       }
+      if (finding) {
+        review(hover, e.button === 2);
+        return;
+      }
       if (picking) {
         if (e.button === 2) {
           const key = hover.x + "," + hover.y;
           if (!excluded.delete(key)) excluded.add(key);
           draw();
         } else {
+          if (automatic) return;
           scanWalls(hover);
           status("Weitere Muster anklicken oder die gelben Vorschläge prüfen.");
         }
@@ -941,6 +1387,10 @@
               photo: photo?.src || null,
               points,
               turns,
+              series: views.length
+                ? views.slice(1).map((v) => ({ n: v.n, src: v.img.src }))
+                : undefined,
+              active: views.length ? active : undefined,
             }
           : doc;
         const a = document.createElement("a");
@@ -1010,6 +1460,17 @@
         throw Error("Ungültige Eckpunkte");
       if ((dirty || calibrating) && !confirm("Aktuellen Entwurf ersetzen?"))
         return;
+      const frames = [];
+      if (draft && obj.series !== undefined) {
+        if (!img || !Array.isArray(obj.series) || obj.series.length > 3)
+          throw Error("Ungültige Bildserie");
+        frames.push({ n: 0, img: frameCheck(img) });
+        for (const { n, src } of obj.series) {
+          if (![1, 2, 3].includes(n) || frames.some((v) => v.n === n))
+            throw Error("Ungültiger Winkel");
+          frames.push({ n, img: frameCheck(await image(src)) });
+        }
+      }
       const prev = [points, photo];
       photo = img;
       points = img ? obj.points : [];
@@ -1029,7 +1490,10 @@
       hover = drag = null;
       $("name").value = String(doc.name || name).slice(0, 64);
       status(doc.village ? "Fehlende Level auf RH19-Maximum gesetzt." : "");
+      syncViews(frames);
       choose(hall);
+      if (frames.length)
+        showView(frames.some((v) => v.n === obj.active) ? obj.active : 0);
     }
     $("json").onchange = async (e) => {
       const f = e.target.files[0];

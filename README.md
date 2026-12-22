@@ -19,3 +19,20 @@ Mit vorbereiteter Datenbank in der benachbarten Squads-Fork aktualisiert `python
 Zuerst über **JSON öffnen** den [manuellen Entwurf](editor/examples/lava-entwurf.json) laden, anschließend über **Screenshot laden** das unbeschnittene Bild auswählen. **Lavabasis · Raster anwenden** nutzt geschätzte Ecken für genau diesen Bildausschnitt. Ist der Bildausschnitt anders, die vier Ecken manuell markieren. Der Entwurf enthält 332 geschätzte Mauerfelder und 75 weitere Einträge einschließlich Flaggen. Typen und Positionen sind ungeprüft, RH19 und Maximallevel angenommen. Fallen fehlen vollständig. Nur zur Korrektur im Editor verwenden.
 
 **Mauermuster wählen** vergleicht die Farben um die sichtbare Mauerkrone mit anderen Rasterfeldern. Nacheinander auf die Bodenfelder verschiedener Mauerstücke klicken. Ein Rechtsklick schließt einen Vorschlag aus, ein zweiter nimmt ihn wieder auf. Gelbe Vorschläge mit dem Toleranzregler prüfen. Belegte Felder sind ausgeschlossen. **Übernehmen** setzt die Vorschläge gemeinsam, **Zurück** entfernt die gesamte Gruppe. Unterschiedliche Mauertypen, Gelände, Schatten und Verdeckungen können zu Fehltreffern führen. Zur unabhängigen Erkennung mit einem leeren Raster beginnen. Mit dem lokalen Testbild kann der Ablauf über `COC_LAVA_PNG=/pfad/zur/datei.png python3 editor/test_lava.py` geprüft werden. Der Test misst die Bedienung und die Anzahl der Vorschläge, keine Erkennungsgenauigkeit.
+
+### Wiederkehrende Gebäude und Fallen
+
+Im kalibrierten Bild **Ähnliche finden** wählen und auf ein bereits platziertes Objekt klicken. Der Editor vergleicht Bildausschnitte auf dem ungedrehten Raster und markiert freie, ähnlich aussehende Flächen gelb. Ein Klick übernimmt Typ und Level des Musters. Rechtsklick verwirft den Vorschlag. **Suche beenden** entfernt die übrigen Markierungen. Vorschläge gelangen erst nach Bestätigung in den Export. Unterschiedliche Ausrichtungen, Level, verdeckte Objekte und kleine Fallen können die Suche beeinträchtigen.
+
+**RH19-Vergleich** zeigt pro Typ die platzierte Stückzahl und die Zahl aus den beiden mitgelieferten RH19-Beispielen. Ein Klick auf eine Zeile wählt den Typ zum Platzieren aus. Abweichungen sind Hinweise. Die Prüfung bewertet weder Positionen noch die Richtigkeit der Klassifikation.
+
+### Bildserie im Base01-Ausschnitt
+
+**Bildserie laden** öffnet eine Auswahl für bis zu vier Aufnahmen derselben Basis. Dateinamen wie `Base01_0.PNG`, `Base01_90.PNG`, `Base01_180.PNG` und `Base01_270.PNG` verwenden. Die 0°-Aufnahme ist der Bezugspunkt. Winkel bezeichnen Drehungen im Spiel im Uhrzeigersinn. Der Editor setzt den gleichen Bildausschnitt wie bei Base01 (2360 × 1640, identische Kameraposition und Zoomstufe) voraus. Das Seitenverhältnis allein garantiert keine Deckung. Die alte Taste „Lavabasis“ ist für den früheren Einzelbildausschnitt.
+
+1. Bei einer anderen Basis erst **Neu** wählen. Eine Serie kann auch zu einem bereits geöffneten Layout hinzugefügt werden.
+2. Unter **Aufnahme** wechseln und prüfen, ob Gebäudegrundflächen und Mauern am selben Ort bleiben. Die Bildperspektive ändert sich, das Layout bleibt fest.
+3. **Mauern suchen** prüft freie Felder gegen 24 Farbprofile von Base01 und kombiniert pro Feld die beste Übereinstimmung aller Aufnahmen. Gelbe Vorschläge kontrollieren und mit **Übernehmen** platzieren. Die Toleranz startet bei 22. Ein Ansichtswechsel beendet die Suche.
+4. **Entwurf sichern** enthält die Bilder. Der Engine-Export enthält nur das Layout. Screenshots und Entwürfe mit Bildern privat halten.
+
+Auf Base01 ergab der Browserlauf 232 Vorschläge mit 0°, 285 mit 0° und 90°, 284 mit 0° und 180° und 321 mit allen vier Aufnahmen. Die Profile stammen aus der 0°-Aufnahme derselben Basis. Das ist eine Funktionsprüfung, keine unabhängige Messung der Genauigkeit. Wiederkehrende Gebäude und Fallen werden nur auf Anforderung in der ausgewählten Ansicht verglichen.
