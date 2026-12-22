@@ -445,7 +445,11 @@
     // Compare 5x5 colour samples, keeping suggestions separate from the layout.
     let picking = false,
       matches = null;
+    const samples = new Set(),
+      excluded = new Set();
     function clearMatches() {
+      samples.clear();
+      excluded.clear();
       picking = false;
       matches = null;
       $("scan").classList.remove("on");
@@ -475,27 +479,35 @@
           );
           scores.push({ x, y, error });
         }
-      clearMatches();
-      matches = scores;
+      if (!matches) matches = scores;
+      else
+        scores.forEach(({ error }, index) => {
+          matches[index].error = Math.min(matches[index].error, error);
+        });
+      samples.add(tile.x + "," + tile.y);
+      picking = true;
+      $("scan").classList.add("on");
       $("results").hidden = false;
       draw();
     }
     function suggestions() {
       if (!matches) return [];
       return matches
-        .filter((i) => i.error <= +$("tolerance").value)
+        .filter(
+          (i) =>
+            i.error <= +$("tolerance").value && !excluded.has(i.x + "," + i.y),
+        )
         .map(({ x, y }) => ({ key: "Wall", level: palette.Wall.level, x, y }));
     }
     $("scan").onclick = () => {
-      const next = !picking;
-      clearMatches();
-      picking = next;
-      $("scan").classList.toggle("on", picking);
-      status(
-        picking
-          ? "Klicke auf das Bodenfeld eines gut sichtbaren Mauerstücks."
-          : "",
-      );
+      if (picking) {
+        clearMatches();
+        status("");
+      } else {
+        picking = true;
+        $("scan").classList.add("on");
+        status("Klicke auf die Bodenfelder sichtbarer Mauerstücke.");
+      }
       draw();
     };
     $("tolerance").oninput = draw;
@@ -533,6 +545,9 @@
     };
 
     function draw() {
+      $("scan").textContent = picking
+        ? "Suche abbrechen"
+        : "Mauermuster wählen";
       $("overlay").hidden = calibrating || !background;
       $("lava").hidden =
         !photo || Math.abs(photo.width / photo.height - 2048 / 1423) > 0.004;
@@ -633,7 +648,10 @@
       if (matches) {
         const extra = suggestions();
         $("hits").textContent =
-          extra.length + " Vorschläge in Gelb. Vor dem Übernehmen prüfen.";
+          samples.size +
+          " Muster · " +
+          extra.length +
+          " Vorschläge in Gelb. Rechtsklick blendet einzelne Treffer aus oder wieder ein.";
         $("accept").disabled = !extra.length;
         ctx.strokeStyle = "#ffdc40";
         ctx.lineWidth = 4;
@@ -759,8 +777,14 @@
         return;
       }
       if (picking) {
-        scanWalls(hover);
-        status("Nur bestätigte Vorschläge werden exportiert.");
+        if (e.button === 2) {
+          const key = hover.x + "," + hover.y;
+          if (!excluded.delete(key)) excluded.add(key);
+          draw();
+        } else {
+          scanWalls(hover);
+          status("Weitere Muster anklicken oder die gelben Vorschläge prüfen.");
+        }
         return;
       }
       if (!tool || e.button === 2) {
