@@ -35,6 +35,7 @@ Eine KI, die Lalo-Angriffe für Clash of Clans plant. Geübt wird offline in der
 | `check_env.py` | Prüft die Umgebung mit Antons Angriff und mit zufälligen Kämpfen |
 | `policy.py` | Das neuronale Netz: wählt erst die Karte, dann das Feld |
 | `learn.py` | Die Lernschleife: Anton nachahmen, selbst spielen, aus den besten Kämpfen lernen |
+| `test_base.py` | Prüft das gelernte Netz auf einer Basis, die es noch nie gesehen hat |
 | `setup.sh` | Richtet einmalig die Python-Umgebung `.venv` ein |
 
 ### data/
@@ -42,6 +43,7 @@ Eine KI, die Lalo-Angriffe für Clash of Clans plant. Geübt wird offline in der
 | Datei | Inhalt |
 |---|---|
 | `bases/meine_basis_video.json` | Antons Basis, abgeglichen mit dem Video. **Diese benutzen.** |
+| `bases/base01.json` | Zweite Basis aus dem Screenshot-Editor (Stand v4). Testbasis, nicht zum Trainieren. |
 | `bases/meine_basis.json`, `meine_basis_max.json` | Älterer Stand, mit dem die 491 alten Läufe entstanden sind |
 | `armies/lalo_army.json`, `anton_levels.json` | Die Lalo-Armee und Antons echte Level |
 | `defenses/defense_video.json` | Einstellungen wie im Video. **Diese benutzen.** |
