@@ -220,7 +220,7 @@
     ><button id="open">JSON öffnen</button
     ><button
       id="series"
-      title="Gleicher Ausschnitt wie Base01, Dateinamen mit _0, _90, _180 oder _270"
+      title="Dateinamen mit _0, _90, _180 oder _270, die ganze Basis muss zu sehen sein"
     >
       Bildserie laden
     </button>
@@ -298,7 +298,8 @@
         <p id="help"></p>
       </div>
       <div id="caltools" hidden class="row">
-        <button id="lava">Lavabasis · Raster anwenden</button
+        <button class="primary" id="autogrid">Raster automatisch finden</button
+        ><button id="lava">Lavabasis · Raster anwenden</button
         ><button id="retry">Neu markieren</button
         ><button id="cancel">Abbrechen</button>
       </div>
@@ -321,8 +322,8 @@
           ></label>
           <button id="auto">Mauern suchen</button>
           <p>
-            Base01 · gleicher Zoom und Bildausschnitt erforderlich.
-            Ansichtswechsel beendet die Suche.
+            „Mauern suchen“ braucht den Ausschnitt von Base01. „Basis erkennen“
+            geht mit jedem Zoom.
           </p>
         </div>
         <button id="find">Ähnliche finden</button>
@@ -1218,6 +1219,8 @@
         }
         if (!seen.has("0")) throw Error("Bitte die 0°-Ansicht mit auswählen.");
         entries.sort((a, b) => a.n - b.n);
+        // Zoom und Ausschnitt dürfen in jedem Bild anders sein
+        for (const e of entries) e.geo = gridOf(e.img) || undefined;
         if (
           (photo || items.length) &&
           !confirm(
@@ -1226,13 +1229,15 @@
         )
           return;
         photo = entries[0].img;
-        points = framePoints(0);
         calibrating = false;
         dirty = true;
         syncViews(entries);
+        points = framePoints(0);
         showView(0);
         status(
-          "Base01-Raster aktiv. Vor der Suche prüfen, ob alle Ansichten deckungsgleich sind.",
+          entries.every((e) => e.geo)
+            ? "Raster gefunden. Jetzt „Basis erkennen“ klicken."
+            : "Bei mindestens einem Bild wurde das Raster nicht gefunden, dort gilt das von Base01. Bitte unter „Aufnahme“ prüfen.",
         );
       } catch (err) {
         status(err.message);
@@ -1402,20 +1407,27 @@
           ? "Setzt Gebäude, Mauern und sichtbare Fallen auf freie Felder. Level kommen aus den Vorlagen, bitte prüfen."
           : "Die Datei drafts/vorlagen.js fehlt. Öffne einen fertigen Entwurf mit Bildern und lerne unten daraus.";
     }
+    const pixels = (img) => {
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext("2d");
+      g.drawImage(img, 0, 0);
+      return {
+        rgba: g.getImageData(0, 0, c.width, c.height).data,
+        width: c.width,
+        height: c.height,
+      };
+    };
+    // Raster aus der Bodengrenze, umgerechnet auf ein Bild mit captureWidth Pixeln Breite
+    function gridOf(img) {
+      if (typeof createVision !== "function") return null;
+      const g = createVision().findGrid(pixels(img)),
+        k = captureWidth / img.width;
+      return g && { x: g.x * k, y: g.y * k, dx: g.dx * k, dy: g.dy * k };
+    }
     // Pixel und Raster aller Aufnahmen. Ohne Bildserie gelten die vier angeklickten Ecken.
     function captures() {
-      const pixels = (img) => {
-        const c = document.createElement("canvas");
-        c.width = img.width;
-        c.height = img.height;
-        const g = c.getContext("2d");
-        g.drawImage(img, 0, 0);
-        return {
-          rgba: g.getImageData(0, 0, c.width, c.height).data,
-          width: c.width,
-          height: c.height,
-        };
-      };
       if (views.length)
         return views.map(({ n, img }) => {
           const k = img.width / captureWidth,
@@ -1455,10 +1467,14 @@
           for (const { n, image, geo } of job.shots) {
             tell("Raster ausrichten · Bild " + (shots.length + 1) + " von " + job.shots.length);
             // Beim Lernen stimmt das Raster schon, der Mensch hat es geprüft
-            const fitted =
-              job.kind === "detect"
-                ? vision.refine(image, geo, old)
-                : { geo, px: vision.normalise(image, geo), ok: true };
+            let fitted;
+            if (job.kind === "detect") {
+              // Erst die Bodengrenze suchen, dann an den Gebäuden genau ausrichten. Klappt das
+              // nicht, dient das bisherige Raster als Start.
+              const start = vision.findGrid(image);
+              if (start) fitted = vision.refine(image, start, old);
+              if (!fitted?.ok) fitted = vision.refine(image, geo, old);
+            } else fitted = { geo, px: vision.normalise(image, geo), ok: true };
             shots.push({ n, ...fitted });
           }
           if (job.kind === "detect")
@@ -1622,6 +1638,29 @@
       draw();
     };
     $("objects").oninput = draw;
+    $("autogrid").onclick = () => {
+      const g = gridOf(photo);
+      if (!g) {
+        status("Raster nicht gefunden. Bitte die vier Ecken anklicken.");
+        return;
+      }
+      const f = fit(),
+        k = f.w / captureWidth,
+        at = (x, y) => ({ x: f.x + x * k, y: f.y + y * k });
+      points = [
+        at(g.x, g.y),
+        at(g.x + N * g.dx, g.y + N * g.dy),
+        at(g.x, g.y + 2 * N * g.dy),
+        at(g.x - N * g.dx, g.y + N * g.dy),
+      ];
+      warp();
+      syncViews([]);
+      calibrating = false;
+      dirty = true;
+      hover = null;
+      status("Raster gefunden. Jetzt „Basis erkennen“ klicken.");
+      draw();
+    };
     $("lava").onclick = () => {
       const f = fit();
       points = [

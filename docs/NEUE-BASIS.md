@@ -4,13 +4,13 @@ So kommt eine Basis vom Spiel bis zur KI. `Base02` steht für den Namen deiner B
 
 ## 1. Im Spiel
 
-- Vier Screenshots machen: ungedreht, dann im Spiel jeweils um 90° nach rechts drehen. Zoom und Ausschnitt dabei nicht ändern. Dateinamen: `Base02_0.PNG`, `Base02_90.PNG`, `Base02_180.PNG`, `Base02_270.PNG`.
+- Vier Screenshots machen: ungedreht, dann im Spiel jeweils um 90° nach rechts drehen. Die ganze Basis muss zu sehen sein, der Zoom ist egal. Dateinamen: `Base02_0.PNG`, `Base02_90.PNG`, `Base02_180.PNG`, `Base02_270.PNG`.
 - Einstellungen notieren: Infernos, X-Bögen, Zaubertürme, Beschützer, Helden mit Level, Richtung der Luftfeger und Feuerspucker, Truppen in der Clanburg.
 - Die Basis angreifen und den Angriff (oder die Wiederholung) als Video aufnehmen. Die Truppenleiste muss sichtbar sein.
 
 ## 2. Im Layout-Editor
 
-1. `editor/index.html` im Browser öffnen, **Bildserie laden**, alle vier Bilder wählen.
+1. `editor/index.html` im Browser öffnen, **Bildserie laden**, alle vier Bilder wählen. Das Raster findet der Editor selbst. Es muss genau auf dem Rand der Wiese liegen.
 2. **Basis erkennen** klicken und etwa eine halbe Minute warten. Der Editor setzt Gebäude, Mauern und sichtbare Fallen selbst. Gelbe Kästen sind unsicher: Klick übernimmt, Rechtsklick verwirft. Danach alles kurz prüfen, besonders die Level. Unter **RH19-Vergleich** siehst du, was noch fehlt, das setzt du von Hand.
 3. **Verteidigungs-Einstellungen** aufklappen und ausfüllen. Was offen bleibt, würfelt die Engine aus.
 4. **Entwurf sichern**. Er enthält deine Bilder und bleibt privat, am besten im Ordner `drafts/`. Git lädt diesen Ordner nicht hoch.

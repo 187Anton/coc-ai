@@ -11,7 +11,7 @@ Der Editor akzeptiert auch aufgelöste RH19-JSONs aus der Engine. Fehlende Level
 
 ### Basis erkennen
 
-**Basis erkennen** setzt Gebäude, Mauern und sichtbare Fallen aus den geladenen Bildern auf freie Felder. Bereits gesetzte Objekte bleiben unberührt, **Zurück** nimmt den ganzen Schritt zurück. Es geht mit einer Bildserie oder mit einem einzelnen Screenshot, bei dem die vier Ecken markiert sind. Vier Drehungen sind besser, weil hohe Gebäude Mauern und Fallen verdecken. Der Ordner `editor` muss vollständig sein, die Rechnung steht in `recognize.js`.
+**Basis erkennen** setzt Gebäude, Mauern und sichtbare Fallen aus den geladenen Bildern auf freie Felder. Bereits gesetzte Objekte bleiben unberührt, **Zurück** nimmt den ganzen Schritt zurück. Es geht mit einer Bildserie oder mit einem einzelnen Screenshot. Das Raster findet der Editor bei einer Bildserie selbst, bei einem einzelnen Bild über **Raster automatisch finden** oder über die vier Ecken. Zoom und Ausschnitt dürfen beliebig sein, solange die ganze Basis zu sehen ist. Vier Drehungen sind besser, weil hohe Gebäude Mauern und Fallen verdecken. Der Ordner `editor` muss vollständig sein, die Rechnung steht in `recognize.js`.
 
 Die Erkennung vergleicht das Bild mit Vorlagen, die sie aus fertig beschrifteten Basen ausgeschnitten hat. Sie liegen in `drafts/vorlagen.js` und bleiben privat, weil sie Bildausschnitte enthalten. **Aus dieser Basis lernen** ergänzt sie um die gerade geöffnete Basis. Dafür nur Bilder ohne Texte und Truppen über der Basis nehmen.
 
@@ -22,11 +22,19 @@ Gemessen am 22.12.2026 an einer Basis, die nicht zum Lernen benutzt wurde (ein S
 | Gebäude | 79 von 82, davon 5 als gelber Vorschlag | 1 |
 | Mauern | 278 von 300 | 13 |
 
-Fallen waren in diesem Bild nicht sichtbar. Beide Basen haben überwiegend dieselben Skins und Level. Für andere Accounts ist die Genauigkeit noch nicht gemessen.
+Danach an Base03, vier Bilder mit anderem Zoom, bevor daraus gelernt wurde (geprüft durch Vergleich mit den Bildern):
+
+| | richtig | falsch gesetzt |
+|---|---:|---:|
+| Gebäude | 101 von 101, davon 10 als gelber Vorschlag | 0 |
+| Mauern | 319 von 347 | 4 |
+| Sichtbare Fallen | 41 von 42 | 0 |
+
+Im Standbild waren keine Fallen sichtbar. Alle drei Basen haben überwiegend dieselben Skins und Level. Für andere Accounts ist die Genauigkeit noch nicht gemessen.
 
 Was ein Held, eine Truppe oder eingeblendeter Text verdeckt, findet die Erkennung meist nicht. Die Meldung nennt am Ende, welche Gebäude laut RH19-Vergleich fehlen. Am besten Bilder aus dem Editor des Spiels nehmen, dort steht nichts davor.
 
-Grenzen: Unbekannte Skins und Level werden nicht oder falsch erkannt. Das Level stammt aus der Vorlage und ist keine Messung. Das Raster darf höchstens etwa eine halbe Kachel daneben liegen, sonst rastet es ein Feld versetzt ein.
+Grenzen: Unbekannte Skins und Level werden nicht oder falsch erkannt. Das Level stammt aus der Vorlage und ist keine Messung. Das Raster wird an der Grenze zwischen Wiese und Umgebung gefunden. Andere Landschaften als die bisherige sind nicht getestet. Von Hand markierte Ecken dürfen höchstens etwa eine halbe Kachel daneben liegen.
 
 `python3 editor/test_recognize.py` prüft den Ablauf im Browser. Der Test lernt und erkennt dieselbe Basis und sagt deshalb nichts über fremde Basen.
 
@@ -46,9 +54,9 @@ Im kalibrierten Bild **Ähnliche finden** wählen und auf ein bereits platzierte
 
 **RH19-Vergleich** zeigt pro Typ die platzierte Stückzahl und die Zahl aus den beiden mitgelieferten RH19-Beispielen. Ein Klick auf eine Zeile wählt den Typ zum Platzieren aus. Abweichungen sind Hinweise. Die Prüfung bewertet weder Positionen noch die Richtigkeit der Klassifikation.
 
-### Bildserie im Base01-Ausschnitt
+### Bildserie
 
-**Bildserie laden** öffnet eine Auswahl für bis zu vier Aufnahmen derselben Basis. Dateinamen wie `Base01_0.PNG`, `Base01_90.PNG`, `Base01_180.PNG` und `Base01_270.PNG` verwenden. Die 0°-Aufnahme ist der Bezugspunkt. Winkel bezeichnen Drehungen im Spiel im Uhrzeigersinn. Der Editor setzt den gleichen Bildausschnitt wie bei Base01 (2360 × 1640, identische Kameraposition und Zoomstufe) voraus. Das Seitenverhältnis allein garantiert keine Deckung. Die alte Taste „Lavabasis“ ist für den früheren Einzelbildausschnitt.
+**Bildserie laden** öffnet eine Auswahl für bis zu vier Aufnahmen derselben Basis. Dateinamen wie `Base01_0.PNG`, `Base01_90.PNG`, `Base01_180.PNG` und `Base01_270.PNG` verwenden. Die 0°-Aufnahme ist der Bezugspunkt. Winkel bezeichnen Drehungen im Spiel im Uhrzeigersinn. Das Seitenverhältnis muss wie bei Base01 sein (2360 × 1640), Zoom und Ausschnitt sind frei. Nur **Mauern suchen** braucht genau den Ausschnitt von Base01. Die alte Taste „Lavabasis“ ist für den früheren Einzelbildausschnitt.
 
 1. Bei einer anderen Basis erst **Neu** wählen. Eine Serie kann auch zu einem bereits geöffneten Layout hinzugefügt werden.
 2. Unter **Aufnahme** wechseln und prüfen, ob Gebäudegrundflächen und Mauern am selben Ort bleiben. Die Bildperspektive ändert sich, das Layout bleibt fest.

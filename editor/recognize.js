@@ -411,6 +411,68 @@ function createVision() {
     return table;
   }
 
+  // Raster ohne Vorwissen finden. Der grüne Boden hört genau an der Rastergrenze auf. Wir suchen
+  // also nur, wo die Bodenfarbe anfängt und endet. Zoom und Bildausschnitt sind dadurch egal.
+  // Rückgabe: geo wie bei normalise oder null, wenn die Grenzen nicht eindeutig sind.
+  function findGrid({ rgba, width, height }) {
+    const at = (x, y) => 4 * (y * width + x),
+      counts = new Map();
+    // Häufigste Farbe in der Bildmitte = Boden
+    for (let y = height >> 2; y < (3 * height) >> 2; y += 2)
+      for (let x = width >> 2; x < (3 * width) >> 2; x += 2) {
+        const o = at(x, y),
+          key = ((rgba[o] >> 3) << 10) | ((rgba[o + 1] >> 3) << 5) | (rgba[o + 2] >> 3);
+        let e = counts.get(key);
+        if (!e) counts.set(key, (e = [0, 0, 0, 0]));
+        e[0]++;
+        for (let c = 0; c < 3; c++) e[c + 1] += rgba[o + c];
+      }
+    const top = [...counts.values()].sort((a, b) => b[0] - a[0])[0],
+      ground = top.slice(1).map((v) => v / top[0]);
+    // Schräge Achsen: p wächst nur mit x im Raster, q nur mit y. Auf ihnen ist das Raster ein
+    // einfaches Quadrat. 0,75 ist das feste Verhältnis von Kachelhöhe zu Kachelbreite.
+    const shift = Math.ceil(0.75 * width),
+      p = new Float64Array(shift + height),
+      q = new Float64Array(shift + height);
+    for (let y = 0; y < height; y += 2)
+      for (let x = 0; x < width; x += 2)
+        if (colourDistance(rgba, at(x, y), ground, 0) < 16) {
+          p[Math.round(0.75 * x + y)]++;
+          q[Math.round(shift - 0.75 * x + y)]++;
+        }
+    // Von der Mitte nach außen laufen, bis eine Kachel lang fast kein Boden mehr kommt
+    const range = (line) => {
+      const total = line.reduce((a, b) => a + b, 0),
+        gap = Math.round(height / 45);
+      let sum = 0,
+        middle = 0;
+      while (sum < total / 2) sum += line[middle++];
+      const limit = ((total / line.length) * gap) / 25;
+      const edge = (step) => {
+        let at = middle;
+        for (; at > 0 && at < line.length; at += step) {
+          let inside = 0;
+          for (let k = 1; k <= gap; k++) inside += line[at + step * k] || 0;
+          if (inside < limit) break;
+        }
+        return at;
+      };
+      return [edge(-1), edge(1)];
+    };
+    const [p0, p1] = range(p),
+      [q0, q1] = range(q).map((v) => v - shift),
+      sideP = p1 - p0,
+      sideQ = q1 - q0,
+      side = (sideP + sideQ) / 2;
+    if (side < height / 3 || Math.abs(sideP - sideQ) > 0.04 * side) return null;
+    const dy = side / (2 * N),
+      dx = dy / 0.75,
+      // Rastermitte, zurück in normale Bildkoordinaten
+      cp = (p0 + p1) / 2,
+      cq = (q0 + q1) / 2;
+    return { x: (cp - cq) / 1.5, y: (cp + cq) / 2 - N * dy, dx, dy };
+  }
+
   // Raster nachziehen. Zoom oder Ausschnitt weichen oft um ein paar Pixel ab. Wir suchen sichere
   // Treffer auch leicht versetzt und rechnen aus den Versätzen Maßstab und Verschiebung aus.
   function refine(image, geo, library) {
@@ -601,12 +663,13 @@ function createVision() {
             x + a >= 0 && y + b >= 0 && x + a < N && y + b < N && margin[x + a + N * (y + b)] > -0.02,
         ).length;
         const s = margin[x + N * y] + 0.06 * (Math.min(neighbours, 2) - 1);
-        if (s >= -0.05) walls.push({ key: "Wall", level: level[x + N * y], x, y, score: s });
+        // Darunter ist es fast immer nur Wiese (gemessen an drei Basen)
+        if (s > 0.05) walls.push({ key: "Wall", level: level[x + N * y], x, y, score: s });
       }
     walls.sort((a, b) => b.score - a.score);
     for (const w of walls.slice(0, Math.max(0, (limits.Wall ?? 0) - (count.Wall || 0)))) {
       block(w, 1);
-      found.push({ ...w, sure: w.score > 0.05 });
+      found.push({ ...w, sure: true });
     }
     // Was jetzt noch passt, ist unsicher und wird nur vorgeschlagen
     place((t) => !t.trap);
@@ -651,6 +714,6 @@ function createVision() {
     return { objects: saved.objects.map(full), cells: saved.cells.map(full) };
   };
 
-  return { normalise, learn, merge, refine, recognise, save, open };
+  return { normalise, learn, merge, findGrid, refine, recognise, save, open };
 }
 if (typeof module !== "undefined") module.exports = createVision;

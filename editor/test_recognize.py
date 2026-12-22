@@ -4,6 +4,7 @@ Braucht Playwright und den privaten Entwurf drafts/Base01.draft.json. Der Test p
 zusammenspielt. Er misst NICHT, wie gut fremde Basen erkannt werden, denn gelernt und geprüft wird
 hier dieselbe Basis.
 """
+import base64
 import json
 import os
 import tempfile
@@ -80,6 +81,28 @@ class RecognizeTest(unittest.TestCase):
             page.set_input_files("#json", saved)
             page.wait_for_function("!dirty && historyBack.length === 0")
             self.assertEqual(page.evaluate("views.map(v => v.geo)"), grids)
+
+            # Anderer Zoom und verschoben: Das Raster muss sich von allein finden
+            zoom, left, top = 1.07, 90, 60
+            before = page.evaluate("geoOf(0)")
+            url = page.evaluate(
+                """([zoom, left, top]) => {
+                  const c = document.createElement("canvas"), img = views[0].img;
+                  [c.width, c.height] = [img.width, img.height];
+                  c.getContext("2d").drawImage(img, -left, -top, img.width * zoom, img.height * zoom);
+                  return c.toDataURL("image/png");
+                }""",
+                [zoom, left, top],
+            )
+            zoomed = Path(folder) / "Zoom_0.png"
+            zoomed.write_bytes(base64.b64decode(url.split(",")[1]))
+            page.set_input_files("#frames", zoomed)
+            page.wait_for_function("views.length === 1 && views[0].geo")
+            after = page.evaluate("views[0].geo")
+            tile = before["dx"] * zoom
+            self.assertAlmostEqual(after["dx"], tile, delta=tile * 0.01)
+            self.assertLess(abs(after["x"] - (before["x"] * zoom - left)), tile / 3)
+            self.assertLess(abs(after["y"] - (before["y"] * zoom - top)), tile / 3)
             self.assertEqual(errors, [])
             browser.close()
 
