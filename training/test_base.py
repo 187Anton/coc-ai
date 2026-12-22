@@ -64,7 +64,8 @@ def main():
                         help="nur für alte Dateien ohne Einstellungen: eigene Verteidigungs-Datei")
     parser.add_argument("--net", type=Path, default=REPO / "results/training/learn/net_best.pt")
     parser.add_argument("--games", type=int, default=40)
-    parser.add_argument("--temperature", type=float, default=1.0, help="unter 1 = vorsichtiger, weniger Würfeln")
+    parser.add_argument("--temperature", type=float, default=0.7,
+                        help="unter 1 = vorsichtiger, weniger Würfeln (0,7 wie beim Training)")
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--out", type=Path, default=REPO / "results/training/test_base_replay.json")
     args = parser.parse_args()

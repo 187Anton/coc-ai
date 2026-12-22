@@ -36,6 +36,7 @@ Eine KI, die Lalo-Angriffe für Clash of Clans plant. Geübt wird offline in der
 | `check_env.py` | Prüft die Umgebung mit Antons Angriff und mit zufälligen Kämpfen |
 | `policy.py` | Das neuronale Netz: wählt erst die Karte, dann das Feld |
 | `learn.py` | Die Lernschleife: Anton nachahmen, selbst spielen, aus den besten Kämpfen lernen |
+| `improve.py` | Danach: Das Netz lernt aus seinen eigenen Kämpfen, ohne Vorbild |
 | `test_base.py` | Prüft das gelernte Netz auf einer Basis, die es noch nie gesehen hat |
 | `setup.sh` | Richtet einmalig die Python-Umgebung `.venv` ein |
 
@@ -77,3 +78,11 @@ Die KI lernen lassen (Abbruch mit Strg+C, weiter mit `--resume`):
 Die Ergebnisse landen in `results/training/learn/`. Wichtig ist die Spalte „Netz“: Sie zeigt, was die KI allein schafft. Die Spalte „daneben“ zeigt, wie weit das Netz im Schnitt neben den Vorbildern liegt, in Feldern (F) und Sekunden (s).
 
 Ein Lauf mit einer älteren Version von `training/` lässt sich nicht fortsetzen. Nimm dann einen neuen Ordner, zum Beispiel `--out results/training/learn2`.
+
+Danach lernt das Netz aus seinen eigenen Kämpfen weiter (Abbruch und `--resume` wie oben):
+
+```sh
+.venv/bin/python training/improve.py --start results/training/learn3 --out results/training/improve1 --minutes 120
+```
+
+Hier zählt die Spalte „Schnitt“. Das beste Netz liegt danach in `net_best.pt` im `--out`-Ordner.
