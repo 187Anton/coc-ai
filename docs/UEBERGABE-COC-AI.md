@@ -17,7 +17,7 @@ Anton entwickelt eine Angriffsoptimierung mit Squads und deren Fähigkeiten. Die
 
 | Ort | Inhalt |
 |---|---|
-| `/Users/anton/Documents/ChatGPT/COC-AI/coc-ai` | Lokaler Checkout von `187Anton/coc-ai`. Das GitHub-Repository ist öffentlich. Der Arbeitsbranch wurde lokal geändert und nicht gepusht. |
+| `/Users/anton/Projekte/coc-ai` | **Das Original, hier arbeiten.** Lokaler Checkout von `187Anton/coc-ai`. Das GitHub-Repository ist öffentlich. Der Arbeitsbranch wurde lokal geändert und nicht gepusht. |
 | `/Users/anton/Documents/ChatGPT/COC-AI/clash-battle-engine` | Private Fork `187Anton/clash-battle-engine-squads`, geprüft auf `328d1d6`. |
 | `/Users/anton/Documents/ChatGPT/COC-AI/local-test` | Lokale Eingabebilder und Ergebnisse außerhalb der Git-Repositories. Bei Übergabe auf einen anderen Rechner separat mitgeben. |
 | `/workspaces/coc-ai` und `/workspaces/clash-battle-engine` | Erwartete Pfade im Codespace. Bestehende Engine vor Änderungen anhand von `git remote get-url origin` prüfen. |
