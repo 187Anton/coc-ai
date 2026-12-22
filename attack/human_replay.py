@@ -131,6 +131,10 @@ def play(engine, setup, source_ids, actions, observe_every=ticks(1.0)):
             before = battle.state
             state = battle.step_to(target)
             for command in state["rejected"]:
+                # Die Engine prüft bei Helden nur, ob er sofort genau auf dem Feld steht. Steht er trotzdem
+                # auf der Karte, war es ein Fehlalarm (am 22.12. beim Großen Wächter so gesehen).
+                if any(actor["data_id"] == command["c"]["d"] and actor["team"] == 0 for actor in state["actors"]):
+                    continue
                 skipped.append(f"{battle.tick / 62.5:.1f} s von der Engine abgelehnt: {command}")
             if done:                               # Trainingsdaten: Zustand VOR der Aktion + Aktion
                 trajectory.append({"state": snapshot(before), "actions": done})

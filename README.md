@@ -7,6 +7,7 @@ Eine KI, die Lalo-Angriffe für Clash of Clans plant. Geübt wird offline in der
 | Ordner | Inhalt |
 |---|---|
 | [attack/](attack) | Der Angriff. **Hier passiert die eigentliche Arbeit.** |
+| [training/](training) | Die Trainingsumgebung, in der die KI lernen soll |
 | [data/](data) | Eingaben als JSON: Basen, Armeen, Verteidigungs-Einstellungen, Angriffe |
 | [editor/](editor) | Basen aus Screenshots nachbauen, [Anleitung](editor/README.md) |
 | [results/](results) | Ergebnisse der Läufe |
@@ -25,6 +26,14 @@ Eine KI, die Lalo-Angriffe für Clash of Clans plant. Geübt wird offline in der
 | `hero_planner.py` | Teil des Planers: Auftakt mit den Helden |
 | `base_map.py` | Was wir über eine Basis wissen: Reichweiten, Werte, Absetzfelder |
 | `defense_spec.py` | Übersetzt die Verteidigungs-Einstellungen für die Engine |
+
+### training/
+
+| Datei | Aufgabe |
+|---|---|
+| `lalo_env.py` | Der Kampf als Spiel für die KI: Beobachtung, Aktionen, Belohnung |
+| `check_env.py` | Prüft die Umgebung mit Antons Angriff und mit zufälligen Kämpfen |
+| `setup.sh` | Richtet einmalig die Python-Umgebung `.venv` ein |
 
 ### data/
 
@@ -46,3 +55,10 @@ cd /workspaces/coc-ai
 ```
 
 Die Ergebnisse landen in `results/human_replay/`.
+
+Die Trainingsumgebung prüfen:
+
+```sh
+bash training/setup.sh                    # nur beim ersten Mal
+.venv/bin/python training/check_env.py
+```
