@@ -33,6 +33,8 @@ Eine KI, die Lalo-Angriffe für Clash of Clans plant. Geübt wird offline in der
 |---|---|
 | `lalo_env.py` | Der Kampf als Spiel für die KI: Beobachtung, Aktionen, Belohnung |
 | `check_env.py` | Prüft die Umgebung mit Antons Angriff und mit zufälligen Kämpfen |
+| `policy.py` | Das neuronale Netz: wählt erst die Karte, dann das Feld |
+| `learn.py` | Die Lernschleife: Anton nachahmen, selbst spielen, aus den besten Kämpfen lernen |
 | `setup.sh` | Richtet einmalig die Python-Umgebung `.venv` ein |
 
 ### data/
@@ -62,3 +64,11 @@ Die Trainingsumgebung prüfen:
 bash training/setup.sh                    # nur beim ersten Mal
 .venv/bin/python training/check_env.py
 ```
+
+Die KI lernen lassen (Abbruch mit Strg+C, weiter mit `--resume`):
+
+```sh
+.venv/bin/python training/learn.py --minutes 60
+```
+
+Die Ergebnisse landen in `results/training/learn/`. Wichtig ist die Spalte „Netz“: Sie zeigt, was die KI allein schafft.
