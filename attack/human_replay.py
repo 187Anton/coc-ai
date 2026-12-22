@@ -18,7 +18,7 @@
 #
 # Aufruf im Codespace:
 #     cd /workspaces/coc-ai
-#     /workspaces/clash-battle-engine/.tools/clash-playground-linux-venv/bin/python human_replay.py
+#     /workspaces/clash-battle-engine/.tools/clash-playground-linux-venv/bin/python attack/human_replay.py
 
 import argparse
 import json
@@ -28,10 +28,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from engine_live import ENGINE_DIR, Engine, describe_defenses, ticks
+from engine_live import Engine, describe_defenses, ticks
 from lalo_live import apply_levels
 
-HERE = Path(__file__).resolve().parent
+REPO = Path(__file__).resolve().parents[1]      # Hauptordner coc-ai (diese Datei liegt in coc-ai/attack)
+DATA = REPO / "data"
 EDITOR_OFFSET = 3        # Editor-Feld 0 ist Engine-Feld 3 (rundherum liegen 3 Felder Rand)
 MAP_SIZE = 50            # Engine-Felder 0..49
 # Zu welcher Gruppe im Engine-Katalog gehört welche Befehlsart?
@@ -150,12 +151,11 @@ def percent_at(curve, seconds):
 
 def main():
     parser = argparse.ArgumentParser(description="Antons Video-Angriff in der Engine nachspielen")
-    parser.add_argument("--attack", type=Path, default=HERE / "anton_video_attack.json")
-    parser.add_argument("--layout", type=Path, default=HERE / "meine_basis_video.json")
-    parser.add_argument("--army", type=Path, default=next((folder / "lalo_army.json" for folder in (HERE, ENGINE_DIR)
-                                                         if (folder / "lalo_army.json").exists()), None))
-    parser.add_argument("--levels", type=Path, default=HERE / "anton_levels.json")
-    parser.add_argument("--defense", type=Path, default=HERE / "defense_video.json",
+    parser.add_argument("--attack", type=Path, default=DATA / "attacks/anton_video_attack.json")
+    parser.add_argument("--layout", type=Path, default=DATA / "bases/meine_basis_video.json")
+    parser.add_argument("--army", type=Path, default=DATA / "armies/lalo_army.json")
+    parser.add_argument("--levels", type=Path, default=DATA / "armies/anton_levels.json")
+    parser.add_argument("--defense", type=Path, default=DATA / "defenses/defense_video.json",
                         help="wie defense_anton.json, aber Helden-Banner und Helden-Level so wie im Video")
     parser.add_argument("--modifier", default="legend_three", help='"none" = ohne Legenden-Modifier')
     parser.add_argument("--variants", type=int, default=30, help="Anzahl verwackelter Läufe")
@@ -163,7 +163,7 @@ def main():
     parser.add_argument("--tiles", type=float, default=1.0, help="Ortsfehler pro Befehl in Feldern (+/-)")
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--out", type=Path, default=HERE / "human_replay_results")
+    parser.add_argument("--out", type=Path, default=REPO / "results/human_replay")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 

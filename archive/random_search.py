@@ -22,8 +22,8 @@
 # Voraussetzung: Playground läuft (tools/village-viewer/run_linux.sh in eigenem Terminal).
 # Aufruf im Engine-Ordner:
 #     cd /workspaces/clash-battle-engine
-#     python3 /workspaces/coc-ai/random_search.py
-#     python3 /workspaces/coc-ai/random_search.py --random 60 --improve 60 --workers 2
+#     python3 /workspaces/coc-ai/archive/random_search.py
+#     python3 /workspaces/coc-ai/archive/random_search.py --random 60 --improve 60 --workers 2
 #
 # Wie lange dauert das? Etwa 1,5 s pro Simulation geteilt durch die Zahl der Worker.
 # Standard: 40 + 40 Simulationen mit 2 Workern = etwa 1 Minute.

@@ -1,5 +1,8 @@
 # COC-AI | Projektübergabe für Base01 und den Layout-Editor
 
+> Hinweis: Seit dem Aufräumen am 22.12.2026 liegen die Dateien in Ordnern. Welche Datei wo liegt, steht in der [README](../README.md).
+> Base01 ist eine andere Basis als die in Antons 3-Sterne-Video (das ist `data/bases/meine_basis_video.json`).
+
 Stand 22. Dezember 2026 · RH19 · Spieldaten 19.32.4 · Editor-Commit `cf9b09f`
 
 ## Womit du anfangen solltest
@@ -122,11 +125,11 @@ Die beiden kleinen Dateien `Base01-v4.json` und `Base01-v4-defense.json` in den 
 ```sh
 cd /workspaces/coc-ai
 git -C /workspaces/clash-battle-engine remote get-url origin
-/workspaces/clash-battle-engine/.tools/clash-playground-linux-venv/bin/python lalo_live.py \
+/workspaces/clash-battle-engine/.tools/clash-playground-linux-venv/bin/python attack/lalo_live.py \
   --layout Base01-v4.json \
   --defense Base01-v4-defense.json \
   --workers 1 --random 1 --improve 0 --lines 1 --seed 1 \
-  --out /workspaces/coc-ai/results-base01-v4
+  --out results/base01-v4
 ```
 
 Vor längeren Trainingsläufen den konkreten Replay mit der Bildserie vergleichen. Zuerst klären, wie Multi-Mörser, Crafting Station und die Hüttenvarianten die Ergebnisse beeinflussen. Anschließend die Erkennung auf einer unabhängigen Basis messen. Vier Drehungen derselben Basis gehören gemeinsam in denselben Trainings- oder Testsatz.

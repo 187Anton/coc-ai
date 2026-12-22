@@ -12,7 +12,7 @@
 #
 # Aufruf im Codespace:
 #     cd /workspaces/clash-battle-engine
-#     .tools/clash-playground-linux-venv/bin/python /workspaces/coc-ai/max_levels.py /workspaces/coc-ai/meine_basis.json
+#     .tools/clash-playground-linux-venv/bin/python /workspaces/coc-ai/tools/max_levels.py /workspaces/coc-ai/data/bases/meine_basis.json
 # Ergebnis: meine_basis_max.json daneben. Die importierst du im Playground mit "Import a layout".
 
 import json

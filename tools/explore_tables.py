@@ -10,8 +10,8 @@ Was dieses Skript macht (jeder Schritt ist unten als eigener Block markiert):
 
 Aufruf im Codespace (dauert nur ein paar Sekunden):
     cd /workspaces/coc-ai
-    python3 explore_tables.py                # Ausgabe im Terminal
-    python3 explore_tables.py > tables.txt   # Ausgabe in eine Datei speichern
+    python3 tools/explore_tables.py                # Ausgabe im Terminal
+    python3 tools/explore_tables.py > tables.txt   # Ausgabe in eine Datei speichern
 
 Hinweis zu Namen: Alle Variablennamen sind Englisch, die Erklärungen Deutsch.
 """
@@ -23,7 +23,7 @@ from pathlib import Path   # bequemer Umgang mit Pfaden
 # ---------------------------------------------------------------------------
 # Pfad zur Datenbank. Optional als erstes Argument überschreibbar, z. B. wenn
 # du den Ordner später auf deinen Mac oder PC kopierst:
-#     python3 explore_tables.py ~/Downloads/game_database
+#     python3 tools/explore_tables.py ~/Downloads/game_database
 # ---------------------------------------------------------------------------
 DEFAULT_DATABASE = Path(
     "/workspaces/clash-battle-engine/extracts/derived/game-data-19.32.4/game_database"

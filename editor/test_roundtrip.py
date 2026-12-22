@@ -24,7 +24,7 @@ class EditorTest(unittest.TestCase):
             browser = pw.chromium.launch()
             page = browser.new_page()
             page.goto((ROOT / "editor/index.html").as_uri())
-            for path in [*samples, ROOT / "meine_basis_max.json"]:
+            for path in [*samples, ROOT / "data/bases/meine_basis_max.json"]:
                 with self.subTest(path=path):
                     page.reload()
                     page.set_input_files("#json", path)

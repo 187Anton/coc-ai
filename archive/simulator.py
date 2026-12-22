@@ -16,8 +16,8 @@
 #
 # Aufruf in einem anderen Terminal (im Engine-Ordner, weil die Basis-Datei dort liegt):
 #     cd /workspaces/clash-battle-engine
-#     python3 /workspaces/coc-ai/simulator.py
-#     python3 /workspaces/coc-ai/simulator.py --mode max      # volle Verteidigung
+#     python3 /workspaces/coc-ai/archive/simulator.py
+#     python3 /workspaces/coc-ai/archive/simulator.py --mode max      # volle Verteidigung
 #
 # Wichtige Erkenntnisse aus dem Engine-Code (tools/village-viewer/):
 #   - attack_plan.py: TICK_MS = 16  -> 1 Tick = 16 ms -> 62,5 Ticks pro Sekunde.

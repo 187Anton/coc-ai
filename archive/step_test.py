@@ -15,15 +15,18 @@
 #
 # Aufruf (Playground in Terminal 1 bitte vorher mit Strg+C beenden, das spart CPU):
 #     cd /workspaces/clash-battle-engine
-#     .tools/clash-playground-linux-venv/bin/python /workspaces/coc-ai/step_test.py
+#     .tools/clash-playground-linux-venv/bin/python /workspaces/coc-ai/archive/step_test.py
 
 import json
+import sys
 import time
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "attack"))   # dort liegt engine_live.py
 from engine_live import ENGINE_DIR, Engine, ticks
 
 LAYOUT = ENGINE_DIR / "examples/villages/th19-7def0011b94c5d93.json"
-ARMY = ENGINE_DIR / "lalo_army.json"
+ARMY = Path(__file__).resolve().parents[1] / "data/armies/lalo_army.json"
 BALLOON = 4_000_005            # einzelner Ballon (Mitglied der Ballon-Squads)
 OBSERVE_EVERY = 8              # alle 8 Ticks hinschauen
 PRINT_EVERY = ticks(2)         # alle 2 s eine Zeile ausgeben

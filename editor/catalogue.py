@@ -5,7 +5,7 @@ from pathlib import Path
 
 here = Path(__file__).resolve().parent
 sys.path.insert(0, str(here.parents[1] / 'clash-battle-engine/tools/village-viewer'))
-sys.path.insert(0, str(here.parent))
+sys.path.insert(0, str(here.parent / 'tools'))
 from max_levels import max_level
 from village_editor import catalogue
 

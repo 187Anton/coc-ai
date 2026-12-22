@@ -7,10 +7,10 @@ from collections import Counter   # ein Dictionary, das automatisch zählt
 from pathlib import Path          # baut Dateipfade, die auf Mac, Linux und Windows funktionieren
 
 # --- 1. Pfad zur Datei ----------------------------------------------------
-# Path(__file__) ist der Pfad DIESES Skripts. .parent ist der Ordner, in dem es liegt (coc-ki).
-# Noch ein .parent geht eine Ebene höher, dorthin, wo auch clash-battle-engine liegt.
+# Path(__file__) ist der Pfad DIESES Skripts. parents[2] geht drei Ebenen hoch:
+# archive -> coc-ai -> der Ordner, in dem auch clash-battle-engine liegt.
 # Der Operator "/" hängt Ordner an den Pfad an.
-ENGINE_ORDNER = Path(__file__).parent.parent / "clash-battle-engine"
+ENGINE_ORDNER = Path(__file__).resolve().parents[2] / "clash-battle-engine"
 BASIS_DATEI = ENGINE_ORDNER / "examples" / "villages" / "th19-2f03efe41b696c5f.json"
 
 # --- 2. Datei laden --------------------------------------------------------

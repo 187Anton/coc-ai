@@ -15,7 +15,7 @@
 #
 # Aufruf (Playground muss laufen):
 #     cd /workspaces/clash-battle-engine
-#     python3 /workspaces/coc-ai/lalo_army.py
+#     python3 /workspaces/coc-ai/archive/lalo_army.py
 
 import json
 import sys
@@ -26,7 +26,7 @@ from urllib.request import urlopen
 from simulator import DEFAULT_LAYOUT, DEFAULT_SERVER, post
 
 TOWN_HALL = 19
-OUTPUT = Path("lalo_army.json")
+OUTPUT = Path(__file__).resolve().parents[1] / "data/armies/lalo_army.json"
 
 # ---------------------------------------------------------------------------
 # Deine Armee. Links: Gruppe in der Engine. Namen = englische Namen aus den Spieldaten.

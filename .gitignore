@@ -233,3 +233,6 @@ __marimo__/
 *.tar
 *.zip
 .idea/
+
+# Läufe von human_replay.py (groß, jederzeit neu berechenbar)
+results/human_replay/

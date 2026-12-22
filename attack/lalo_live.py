@@ -88,10 +88,10 @@
 #
 # Aufruf:
 #     cd /workspaces/clash-battle-engine
-#     .tools/clash-playground-linux-venv/bin/python /workspaces/coc-ai/lalo_live.py --random 40 --improve 80
+#     .tools/clash-playground-linux-venv/bin/python /workspaces/coc-ai/attack/lalo_live.py --random 40 --improve 80
 #     ... --modifier legend_two      (schwerer: Legendenliga "Minus Zwei")
-#     ... --layout /workspaces/coc-ai/meine_basis_max.json --defense /workspaces/coc-ai/defense_anton.json
-#     ... --levels /workspaces/coc-ai/anton_levels.json   (deine echten Level statt Max-Level)
+#     ... --layout /workspaces/coc-ai/data/bases/meine_basis_max.json --defense /workspaces/coc-ai/data/defenses/defense_anton.json
+#     ... --levels /workspaces/coc-ai/data/armies/anton_levels.json   (deine echten Level statt Max-Level)
 #     ... --duke-clock 12        (Linie fest dazunehmen: Drachenfürst startet bei 12 Uhr, wie Anton)
 #         (eigene Basis; --defense nimmt defense_anton.json (Regeln, siehe defense_spec.py) oder den Playground-Export)
 
@@ -111,7 +111,8 @@ from hero_planner import (OBSERVE_EVERY, HeroOpening, base_corner_cell, clock_di
                           describe_opening, line_plan, line_plans, measure_opening, queen_cells_around, queen_options)
 
 LAYOUT = ENGINE_DIR / "examples/villages/th19-7def0011b94c5d93.json"
-ARMY = ENGINE_DIR / "lalo_army.json"
+REPO = Path(__file__).resolve().parents[1]      # Hauptordner coc-ai (diese Datei liegt in coc-ai/attack)
+ARMY = REPO / "data/armies/lalo_army.json"
 BALLOON = 4_000_005                # einzelner Ballon (Mitglied der Ballon-Squads)
 HERO_TYPES = range(28_000_000, 29_000_000)
 SPELL_TOWER_RANGE = 6              # Felder, GESCHÄTZT, falls die Spieldaten keine Reichweite liefern
@@ -898,7 +899,7 @@ def main():
     parser.add_argument("--improve", type=int, default=50)
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--out", type=Path, default=Path("/workspaces/coc-ai/lalo_live_results"))
+    parser.add_argument("--out", type=Path, default=REPO / "results/lalo_live")
     parser.add_argument("--params", help="keine Suche: nur diese Stellschrauben spielen (JSON-Text)")
     parser.add_argument("--replan", action="store_true", help="Auftakt-Linien neu spielen statt line_plans*.json zu laden")
     parser.add_argument("--playbook", type=Path,
@@ -919,7 +920,7 @@ def main():
                              "export_defense.js): Inferno Single/Multi, Beschützer, Helden-Banner")
     args = parser.parse_args()
     rng = random.Random(args.seed)
-    args.out.mkdir(exist_ok=True)
+    args.out.mkdir(parents=True, exist_ok=True)
 
     layout = json.loads(args.layout.read_bytes())
     army = json.loads(args.army.read_bytes())

@@ -10,7 +10,7 @@
 #   3. Mit town_hall_caps(th) alles für ein Rathaus auf einmal liefern.
 #
 # Start im Terminal (Mac):
-#     COC_DATABASE=/Users/anton/Projekte/game_database python3 data_model.py
+#     COC_DATABASE=/Users/anton/Projekte/game_database python3 tools/data_model.py
 # In PyCharm: COC_DATABASE in der Run-Konfiguration setzen (hast du schon).
 #
 # Regel: Variablennamen Englisch, Kommentare Deutsch.
@@ -407,7 +407,7 @@ def town_hall_caps(town_hall: int) -> dict[str, dict[str, int]]:
 
 
 # ===========================================================================
-# Selbsttest: python3 data_model.py
+# Selbsttest: python3 tools/data_model.py
 # ===========================================================================
 
 if __name__ == "__main__":
