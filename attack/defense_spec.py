@@ -23,6 +23,8 @@ Beispiel (defense_anton.json):
       "spell_tower": "rage",               # alle Zaubertürme: "rage", "poison", "invisibility", "earthquake"
       "castle": [{"name": "Ice Golem", "count": 1}, {"name": "Archer", "count": 9}],
                                            # Clan-Truppen der Basis (Level = höchstes im Spiel)
+      "positions": {"25,15": "multi"},     # optional: einzelne Gebäude über ihre Position im Editor
+                                           # (so speichert der Layout-Editor, siehe position_choice)
       "placements": {}                     # optional: einzelne Platz-IDs genau festlegen
     Was hier fehlt (z. B. Skelettfallen), würfelt die Engine.
     }
@@ -93,6 +95,41 @@ def clock_text(hours: float) -> str:
     return f"{whole}:{int(round((hours - int(hours)) * 60)) % 60:02d}"
 
 
+EDITOR_OFFSET = 3        # Editor-Feld 0 ist Engine-Feld 3 (rundherum liegen 3 Felder Rand)
+
+
+def castle_roster(entries: list, units: dict) -> list[dict]:
+    """Clan-Truppen mit Namen -> Engine-IDs, jeweils auf höchstem Level."""
+    roster = []
+    for entry in entries:
+        wanted = entry["name"].lower()
+        exact = [key for key, row in units.items() if row["name"].lower() == wanted]
+        similar = [key for key, row in units.items() if wanted in row["name"].lower()]
+        found = exact or similar
+        if len(found) != 1:
+            raise SystemExit(f"Clan-Truppe '{entry['name']}' nicht eindeutig. Treffer: "
+                             f"{[units[key]['name'] for key in found] or 'keine'}")
+        roster.append({"id": found[0], "level": units[found[0]]["levels"][-1], "count": entry["count"]})
+    return roster
+
+
+def position_choice(settings: dict, value, units: dict):
+    """Eine Einstellung aus dem Layout-Editor -> Wert, den die Engine für dieses Gebäude erwartet."""
+    role = settings["role"]
+    if role in ("inferno", "x_bow", "gear_tower"):
+        return {"mode": value}
+    if role == "guardian":                              # Level = höchstes für dieses Rathaus
+        return {"id": value, "level": max(level for level in guardians()[value]["levels"]
+                                          if level <= settings["maxLevel"])}
+    if role == "crafting_station":                      # alle Module auf höchstem Level
+        return {"id": value, "levels": [levels[-1] for levels in settings["crafted"][value]["modules"]]}
+    if role == "castle":
+        return castle_roster(value, units)
+    if role == "hero" and value["id"] == "none":        # Banner ohne Held
+        return None
+    return value                                        # Held mit Level, Zauberturm, Richtung, Skelettfalle
+
+
 def build_document(spec: dict, scene: dict, groups: dict) -> tuple[dict, list[str]]:
     """Regeln -> Engine-Dokument. Gibt auch eine Liste mit Hinweisen zurück (zum Ausgeben)."""
     notes = []
@@ -147,17 +184,7 @@ def build_document(spec: dict, scene: dict, groups: dict) -> tuple[dict, list[st
     # --- Clan-Truppen der Basis: Namen -> Engine-IDs ---
     if "castle" in spec:
         units = {key: row for key, row in groups["units"].items() if row.get("canDonate")}
-        roster = []
-        for entry in spec["castle"]:
-            wanted = entry["name"].lower()
-            exact = [key for key, row in units.items() if row["name"].lower() == wanted]
-            similar = [key for key, row in units.items() if wanted in row["name"].lower()]
-            found = exact or similar
-            if len(found) != 1:
-                raise SystemExit(f"Clan-Truppe '{entry['name']}' nicht eindeutig. Treffer: "
-                                 f"{[units[key]['name'] for key in found] or 'keine'}")
-            key = found[0]
-            roster.append({"id": key, "level": units[key]["levels"][-1], "count": entry["count"]})
+        roster = castle_roster(spec["castle"], units)
         for item in by_role("castle"):
             capacity = item["defense"]["capacity"]
             used = sum(units[row["id"]]["space"] * row["count"] for row in roster)
@@ -195,6 +222,17 @@ def build_document(spec: dict, scene: dict, groups: dict) -> tuple[dict, list[st
                 raise SystemExit(f"Held '{name}' unbekannt. Möglich: {sorted(heroes)}")
             placements[str(item["id"])] = {"id": name, "level": heroes[name]["levels"][-1]}
 
+    # --- Einstellungen aus dem Layout-Editor: Schlüssel ist die Position "x,y" des Gebäudes ---
+    if "positions" in spec:
+        units = {key: row for key, row in groups["units"].items() if row.get("canDonate")}
+        by_position = {f"{item['x'] - EDITOR_OFFSET},{item['y'] - EDITOR_OFFSET}": item
+                       for item in scene["objects"] if item.get("defense")}
+        for position, value in spec["positions"].items():
+            if position not in by_position:
+                raise SystemExit(f"Einstellung für Position {position}, aber dort steht kein passendes Gebäude")
+            item = by_position[position]
+            placements[str(item["id"])] = position_choice(item["defense"], value, units)
+
     # --- Einzelne Plätze genau festlegen (überschreibt alles oben) ---
     placements.update({str(key): value for key, value in spec.get("placements", {}).items()})
 
@@ -203,4 +241,11 @@ def build_document(spec: dict, scene: dict, groups: dict) -> tuple[dict, list[st
         if str(item["id"]) in placements and item["defense"]["role"] in ("firespitter", "air_sweeper", "hero"):
             notes.append(f"Platz {item['id']}: {item['name']} bei {clock_text(clock_of(item, base_center))} "
                          f"vom Zentrum -> {placements[str(item['id'])]}")
+    # Was nirgends steht, würfelt die Engine. Das soll man sehen, denn es kann das Ergebnis verfälschen.
+    missing = {}
+    for item in scene["objects"]:
+        if item.get("defense") and item["defense"]["role"] != "hero_hall" and str(item["id"]) not in placements:
+            missing[item["name"]] = missing.get(item["name"], 0) + 1
+    if missing:
+        notes.append("Nicht angegeben, wird ausgewürfelt: " + ", ".join(f"{count}x {name}" for name, count in missing.items()))
     return {"format_version": 1, "placements": placements}, notes

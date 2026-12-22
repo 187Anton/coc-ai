@@ -28,6 +28,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from base_file import load_base
 from engine_live import Engine, describe_defenses, ticks
 from lalo_live import apply_levels
 
@@ -159,8 +160,8 @@ def main():
     parser.add_argument("--layout", type=Path, default=DATA / "bases/meine_basis_video.json")
     parser.add_argument("--army", type=Path, default=DATA / "armies/lalo_army.json")
     parser.add_argument("--levels", type=Path, default=DATA / "armies/anton_levels.json")
-    parser.add_argument("--defense", type=Path, default=DATA / "defenses/defense_video.json",
-                        help="wie defense_anton.json, aber Helden-Banner und Helden-Level so wie im Video")
+    parser.add_argument("--defense", type=Path,
+                        help="Verteidigungs-Datei. Nicht nötig bei Basen aus dem Editor (\"Für die KI speichern\")")
     parser.add_argument("--modifier", default="legend_three", help='"none" = ohne Legenden-Modifier')
     parser.add_argument("--variants", type=int, default=30, help="Anzahl verwackelter Läufe")
     parser.add_argument("--seconds", type=float, default=0.3, help="Zeitfehler pro Befehl (+/-)")
@@ -169,6 +170,9 @@ def main():
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--out", type=Path, default=REPO / "results/human_replay")
     args = parser.parse_args()
+    if args.defense is None and args.layout.name == "meine_basis_video.json":
+        args.defense = DATA / "defenses/defense_video.json"      # ältere Basis, Einstellungen liegen extra
+    layout, defense = load_base(args.layout, args.defense)
     args.out.mkdir(parents=True, exist_ok=True)
 
     attack = json.loads(args.attack.read_text(encoding="utf-8"))
@@ -176,9 +180,9 @@ def main():
     with Engine(workers=args.workers) as engine:
         catalogue = engine.library.catalogue()
         army = apply_levels(json.loads(args.army.read_bytes()), json.loads(args.levels.read_bytes()), catalogue)
-        setup = engine.prepare(json.loads(args.layout.read_bytes()), army, th=19, mode="max",
+        setup = engine.prepare(layout, army, th=19, mode="max",
                                modifier=None if args.modifier == "none" else args.modifier,
-                               defense_profiles=json.loads(args.defense.read_bytes()))
+                               defense_profiles=defense)
         print("Verteidigung in der Simulation (bitte mit deiner echten Basis vergleichen):")
         for line in describe_defenses(setup["scene"]):
             print("  " + line)

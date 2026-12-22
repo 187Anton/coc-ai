@@ -12,7 +12,7 @@ Eine KI, die Lalo-Angriffe für Clash of Clans plant. Geübt wird offline in der
 | [editor/](editor) | Basen aus Screenshots nachbauen, [Anleitung](editor/README.md) |
 | [results/](results) | Ergebnisse der Läufe |
 | [tools/](tools) | Kleine Helfer: Level auf Maximum setzen, Spieltabellen lesen |
-| [docs/](docs) | [Einrichtung](docs/SETUP.md) und [Übergabe zu Base01](docs/UEBERGABE-COC-AI.md) |
+| [docs/](docs) | **[Neue Basis hinzufügen](docs/NEUE-BASIS.md)**, [Einrichtung](docs/SETUP.md) und [Übergabe zu Base01](docs/UEBERGABE-COC-AI.md) |
 | [engine_patches/](engine_patches) | Änderung an der Engine, die noch nicht in der Fork steckt |
 | [archive/](archive) | Frühere Lernschritte. Wird nicht mehr gebraucht, zum Nachlesen. |
 
@@ -25,6 +25,7 @@ Eine KI, die Lalo-Angriffe für Clash of Clans plant. Geübt wird offline in der
 | `lalo_live.py` | Der bisherige Planer mit festen Regeln und Suche |
 | `hero_planner.py` | Teil des Planers: Auftakt mit den Helden |
 | `base_map.py` | Was wir über eine Basis wissen: Reichweiten, Werte, Absetzfelder |
+| `base_file.py` | Lädt eine Basis aus dem Editor: Layout und Einstellungen aus einer Datei |
 | `defense_spec.py` | Übersetzt die Verteidigungs-Einstellungen für die Engine |
 
 ### training/

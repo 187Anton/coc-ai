@@ -60,7 +60,8 @@ def report(name, games):
 def main():
     parser = argparse.ArgumentParser(description="Gelerntes Netz auf einer neuen Basis testen")
     parser.add_argument("--base", default="bases/base01.json", help="neue Basis (Pfad innerhalb von data/)")
-    parser.add_argument("--defense", default="defenses/defense_base01.json", help="ihre Verteidigungs-Einstellungen")
+    parser.add_argument("--defense", default=None,
+                        help="nur für alte Dateien ohne Einstellungen: eigene Verteidigungs-Datei")
     parser.add_argument("--net", type=Path, default=REPO / "results/training/learn/net_best.pt")
     parser.add_argument("--games", type=int, default=40)
     parser.add_argument("--temperature", type=float, default=1.0, help="unter 1 = vorsichtiger, weniger Würfeln")

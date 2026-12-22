@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from lalo_env import CELLS, MAP_SIZE, REPO, WAIT_TICKS, LaloEnv     # setzt auch den Pfad zu attack/
+from base_file import load_base
 from engine_live import Engine, ticks
 from human_replay import EDITOR_OFFSET, ENGINE_KIND, find_source_id, wobble
 from lalo_live import apply_levels
@@ -35,12 +36,18 @@ def load(name):
     return json.loads((DATA / name).read_text(encoding="utf-8"))
 
 
-def prepare(engine, base="bases/meine_basis_video.json", defense="defenses/defense_video.json"):
-    """Basis, Armee und Verteidigung laden. Ohne Angabe genau wie in human_replay.py."""
+def prepare(engine, base=None, defense=None):
+    """Basis, Armee und Verteidigung laden (Pfade innerhalb von data/).
+
+    Ohne Angabe: die Basis aus Antons Video. Dateien aus dem Layout-Editor bringen ihre
+    Verteidigungs-Einstellungen selbst mit, dann bleibt defense leer."""
+    if base is None:
+        base, defense = "bases/meine_basis_video.json", "defenses/defense_video.json"
+    layout, profiles = load_base(DATA / base, DATA / defense if defense else None)
     catalogue = engine.library.catalogue()
     army = apply_levels(load("armies/lalo_army.json"), load("armies/anton_levels.json"), catalogue)
-    setup = engine.prepare(load(base), army, th=19, mode="max", modifier="legend_three",
-                           defense_profiles=load(defense))
+    setup = engine.prepare(layout, army, th=19, mode="max", modifier="legend_three",
+                           defense_profiles=profiles)
     return setup, catalogue
 
 

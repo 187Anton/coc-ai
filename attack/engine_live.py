@@ -158,7 +158,7 @@ def apply_defense_choices(scene: dict, document: dict | None) -> dict:
     for item in scene["objects"]:
         settings = item.get("defense")
         choice = placements.get(str(item["id"]))
-        if settings and choice is not None:
+        if settings and str(item["id"]) in placements:      # auch None zählt: Banner ohne Held
             initial = settings.get("initial")
             partial = "ammo" in settings or settings["role"] == "gear_tower"
             if partial and isinstance(choice, str):     # altes Format: nur der Modus als Text

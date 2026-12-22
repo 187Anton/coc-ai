@@ -5,7 +5,7 @@
 1. **Screenshot laden** und die vier äußeren Ecken des bebaubaren Rasters oben, rechts, unten und links anklicken. Alle Ecken müssen sichtbar sein. Die Korrektur richtet den Boden aus. Gebäudedächer können durch die Perspektive versetzt erscheinen.
 2. Objekte wählen und ihre linke obere Rasterzelle anklicken. Für Mauern waagerecht oder senkrecht ziehen. Rechtsklick entfernt ein Objekt. Für Korrekturen das Objekt entfernen und neu setzen.
 3. **Entwurf sichern** speichert das Bild samt Eckpunkten und Objekten als lokale Datei. Mit **JSON öffnen** fortsetzen. Entwürfe mit Screenshots privat halten.
-4. **JSON exportieren** erzeugt ein Home-Layout für den Playground oder `attack/lalo_live.py --layout <Datei>`. Im bestehenden Codespace die exportierte Datei in den Projektordner ziehen. Erst ein Rathaus setzen, dann exportieren.
+4. **Für die KI speichern** erzeugt eine Datei mit Layout und Verteidigungs-Einstellungen. Der ganze Weg steht in [Neue Basis hinzufügen](../docs/NEUE-BASIS.md). Erst ein Rathaus setzen, dann speichern.
 
 Der Editor akzeptiert auch aufgelöste RH19-JSONs aus der Engine. Fehlende Level werden wie bei `max_levels.py` ergänzt. Der Import übernimmt Positionen und Typen, keine zusätzlichen Kampfzustände. Die Prüfung umfasst Rastergrenzen, Überschneidungen, Level und Rathaus. Sie garantiert weder Vollständigkeit noch die im Spiel zulässigen Stückzahlen. Verdeckte Fallen und unbekannte Objekte werden nicht aus dem Bild abgeleitet.
 
@@ -40,6 +40,8 @@ Auf Base01 ergab der Browserlauf 232 Vorschläge mit 0°, 285 mit 0° und 90°, 
 
 Mit **Umschalt + Klick** ersetzt der gewählte Typ ein gleich großes Objekt an derselben Stelle. Vorher das Level wählen. **Zurück** stellt Typ, Level und Modus wieder her.
 
-Unter **Verteidigungsmodi** lässt sich bei genau einem Multi-Gear-Tower der schnelle Kanonenmodus oder der Pfeilmodus mit größerer Reichweite wählen. **Turmprofil exportieren** erzeugt eine eigene Datei für `attack/lalo_live.py --defense`. Die Multi-Mörser-Markierung dient der Sichtprüfung. Beide Varianten bleiben im Entwurf gespeichert. Der Layout-Export enthält nur die regulären Engine-Felder.
+Unter **Verteidigungs-Einstellungen** stehen alle Gebäude, deren Einstellung man im Layout nicht sieht: Infernos, X-Bögen, Zaubertürme, Multi-Gear-Tower, Beschützer, Werkstation, Helden auf den Bannern, Richtungen, Skelettfallen und die Clanburg. Was offen bleibt, würfelt die Engine aus. **Für die KI speichern** legt Layout und Einstellungen in eine Datei. **Nur Layout** ist für den Playground, der die Einstellungen nicht lesen kann. Der Kuchen fehlt in dieser Engine-Version, am nächsten kommt laut Anton die Rocket Artillery. Die Multi-Mörser-Markierung dient nur der Sichtprüfung.
+
+`editor/test_settings.py` prüft diese Felder im Browser.
 
 Für die lokale Prüfung von Base01 v3 mit Python genügt `python3 editor/test_base01.py`. Bei abweichendem Speicherort `COC_BASE01_DIR` auf den Ordner der JSON-Dateien setzen. Weitere Details stehen in [der Projektübergabe](../docs/UEBERGABE-COC-AI.md).

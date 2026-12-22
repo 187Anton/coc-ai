@@ -165,6 +165,40 @@
       width: 100%;
       margin: 1px 0;
     }
+    #modes[open] {
+      display: grid;
+      gap: 8px;
+    }
+    #settings {
+      display: grid;
+      gap: 6px;
+      max-height: 46vh;
+      overflow: auto;
+      margin: 8px 0;
+    }
+    #settings .setting {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto;
+      gap: 6px;
+      align-items: center;
+    }
+    #settings .setting.wide {
+      grid-template-columns: 1fr;
+      border-top: 1px solid var(--line);
+      padding-top: 6px;
+    }
+    #settings select,
+    #settings input,
+    #settings button {
+      padding: 5px 7px;
+      width: 100%;
+    }
+    #settings input[type="number"] {
+      width: 62px;
+    }
+    #settings .open select {
+      border-color: #ffd88c;
+    }
     [hidden] {
       display: none !important;
     }
@@ -199,7 +233,19 @@
     />
     <button id="photo">Screenshot laden</button>
     <button id="save">Entwurf sichern</button
-    ><button class="primary" id="export">JSON exportieren ↓</button>
+    ><button
+      id="export"
+      title="Nur das Layout, ohne Einstellungen. Für den Village-Editor im Playground."
+    >
+      Nur Layout
+    </button>
+    <button
+      class="primary"
+      id="base"
+      title="Layout und Verteidigungs-Einstellungen in einer Datei"
+    >
+      Für die KI speichern ↓
+    </button>
   </header>
   <input
     hidden
@@ -285,24 +331,17 @@
       </div>
       <hr />
       <details id="modes">
-        <summary style="cursor: pointer">Verteidigungsmodi</summary>
+        <summary id="modesummary" style="cursor: pointer"></summary>
+        <p>
+          Was offen bleibt, würfelt die Engine aus. Beim Auswählen wird das
+          Gebäude im Raster gelb umrandet. Pfeile gelten so, wie du das Raster
+          gerade siehst.
+        </p>
+        <div id="settings"></div>
         <label
-          >Multi-Gear-Tower
-          <select id="gear">
-            <option value="">Offen</option>
-            <option value="fast_attack">Schnell · Kanone</option>
-            <option value="long_range">Weit · Pfeil</option>
-          </select></label
-        >
-        <button id="profile">Turmprofil exportieren</button>
-        <label
-          >Multi-Mörser
+          >Multi-Mörser (nur Markierung im Editor)
           <select id="multi"></select
         ></label>
-        <p>
-          Der Entwurf speichert beide Modi. Für die Simulation das Turmprofil
-          mit --defense laden. Die Mörsermarkierung ist nur im Editor sichtbar.
-        </p>
       </details>
       <details id="stock">
         <summary id="summary" style="cursor: pointer"></summary>
@@ -343,8 +382,8 @@
         Mauerlinien.
       </p>
       <p>
-        Der Entwurf enthält auch das Bild. Der JSON-Export enthält nur die
-        platzierten Objekte.
+        Der Entwurf enthält auch das Bild (privat halten). „Für die KI
+        speichern“ enthält die platzierten Objekte und die Einstellungen.
       </p>
     </aside>
   </main>
@@ -405,12 +444,14 @@
       "Seeking Air Mine": "Luftmine",
       "Skeleton Trap": "Skelettfalle",
     };
-    const FORMAT = "clash-playground-village";
+    const FORMAT = "clash-playground-village",
+      BASE_FORMAT = "coc-ai-base"; // Layout + Einstellungen in einer Datei
     // Only the view rotates. Engine coordinates and image calibration stay fixed.
     let turns = 0;
     $("left").onclick = () => {
       turns = (turns + 1) % 4;
       hover = drag = null;
+      renderSettings(); // Die Pfeile drehen sich mit
       $("xy").textContent = "X –　Y –";
       draw();
     };
@@ -437,11 +478,292 @@
       if (i.key === gearKey && i.variant === "long_range") return "MG · weit";
       return labels[i.key] || i.key;
     }
+    // Verteidigungs-Einstellungen: Jede hängt als "setting" am Objekt. Dadurch wandern sie bei
+    // Zurück/Vor mit und stehen im Entwurf. Gleiche Namen wie in attack/defense_spec.py.
+    const directions = [
+      "east",
+      "southeast",
+      "south",
+      "southwest",
+      "west",
+      "northwest",
+      "north",
+      "northeast",
+    ];
+    const heroMax = {
+      "Barbarian King": 115,
+      "Archer Queen": 115,
+      "Grand Warden": 90,
+      "Royal Champion": 60,
+      "Minion Prince": 100,
+      "Dragon Duke": 30,
+    };
+    const choices = {
+      "Inferno Tower": { single: "Einzelziel", multi: "Mehrere Ziele" },
+      "X-Bow": { ground: "Nur Boden", air_ground: "Boden und Luft" },
+      "Spell Tower": {
+        rage: "Wut",
+        poison: "Gift",
+        invisibility: "Unsichtbarkeit",
+        earthquake: "Erdbeben",
+      },
+      [gearKey]: { fast_attack: "Schnell · Kanone", long_range: "Weit · Pfeil" },
+      "Guardian Building": {
+        longshot: "Longshot",
+        logger: "Logger",
+        smasher: "Smasher",
+      },
+      "Crafting Station": {
+        "Rocket Artillery Tower": "Rocket Artillery (statt Kuchen)",
+        "Minion Hive Launcher": "Minion Hive Launcher",
+        "Goblin Thrower Tower": "Goblin Thrower Tower",
+      },
+      EmptyHeroFlag: {
+        "Barbarian King": "Barbarenkönig",
+        "Archer Queen": "Bogenschützenkönigin",
+        "Grand Warden": "Großer Wächter",
+        "Royal Champion": "Königliche Gladiatorin",
+        "Minion Prince": "Lakaienprinz",
+        "Dragon Duke": "Drachenfürst",
+        none: "Kein Held",
+      },
+      "Air Sweeper": directions,
+      // Der Feuerspucker kennt nur vier Richtungen
+      Firespitter: directions.filter((_, n) => n % 2 === 0),
+      "Skeleton Trap": { ground: "Boden", air: "Luft" },
+    };
+    const castleKey = "Clan Castle",
+      castleSpace = 60;
+    // Name in der Engine: Plätze in der Clanburg
+    const troops = {"Barbarian": 1, "Archer": 1, "Goblin": 1, "Giant": 5, "Wall Breaker": 2, "Balloon": 5, "Wizard": 4, "Healer": 14, "Dragon": 20, "PEKKA": 25, "Minion": 2, "Hog Rider": 5, "Valkyrie": 8, "Golem": 30, "Witch": 12, "Lava Hound": 30, "Bowler": 6, "Baby Dragon": 10, "Miner": 6, "Super Barbarian": 5, "Super Archer": 12, "Super Wall Breaker": 8, "Super Giant": 10, "Yeti": 18, "Sneaky Goblin": 3, "Super Miner": 24, "Rocket Balloon": 8, "Ice Golem": 15, "Electro Dragon": 30, "Inferno Dragon": 15, "Super Valkyrie": 20, "Dragon Rider": 25, "Super Witch": 40, "Ice Hound": 40, "Super Bowler": 30, "Super Dragon": 40, "Headhunter": 6, "Super Wizard": 10, "Super Minion": 12, "Electro Titan": 32, "Apprentice Warden": 20, "Super Hog Rider": 12, "Ruin Witch": 26, "Root Rider": 20, "Druid": 16, "Thrower": 16, "Super Yeti": 35, "Furnace": 18, "Meteor Golem": 40};
+    const troopLabels = {
+      Archer: "Bogenschützin",
+      Barbarian: "Barbar",
+      Witch: "Hexe",
+      "Ice Golem": "Eisgolem",
+      Headhunter: "Kopfjägerin (Headhunter)",
+      Wizard: "Magier",
+      Valkyrie: "Walküre",
+      Balloon: "Ballon",
+      Minion: "Lakai",
+      Dragon: "Drache",
+      Giant: "Riese",
+      Goblin: "Kobold",
+      "Hog Rider": "Schweinereiter",
+      "Lava Hound": "Lavahund",
+      "Super Witch": "Superhexe",
+      "Super Archer": "Super-Bogenschützin",
+      "Super Wizard": "Supermagier",
+      "Super Minion": "Superlakai",
+      "Super Dragon": "Superdrache",
+    };
+    let marked = null; // "x,y" des Gebäudes, das gerade eingestellt wird
+    // Beim Multi-Gear-Tower heißt das Feld schon immer "variant" (auch in alten Entwürfen)
+    const settingOf = (i) => (i.key === gearKey ? i.variant : i.setting);
+    const withSetting = (i, value) =>
+      i.key === gearKey
+        ? { ...i, variant: value }
+        : { ...i, setting: value };
+    const adjustable = (i) => i.key in choices || i.key === castleKey;
+    // Pfeil passend zur gedrehten Ansicht. east = +X im ungedrehten Raster.
+    const arrow = (name) =>
+      "→↘↓↙←↖↑↗"[(directions.indexOf(name) - 2 * turns + 8) % 8];
+    const castleUsed = (roster) =>
+      roster.reduce((sum, t) => sum + troops[t.name] * t.count, 0);
+    // Prüft auch Werte aus geöffneten Dateien. Unbekanntes wird abgelehnt.
+    function validSetting(key, value) {
+      if (value === undefined) return true;
+      if (key === castleKey)
+        return (
+          Array.isArray(value) &&
+          new Set(value.map((t) => t.name)).size === value.length &&
+          value.every(
+            (t) =>
+              Object.hasOwn(troops, t.name) &&
+              Number.isInteger(t.count) &&
+              t.count > 0,
+          ) &&
+          castleUsed(value) <= castleSpace
+        );
+      const allowed = choices[key];
+      if (!allowed) return false;
+      const id = key === "EmptyHeroFlag" ? value.id : value;
+      if (
+        Array.isArray(allowed)
+          ? !allowed.includes(id)
+          : !Object.hasOwn(allowed, id)
+      )
+        return false;
+      return (
+        key !== "EmptyHeroFlag" ||
+        id === "none" ||
+        (Number.isInteger(value.level) &&
+          value.level >= 1 &&
+          value.level <= heroMax[id])
+      );
+    }
+    function setSetting(targets, value) {
+      change(items.map((i) => (targets.includes(i) ? withSetting(i, value) : i)));
+    }
+    function selectFor(key, value, onchange) {
+      const select = document.createElement("select"),
+        allowed = choices[key];
+      select.append(new Option("Offen", ""));
+      if (Array.isArray(allowed))
+        for (const name of allowed) select.append(new Option(arrow(name), name));
+      else
+        for (const [id, text] of Object.entries(allowed))
+          select.append(new Option(text, id));
+      select.value = value || "";
+      select.onchange = () => onchange(select.value || undefined);
+      return select;
+    }
+    function settingRow(text, item) {
+      const row = document.createElement("div");
+      row.className = "setting";
+      const label = document.createElement("small");
+      label.textContent = text;
+      row.append(label);
+      if (item) {
+        row.classList.toggle("open", settingOf(item) === undefined);
+        const mark = (on) => {
+          marked = on ? item.x + "," + item.y : null;
+          draw();
+        };
+        row.onpointerenter = () => mark(true);
+        row.onpointerleave = () => mark(false);
+        row.onfocus = () => mark(true);
+      }
+      return row;
+    }
+    function castleRow(item) {
+      const roster = item.setting || [],
+        row = settingRow(
+          "Clanburg · " + castleUsed(roster) + " / " + castleSpace + " Plätze",
+          item,
+        );
+      row.classList.add("wide");
+      const save = (next) => setSetting([item], next.length ? next : undefined);
+      for (const troop of roster) {
+        const line = document.createElement("button");
+        line.textContent =
+          troop.count + " × " + (troopLabels[troop.name] || troop.name) + "  ✕";
+        line.title = "Entfernen";
+        line.onclick = () => save(roster.filter((t) => t !== troop));
+        row.append(line);
+      }
+      const add = document.createElement("div");
+      add.className = "setting";
+      const count = document.createElement("input");
+      count.type = "number";
+      count.min = count.value = 1;
+      count.id = "troopcount";
+      count.setAttribute("aria-label", "Anzahl");
+      const pick = document.createElement("select");
+      pick.id = "troop";
+      pick.setAttribute("aria-label", "Truppe");
+      for (const name of Object.keys(troops).sort((a, b) =>
+        (troopLabels[a] || a).localeCompare(troopLabels[b] || b),
+      ))
+        pick.append(new Option(troopLabels[name] || name, name));
+      const plus = document.createElement("button");
+      plus.id = "addtroop";
+      plus.textContent = "＋";
+      plus.onclick = () => {
+        const next = roster
+          .filter((t) => t.name !== pick.value)
+          .concat({ name: pick.value, count: count.valueAsNumber });
+        if (!validSetting(castleKey, next))
+          status("Das passt nicht in die Clanburg (" + castleSpace + " Plätze).");
+        else save(next);
+      };
+      add.append(count, pick, plus);
+      row.append(add);
+      return row;
+    }
+    function heroRow(text, item) {
+      const row = settingRow(text, item),
+        value = item.setting;
+      const level = document.createElement("input");
+      level.type = "number";
+      level.min = 1;
+      level.max = heroMax[value?.id] || 1;
+      level.value = value?.level || "";
+      level.disabled = !value || value.id === "none";
+      level.title = "Level des Helden";
+      level.setAttribute("aria-label", "Heldenlevel");
+      level.onchange = () => {
+        const next = { id: value.id, level: level.valueAsNumber };
+        if (validSetting(item.key, next)) setSetting([item], next);
+        else {
+          status("Level 1 bis " + heroMax[value.id] + " ist möglich.");
+          level.value = value.level;
+        }
+      };
+      row.append(
+        selectFor(item.key, value?.id, (id) => {
+          if (
+            id &&
+            id !== "none" &&
+            items.some((i) => i !== item && i.setting?.id === id)
+          ) {
+            status("Dieser Held steht schon auf einem anderen Banner.");
+            renderSettings();
+            return;
+          }
+          setSetting(
+            [item],
+            !id ? undefined : id === "none" ? { id } : { id, level: heroMax[id] },
+          );
+        }),
+        level,
+      );
+      return row;
+    }
+    function renderSettings() {
+      const list = items.filter(adjustable),
+        open = list.filter((i) => settingOf(i) === undefined).length;
+      $("modesummary").textContent =
+        "Verteidigungs-Einstellungen · " +
+        (!list.length
+          ? "noch keine Gebäude"
+          : open
+            ? open + " offen"
+            : "vollständig");
+      const box = $("settings"),
+        scroll = box.scrollTop;
+      box.replaceChildren();
+      for (const key of [...Object.keys(choices), castleKey]) {
+        const same = list.filter((i) => i.key === key);
+        // Bei mehreren gleichen Gebäuden zuerst eine Zeile für alle zusammen
+        if (same.length > 1 && !Array.isArray(choices[key]) && key !== "EmptyHeroFlag") {
+          const row = settingRow("Alle: " + (labels[key] || key)),
+            values = new Set(same.map(settingOf));
+          row.append(
+            selectFor(key, values.size === 1 ? [...values][0] : "", (v) =>
+              setSetting(same, v),
+            ),
+          );
+          box.append(row);
+        }
+        for (const item of same) {
+          const text =
+            (labels[key] || key) + " " + item.x + "/" + item.y;
+          if (key === castleKey) box.append(castleRow(item));
+          else if (key === "EmptyHeroFlag") box.append(heroRow(text, item));
+          else {
+            const row = settingRow(text, item);
+            row.append(
+              selectFor(key, settingOf(item), (v) => setSetting([item], v)),
+            );
+            box.append(row);
+          }
+        }
+      }
+      box.scrollTop = scroll;
+    }
     function refreshModes() {
-      const gear = items.filter((i) => i.key === gearKey);
-      $("gear").disabled = gear.length !== 1;
-      $("gear").value = gear.length === 1 ? gear[0].variant || "" : "";
-      $("profile").disabled = !$("gear").value;
+      renderSettings();
       const mortars = items.filter((i) => i.key === "Mortar");
       $("multi").disabled = !mortars.length;
       $("multi").replaceChildren(
@@ -453,14 +775,6 @@
       const multi = mortars.find((i) => i.variant === "multi_mortar");
       $("multi").value = multi ? String(items.indexOf(multi)) : "";
     }
-    $("gear").onchange = () => {
-      const v = $("gear").value;
-      change(
-        items.map((i) =>
-          i.key === gearKey ? { ...i, variant: v || undefined } : i,
-        ),
-      );
-    };
     $("multi").onchange = () => {
       const value = $("multi").value;
       change(
@@ -473,14 +787,6 @@
             : i,
         ),
       );
-    };
-    $("profile").onclick = () => {
-      const mode = $("gear").value;
-      if (mode)
-        saveJson(($("name").value.trim() || "RH19") + "-defense.json", {
-          format: "defense_spec",
-          gear_tower: mode,
-        });
     };
     function choose(k) {
       clearMatches();
@@ -528,7 +834,7 @@
     function check(arr, complete = false) {
       const used = new Set();
       let halls = 0;
-      for (const { key, x, y, level } of arr) {
+      for (const { key, x, y, level, setting } of arr) {
         if (
           !Object.hasOwn(palette, key) ||
           ![x, y, level].every(Number.isInteger)
@@ -546,6 +852,8 @@
           throw Error(
             key + " liegt außerhalb des Rasters oder hat ein ungültiges Level.",
           );
+        if (!validSetting(key, setting))
+          throw Error("Ungültige Einstellung für " + key + " bei " + x + " / " + y);
         if (key === hall && (level !== 19 || ++halls > 1))
           throw Error("Nur ein Rathaus auf Level 19 ist möglich.");
         for (let u = x; u < x + p.w; u++)
@@ -1210,6 +1518,33 @@
         }
       }
       ctx.globalAlpha = 1;
+      for (const i of items) {
+        const p = palette[i.key],
+          cx = (i.x + p.w / 2) * T,
+          cy = (i.y + p.h / 2) * T;
+        if (Array.isArray(choices[i.key]) && i.setting) {
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate((directions.indexOf(i.setting) * Math.PI) / 4);
+          ctx.strokeStyle = ctx.fillStyle = "#ffdc40";
+          ctx.lineWidth = 7;
+          ctx.beginPath();
+          ctx.moveTo(p.w * 0.45 * T, 0);
+          ctx.lineTo(p.w * T, 0);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(p.w * T + 20, 0);
+          ctx.lineTo(p.w * T - 4, -15);
+          ctx.lineTo(p.w * T - 4, 15);
+          ctx.fill();
+          ctx.restore();
+        }
+        if (marked === i.x + "," + i.y && adjustable(i)) {
+          ctx.strokeStyle = "#ffdc40";
+          ctx.lineWidth = 7;
+          ctx.strokeRect(i.x * T, i.y * T, p.w * T, p.h * T);
+        }
+      }
       if (matches) {
         const extra = suggestions();
         $("hits").textContent =
@@ -1396,6 +1731,8 @@
         };
         if (tool === original.key && original.variant)
           updated.variant = original.variant;
+        if (tool === original.key && original.setting !== undefined)
+          updated.setting = original.setting;
         change(items.map((i) => (i === original ? updated : i)));
         return;
       }
@@ -1499,7 +1836,17 @@
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     }
-    function download(draft) {
+    // Alle gesetzten Einstellungen, Schlüssel ist die Position "x,y" des Gebäudes
+    function defenseSpec() {
+      const positions = {};
+      for (const i of items) {
+        const value = adjustable(i) ? settingOf(i) : undefined;
+        if (value !== undefined) positions[i.x + "," + i.y] = value;
+      }
+      return { format: "defense_spec", positions };
+    }
+    function download(kind) {
+      const draft = kind === "draft";
       try {
         if (matches || picking)
           throw Error("Mauersuche zuerst abschließen oder verwerfen.");
@@ -1515,7 +1862,9 @@
           boards: [
             {
               id: "home",
-              items: draft ? items : items.map(({ variant, ...i }) => i),
+              items: draft
+                ? items
+                : items.map(({ variant, setting, ...i }) => i),
             },
           ],
         };
@@ -1531,22 +1880,44 @@
                 : undefined,
               active: views.length ? active : undefined,
             }
-          : doc;
-        saveJson(name + (draft ? ".draft" : "") + ".json", obj);
-        if (draft || (!photo && !items.some((i) => i.variant))) dirty = false;
+          : kind === "base"
+            ? {
+                format: BASE_FORMAT,
+                version: 1,
+                name,
+                layout: doc,
+                defense: defenseSpec(),
+              }
+            : doc;
+        const ending = { draft: ".draft", base: ".base", layout: "" }[kind];
+        saveJson(name + ending + ".json", obj);
+        if (
+          draft ||
+          (!photo &&
+            !items.some((i) => i.variant || i.setting !== undefined))
+        )
+          dirty = false;
+        const open = items.filter(
+          (i) => adjustable(i) && settingOf(i) === undefined,
+        ).length;
         status(
           draft
             ? "Entwurf gespeichert. Mit „JSON öffnen“ fortsetzen."
-            : items.some((i) => i.variant)
-              ? "Layout exportiert. Modi separat unter „Verteidigungsmodi“ prüfen."
-              : "Layout exportiert. Prüfe fehlende Gebäude und verdeckte Fallen vor dem Training.",
+            : kind === "base"
+              ? "Basis gespeichert. " +
+                (open
+                  ? open +
+                    " Einstellungen sind noch offen, die Engine würfelt sie aus."
+                  : "Alle Einstellungen sind gesetzt.")
+              : "Layout ohne Einstellungen exportiert. Für die KI „Für die KI speichern“ benutzen.",
         );
       } catch (err) {
         status(err.message);
       }
     }
-    $("save").onclick = () => download(true);
-    $("export").onclick = () => download(false);
+    $("save").onclick = () => download("draft");
+    $("export").onclick = () => download("layout");
+    $("base").onclick = () => download("base");
     function decode(doc) {
       if (
         doc.village?.town_hall_level === 19 &&
@@ -1577,8 +1948,13 @@
     }
     async function load(obj, name) {
       const draft = obj.format === "coc-ai-draft",
-        doc = draft ? obj.layout : obj;
-      const next = decode(doc);
+        doc = draft || obj.format === BASE_FORMAT ? obj.layout : obj;
+      let next = decode(doc);
+      if (obj.format === BASE_FORMAT)
+        next = next.map((i) => {
+          const value = obj.defense?.positions?.[i.x + "," + i.y];
+          return value === undefined ? i : withSetting(i, value);
+        });
       check(next);
       const img = draft && obj.photo ? await image(obj.photo) : null;
       if (

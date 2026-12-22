@@ -237,3 +237,7 @@ __marimo__/
 # Läufe von human_replay.py (groß, jederzeit neu berechenbar)
 results/human_replay/
 results/training/
+
+# Entwürfe aus dem Layout-Editor: enthalten Screenshots, bleiben privat
+drafts/
+*.draft.json
