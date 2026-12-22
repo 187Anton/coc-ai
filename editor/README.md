@@ -26,15 +26,24 @@ Danach an Base03, vier Bilder mit anderem Zoom, bevor daraus gelernt wurde (gepr
 
 | | richtig | falsch gesetzt |
 |---|---:|---:|
-| Gebäude | 101 von 101, davon 10 als gelber Vorschlag | 0 |
-| Mauern | 319 von 347 | 4 |
-| Sichtbare Fallen | 41 von 42 | 0 |
+| Gebäude | 101 von 101, davon 9 als gelber Vorschlag | 0 |
+| Mauern | 333 von 350 | 4 |
+| Fallen | 41 von 49 | 0 |
+
+Dieselbe Basis aus der Angriffsansicht mit grüner Landschaft, nur ein Bild, Texte und Truppenleiste im Bild (wieder ohne Base03 in den Vorlagen):
+
+| | richtig | falsch gesetzt oder vorgeschlagen |
+|---|---:|---:|
+| Gebäude | 90 von 101, davon 11 als gelber Vorschlag. 5 der fehlenden sind versteckte Teslas | 1 |
+| Mauern | 313 von 350 | 37 |
+
+Fallen sind im Angriff unsichtbar und fehlen dort immer.
 
 Im Standbild waren keine Fallen sichtbar. Alle drei Basen haben überwiegend dieselben Skins und Level. Für andere Accounts ist die Genauigkeit noch nicht gemessen.
 
 Was ein Held, eine Truppe oder eingeblendeter Text verdeckt, findet die Erkennung meist nicht. Die Meldung nennt am Ende, welche Gebäude laut RH19-Vergleich fehlen. Am besten Bilder aus dem Editor des Spiels nehmen, dort steht nichts davor.
 
-Grenzen: Unbekannte Skins und Level werden nicht oder falsch erkannt. Das Level stammt aus der Vorlage und ist keine Messung. Das Raster wird an der Grenze zwischen Wiese und Umgebung gefunden. Andere Landschaften als die bisherige sind nicht getestet. Von Hand markierte Ecken dürfen höchstens etwa eine halbe Kachel daneben liegen.
+Grenzen: Unbekannte Skins und Level werden nicht oder falsch erkannt. Das Level stammt aus der Vorlage und ist keine Messung. Das Raster wird an der Grenze zwischen Wiese und Umgebung gefunden. Getestet sind die Lava-Landschaft und eine grüne Landschaft. Bei fremder Bodenfarbe färbt der Editor den Boden vor dem Vergleich um. Von Hand markierte Ecken dürfen höchstens etwa eine halbe Kachel daneben liegen.
 
 `python3 editor/test_recognize.py` prüft den Ablauf im Browser. Der Test lernt und erkennt dieselbe Basis und sagt deshalb nichts über fremde Basen.
 

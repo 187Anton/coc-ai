@@ -105,9 +105,30 @@ function createVision() {
       }
     const top = [...histogram.values()].sort((a, b) => b[0] - a[0])[0];
     if (!top) throw Error("Das Raster liegt außerhalb des Bildes.");
-    for (let o = 0; o < out.length; o += 3)
-      if (out[o] >= 0)
-        for (let c = 0; c < 3; c++) out[o + c] *= (GROUND[c] * top[0]) / Math.max(1, top[c + 1]);
+    const ground = top.slice(1).map((v) => Math.max(1, v / top[0])),
+      gain = GROUND.map((v, c) => v / ground[c]);
+    if (Math.max(...gain) < 1.3 * Math.min(...gain)) {
+      // Gewohnte Landschaft, nur heller oder dunkler
+      for (let o = 0; o < out.length; o += 3)
+        if (out[o] >= 0) for (let c = 0; c < 3; c++) out[o + c] *= gain[c];
+      return out;
+    }
+    // Andere Landschaft, zum Beispiel sattgrüne Wiese. Die Gebäude haben dort trotzdem ihre normalen
+    // Farben, deshalb färben wir nur den Boden um. Boden erkennen wir am Farbton (Rot und Blau im
+    // Verhältnis zu Grün), Schatten und Helligkeit dürfen abweichen.
+    const red = ground[0] / ground[1],
+      blue = ground[2] / ground[1];
+    for (let o = 0; o < out.length; o += 3) {
+      const light = out[o + 1] / ground[1];
+      if (
+        out[o] >= 0 &&
+        light > 0.4 &&
+        light < 1.6 &&
+        Math.abs(out[o] / out[o + 1] - red) < 0.22 &&
+        Math.abs(out[o + 2] / out[o + 1] - blue) < 0.22
+      )
+        for (let c = 0; c < 3; c++) out[o + c] = GROUND[c];
+    }
     return out;
   }
 
@@ -414,7 +435,10 @@ function createVision() {
   // Raster ohne Vorwissen finden. Der grüne Boden hört genau an der Rastergrenze auf. Wir suchen
   // also nur, wo die Bodenfarbe anfängt und endet. Zoom und Bildausschnitt sind dadurch egal.
   // Rückgabe: geo wie bei normalise oder null, wenn die Grenzen nicht eindeutig sind.
-  function findGrid({ rgba, width, height }) {
+  // Manchmal hat die Umgebung dieselbe Farbe wie der Boden. Dann zählt nur glatter Boden, denn die
+  // Wiese außerhalb des Rasters ist mit Grashalmen gezeichnet und deshalb rau.
+  const findGrid = (image) => groundEdges(image, false) || groundEdges(image, true);
+  function groundEdges({ rgba, width, height }, smoothOnly) {
     const at = (x, y) => 4 * (y * width + x),
       counts = new Map();
     // Häufigste Farbe in der Bildmitte = Boden
@@ -434,12 +458,29 @@ function createVision() {
     const shift = Math.ceil(0.75 * width),
       p = new Float64Array(shift + height),
       q = new Float64Array(shift + height);
-    for (let y = 0; y < height; y += 2)
-      for (let x = 0; x < width; x += 2)
-        if (colourDistance(rgba, at(x, y), ground, 0) < 16) {
-          p[Math.round(0.75 * x + y)]++;
-          q[Math.round(shift - 0.75 * x + y)]++;
-        }
+    const isGround = (x, y) => colourDistance(rgba, at(x, y), ground, 0) < 16,
+      isSmooth = (x, y) => {
+        // links gegen rechts und oben gegen unten, damit keine Seite bevorzugt wird
+        const green = (u, v) =>
+          rgba[at(Math.min(width - 1, Math.max(0, u)), Math.min(height - 1, Math.max(0, v))) + 1];
+        return (
+          Math.abs(green(x - 3, y) - green(x + 3, y)) < 7 &&
+          Math.abs(green(x, y - 3) - green(x, y + 3)) < 7
+        );
+      };
+    const count = (x, y) => {
+      p[Math.round(0.75 * x + y)]++;
+      q[Math.round(shift - 0.75 * x + y)]++;
+    };
+    const block = smoothOnly ? 16 : 2; // Kantenlänge der Bildstücke, über die gemeinsam entschieden wird
+    for (let top = 0; top < height; top += block)
+      for (let left = 0; left < width; left += block) {
+        const hits = [];
+        for (let y = top; y < Math.min(height, top + block); y += 2)
+          for (let x = left; x < Math.min(width, left + block); x += 2)
+            if (isGround(x, y) && (!smoothOnly || isSmooth(x, y))) hits.push([x, y]);
+        if (hits.length >= (block * block) / 8) hits.forEach(([x, y]) => count(x, y));
+      }
     // Von der Mitte nach außen laufen, bis eine Kachel lang fast kein Boden mehr kommt
     const range = (line) => {
       const total = line.reduce((a, b) => a + b, 0),
@@ -470,7 +511,12 @@ function createVision() {
       // Rastermitte, zurück in normale Bildkoordinaten
       cp = (p0 + p1) / 2,
       cq = (q0 + q1) / 2;
-    return { x: (cp - cq) / 1.5, y: (cp + cq) / 2 - N * dy, dx, dy };
+    const x = (cp - cq) / 1.5,
+      y = (cp + cq) / 2 - N * dy;
+    // Die ganze Basis soll zu sehen sein. Ragt das Raster weit aus dem Bild, war es nicht der Boden.
+    const outside = Math.max(N * dx - x, x + N * dx - width, -y, y + 2 * N * dy - height);
+    if (outside > 0.1 * height) return null;
+    return { x, y, dx, dy };
   }
 
   // Raster nachziehen. Zoom oder Ausschnitt weichen oft um ein paar Pixel ab. Wir suchen sichere

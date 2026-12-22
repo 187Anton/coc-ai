@@ -103,6 +103,30 @@ class RecognizeTest(unittest.TestCase):
             self.assertAlmostEqual(after["dx"], tile, delta=tile * 0.01)
             self.assertLess(abs(after["x"] - (before["x"] * zoom - left)), tile / 3)
             self.assertLess(abs(after["y"] - (before["y"] * zoom - top)), tile / 3)
+
+            # Fremde Landschaft: sattgrüner glatter Boden, außen herum raue Wiese in derselben Farbe
+            result = page.evaluate(
+                """() => {
+                  const width = 1200, height = 900, geo = { x: 610, y: 130, dx: 9, dy: 6.75 };
+                  const rgba = new Uint8ClampedArray(4 * width * height);
+                  let seed = 7;
+                  for (let y = 0; y < height; y++)
+                    for (let x = 0; x < width; x++) {
+                      const p = (x - geo.x) / geo.dx, q = (y - geo.y) / geo.dy;
+                      const inside = p + q > 0 && q - p > 0 && p + q < 88 && q - p < 88;
+                      seed = (seed * 16807) % 2147483647;
+                      const noise = inside ? 0 : (seed % 61) - 30;
+                      rgba.set([50 + noise, 85 + noise, 21 + noise, 255], 4 * (y * width + x));
+                    }
+                  return { geo, found: createVision().findGrid({ rgba, width, height }) };
+                }"""
+            )
+            # Feinausrichtung (refine) schafft eine halbe Kachel, hier 9 Pixel. So genau müssen Mitte
+            # und seitliche Ecke mindestens sein.
+            found, true = result["found"], result["geo"]
+            self.assertLess(abs(found["x"] - true["x"]), 5)
+            self.assertLess(abs(found["y"] + 44 * found["dy"] - true["y"] - 44 * true["dy"]), 5)
+            self.assertLess(44 * abs(found["dx"] - true["dx"]), 6)
             self.assertEqual(errors, [])
             browser.close()
 
