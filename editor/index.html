@@ -284,6 +284,26 @@
         </div>
       </div>
       <hr />
+      <details id="modes">
+        <summary style="cursor: pointer">Verteidigungsmodi</summary>
+        <label
+          >Multi-Gear-Tower
+          <select id="gear">
+            <option value="">Offen</option>
+            <option value="fast_attack">Schnell · Kanone</option>
+            <option value="long_range">Weit · Pfeil</option>
+          </select></label
+        >
+        <button id="profile">Turmprofil exportieren</button>
+        <label
+          >Multi-Mörser
+          <select id="multi"></select
+        ></label>
+        <p>
+          Der Entwurf speichert beide Modi. Für die Simulation das Turmprofil
+          mit --defense laden. Die Mörsermarkierung ist nur im Editor sichtbar.
+        </p>
+      </details>
       <details id="stock">
         <summary id="summary" style="cursor: pointer"></summary>
         <p>
@@ -318,8 +338,9 @@
       <div id="list"></div>
       <hr />
       <p>
-        Neue Objekte starten auf RH19-Maximallevel. Rechtsklick entfernt ein
-        Objekt. Ziehen zeichnet Mauerlinien.
+        Neue Objekte starten auf RH19-Maximallevel. Umschalt + Klick ersetzt ein
+        gleich großes Objekt. Rechtsklick entfernt ein Objekt. Ziehen zeichnet
+        Mauerlinien.
       </p>
       <p>
         Der Entwurf enthält auch das Bild. Der JSON-Export enthält nur die
@@ -369,6 +390,20 @@
       "Ricochet Cannon": "Ricochet",
       "Super Wizard Tower": "Super Mage",
       Barracks: "Kaserne",
+      Laboratory: "Labor",
+      Blacksmith: "Schmiede",
+      "Helper Hut": "Helferhütte",
+      "Dark Barracks": "Dunkle Kaserne",
+      Mortar: "Mörser",
+      "Multi Gear Tower": "Multi-Gear",
+      Firespitter: "Feuerspucker",
+      "Giga Bomb": "Gigabombe",
+      "Giant Bomb": "Riesenbombe",
+      "Crafting Station": "Werkstation",
+      "Guardian Building": "Guardian",
+      "Spring Trap": "Sprungfalle",
+      "Seeking Air Mine": "Luftmine",
+      "Skeleton Trap": "Skelettfalle",
     };
     const FORMAT = "clash-playground-village";
     // Only the view rotates. Engine coordinates and image calibration stay fixed.
@@ -393,6 +428,60 @@
     function status(s) {
       $("msg").textContent = s;
     }
+    const gearKey = "Multi Gear Tower";
+    function displayName(i) {
+      if (i.key === "Mortar" && i.variant === "multi_mortar")
+        return "Multi-Mörser";
+      if (i.key === gearKey && i.variant === "fast_attack")
+        return "MG · schnell";
+      if (i.key === gearKey && i.variant === "long_range") return "MG · weit";
+      return labels[i.key] || i.key;
+    }
+    function refreshModes() {
+      const gear = items.filter((i) => i.key === gearKey);
+      $("gear").disabled = gear.length !== 1;
+      $("gear").value = gear.length === 1 ? gear[0].variant || "" : "";
+      $("profile").disabled = !$("gear").value;
+      const mortars = items.filter((i) => i.key === "Mortar");
+      $("multi").disabled = !mortars.length;
+      $("multi").replaceChildren(
+        new Option("Keine Markierung", ""),
+        ...mortars.map(
+          (i) => new Option("X " + i.x + " · Y " + i.y, items.indexOf(i)),
+        ),
+      );
+      const multi = mortars.find((i) => i.variant === "multi_mortar");
+      $("multi").value = multi ? String(items.indexOf(multi)) : "";
+    }
+    $("gear").onchange = () => {
+      const v = $("gear").value;
+      change(
+        items.map((i) =>
+          i.key === gearKey ? { ...i, variant: v || undefined } : i,
+        ),
+      );
+    };
+    $("multi").onchange = () => {
+      const value = $("multi").value;
+      change(
+        items.map((i, n) =>
+          i.key === "Mortar"
+            ? {
+                ...i,
+                variant: String(n) === value ? "multi_mortar" : undefined,
+              }
+            : i,
+        ),
+      );
+    };
+    $("profile").onclick = () => {
+      const mode = $("gear").value;
+      if (mode)
+        saveJson(($("name").value.trim() || "RH19") + "-defense.json", {
+          format: "defense_spec",
+          gear_tower: mode,
+        });
+    };
     function choose(k) {
       clearMatches();
       tool = k;
@@ -575,6 +664,7 @@
     function inventory() {
       if (lastItems === items) return;
       lastItems = items;
+      refreshModes();
       const counts = new Map();
       for (const { key } of items) counts.set(key, (counts.get(key) || 0) + 1);
       const differences = Object.keys(palette).filter(
@@ -1097,7 +1187,17 @@
             .map((s) => s.slice(0, 2))
             .join("");
           ctx.fillText(
-            p.w === 1 ? i.key[0] : labels[i.key] || short,
+            p.w === 1
+              ? {
+                  "Spring Trap": "S",
+                  "Skeleton Trap": "SK",
+                  "Seeking Air Mine": "LM",
+                  "Air Bomb": "LB",
+                  Bomb: "B",
+                }[i.key] || i.key[0]
+              : i.variant || labels[i.key]
+                ? displayName(i)
+                : short,
             x + w / 2,
             y + h / 2 + (h > 40 ? -2 : 7),
             w - 6,
@@ -1214,7 +1314,7 @@
           hover.x +
           "　Y " +
           hover.y +
-          (i ? "　" + i.key + " · L" + i.level : "");
+          (i ? "　" + displayName(i) + " · L" + i.level : "");
       }
       draw();
     };
@@ -1274,6 +1374,29 @@
       if (!tool || e.button === 2) {
         const next = items.filter((i) => !contains(i, hover.x, hover.y));
         if (next.length !== items.length) change(next);
+        return;
+      }
+      if (e.shiftKey && e.button === 0) {
+        const original = items.find((i) => contains(i, hover.x, hover.y));
+        if (
+          !original ||
+          palette[original.key].w !== palette[tool].w ||
+          palette[original.key].h !== palette[tool].h
+        ) {
+          status(
+            "Zum Ersetzen ein Objekt mit derselben Grundfläche anklicken.",
+          );
+          return;
+        }
+        const updated = {
+          key: tool,
+          x: original.x,
+          y: original.y,
+          level: $("level").valueAsNumber,
+        };
+        if (tool === original.key && original.variant)
+          updated.variant = original.variant;
+        change(items.map((i) => (i === original ? updated : i)));
         return;
       }
       drag = hover;
@@ -1365,6 +1488,17 @@
       };
       reader.readAsDataURL(f);
     };
+    function saveJson(filename, obj) {
+      const a = document.createElement("a");
+      a.download = filename;
+      a.href = URL.createObjectURL(
+        new Blob([JSON.stringify(obj, null, 2)], {
+          type: "application/json",
+        }),
+      );
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    }
     function download(draft) {
       try {
         if (matches || picking)
@@ -1378,7 +1512,12 @@
           version: 1,
           kind: "home",
           name,
-          boards: [{ id: "home", items }],
+          boards: [
+            {
+              id: "home",
+              items: draft ? items : items.map(({ variant, ...i }) => i),
+            },
+          ],
         };
         const obj = draft
           ? {
@@ -1393,20 +1532,14 @@
               active: views.length ? active : undefined,
             }
           : doc;
-        const a = document.createElement("a");
-        a.download = name + (draft ? ".draft" : "") + ".json";
-        a.href = URL.createObjectURL(
-          new Blob([JSON.stringify(obj, null, 2)], {
-            type: "application/json",
-          }),
-        );
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-        if (draft || !photo) dirty = false;
+        saveJson(name + (draft ? ".draft" : "") + ".json", obj);
+        if (draft || (!photo && !items.some((i) => i.variant))) dirty = false;
         status(
           draft
             ? "Entwurf gespeichert. Mit „JSON öffnen“ fortsetzen."
-            : "Layout exportiert. Prüfe fehlende Gebäude und verdeckte Fallen vor dem Training.",
+            : items.some((i) => i.variant)
+              ? "Layout exportiert. Modi separat unter „Verteidigungsmodi“ prüfen."
+              : "Layout exportiert. Prüfe fehlende Gebäude und verdeckte Fallen vor dem Training.",
         );
       } catch (err) {
         status(err.message);
