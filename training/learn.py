@@ -35,6 +35,7 @@ import math
 import queue
 import random
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -222,12 +223,24 @@ class Trainer:
         """Eine Zeile Lernstoff: Lage -> richtige Aktion (vom Warten nur einen Teil, siehe WAIT_KEEP)."""
         is_wait = env.cards[card]["kind"] == "wait"
         if not is_wait or rng.random() < WAIT_KEEP:
-            rows.append((observation["map"].astype(np.float16), observation["numbers"], env.card_mask(),
+            # Eine Karte braucht 75 KB, und es werden Zehntausende. Das füllt den Arbeitsspeicher. Die
+            # Karten bestehen fast nur aus Nullen und Wiederholungen, deshalb werden sie gepackt (wie in
+            # einer ZIP-Datei) und erst beim Lernen wieder ausgepackt.
+            packed = zlib.compress(observation["map"].astype(np.float16).tobytes(), 1)
+            rows.append((packed, observation["numbers"], env.card_mask(),
                          card, cell, WAIT_WEIGHT if is_wait else 1.0))
 
     @staticmethod
     def _to_lesson(rows):
-        return tuple(torch.from_numpy(np.array(column)) for column in zip(*rows))
+        """Zeilen -> Spalten. Die gepackten Karten bleiben eine Liste, der Rest wird zu Tensoren."""
+        maps, *others = zip(*rows)
+        return list(maps), *(torch.from_numpy(np.array(column)) for column in others)
+
+    def _unpack(self, packed):
+        """Gepackte Karten -> ein Tensor (Anzahl, Ebenen, 50, 50)."""
+        raw = b"".join(zlib.decompress(item) for item in packed)
+        maps = np.frombuffer(raw, dtype=np.float16).astype(np.float32)
+        return torch.from_numpy(maps).view(len(packed), -1, MAP_SIZE, MAP_SIZE)
 
     def learn(self, elite):
         """Nachahmen: Das Netz soll die Aktionen der Vorbilder wahrscheinlicher machen."""
@@ -236,8 +249,9 @@ class Trainer:
         missing = [(key, game) for key, game in zip(keys, elite) if key not in self.lessons]
         for (key, _), lesson in zip(missing, self.play_all([self.lesson_job(*pair) for pair in missing])):
             self.lessons[key] = lesson
-        maps, numbers, card_masks, cards, cells, weights = (torch.cat(column) for column in zip(
-            *self.lessons.values(), *(lesson for old in self.corrections for lesson in old)))
+        maps, *others = zip(*self.lessons.values(), *(lesson for old in self.corrections for lesson in old))
+        maps = [packed for lesson in maps for packed in lesson]
+        numbers, card_masks, cards, cells, weights = (torch.cat(column) for column in others)
         weights = weights.float()
         # Welche Karten brauchen ein Feld, und welche Felder sind dafür erlaubt?
         kinds = [card["kind"] for card in self.env.cards]
@@ -251,7 +265,7 @@ class Trainer:
         for _ in range(0, amount, 64):
             batch = torch.randint(len(cards), (64,))
             card = cards[batch]
-            summary, fields = self.net.look(maps[batch].float(), numbers[batch])
+            summary, fields = self.net.look(self._unpack([maps[number] for number in batch.tolist()]), numbers[batch])
             # Fehler 1: falsche Karte. Fehler 2: falsches Feld (nur bei Karten, die eins brauchen)
             loss = (F.cross_entropy(self.net.card_scores(summary, card_masks[batch]), card, reduction="none")
                     * weights[batch]).sum() / weights[batch].sum()
@@ -271,7 +285,10 @@ class Trainer:
     def deviation(self, games, elite):
         """Wie weit liegt das Netz neben den Vorbildern? Mittlerer Fehler in Feldern und Sekunden.
 
-        Verglichen wird der Abstand zur vorigen eigenen Aktion, denn genau den soll das Netz lernen."""
+        Felder: Abstand zur nächsten Stelle, an der ein Vorbild dieselbe Karte benutzt hat. Die Reihenfolge
+        zählt hier nicht. Sonst sähe es nach einem großen Fehler aus, wenn das Netz nur zwei Ballon-Gruppen
+        vertauscht.
+        Sekunden: Verglichen wird der Abstand zur vorigen eigenen Aktion, denn genau den soll das Netz lernen."""
         def by_use(game):
             table, count, before = {}, {}, 0.0
             for seconds, card, cell in self._orders(game):
@@ -280,14 +297,19 @@ class Trainer:
                 before = seconds
             return table
         models = [by_use(game) for game in elite]
+        places = {}                                      # Karte -> alle Stellen der Vorbilder
+        for model in models:
+            for (card, _), (_, x, y) in model.items():
+                places.setdefault(card, set()).add((x, y))
         fields, times = [], []
         for game in games:
             for use, (gap, x, y) in by_use(game).items():
+                if use[0] in places and self.env.cards[use[0]]["kind"] != "hero_ability":
+                    fields.append(min(math.hypot(x - column, y - row) for column, row in places[use[0]]))
                 same = [model[use] for model in models if use in model]
                 if same:
                     times.append(abs(gap - float(np.median([row[0] for row in same]))))
-                    fields.append(min(math.hypot(x - row[1], y - row[2]) for row in same))
-        return float(np.mean(fields)), float(np.mean(times))
+        return float(np.mean(fields or [0])), float(np.mean(times or [0]))
 
     # --- Speichern und Laden ---------------------------------------------
     def save(self, best_net):
@@ -319,6 +341,14 @@ class Trainer:
         (self.args.out / name).write_text(json.dumps(self.play_all([job])[0]), encoding="utf-8")
 
 
+def free_memory():
+    """Freier Arbeitsspeicher des Rechners in GB. Wird er knapp, beendet Linux das Programm ("Terminated")."""
+    for line in open("/proc/meminfo", encoding="utf-8"):
+        if line.startswith("MemAvailable"):
+            return int(line.split()[1]) / 1e6
+    return 0.0
+
+
 def summary(games):
     """Kurzform: Sterne im Schnitt, mittlere Prozent, Anteil 3 Sterne."""
     percent = sorted(game["destruction"] for game in games)
@@ -336,7 +366,7 @@ def main():
     parser.add_argument("--start-games", type=int, default=200, help="Kämpfe mit Antons Angriff am Anfang")
     parser.add_argument("--games", type=int, default=40, help="Kämpfe pro Runde: so viele vom Netz und so viele Mutationen")
     parser.add_argument("--elite", type=int, default=20, help="Anzahl Vorbilder")
-    parser.add_argument("--moments", type=int, default=25000, help="So viele Lagen lernt das Netz pro Runde")
+    parser.add_argument("--moments", type=int, default=40000, help="So viele Lagen lernt das Netz pro Runde")
     parser.add_argument("--temperature", type=float, default=0.7, help="Wie viel das Netz beim Spielen würfelt (1 = viel)")
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--seed", type=int, default=1)
@@ -359,11 +389,12 @@ def main():
             trainer.save(best_net=False)
         human = [game for game in trainer.games if game["origin"] == "Anton"]
         print(f"Zum Vergleich, Anton mit kleinen Änderungen: {summary(human)}, Belohnung {average(human):.2f}\n")
-        print("Runde | Netz (spielt allein)                      | daneben        | Mutationen | Vorbilder | bester Kampf   | Minuten")
+        print("Runde | Netz (spielt allein)                      | daneben        | Mutationen | Vorbilder | bester Kampf   | RAM frei | Minuten")
         try:
             while (time.perf_counter() - started) / 60 < args.minutes:
                 elite = trainer.elite()
                 loss, moments = trainer.learn(elite)
+                memory = free_memory()
                 played = trainer.play_all([trainer.net_job(trainer.rng.choice(elite)) for _ in range(args.games)])
                 net = [game for game, _ in played]
                 trainer.corrections = [*trainer.corrections, [lesson for _, lesson in played]][-CORRECTION_ROUNDS:]
@@ -373,7 +404,7 @@ def main():
                 best = trainer.elite()[0]
                 row = {"round": len(trainer.history) + 1, "net_reward": average(net), "mutation_reward": average(mutated),
                        "elite_reward": average(elite), "loss": loss, "moments": moments,
-                       "fields_off": fields, "seconds_off": seconds,
+                       "free_memory_gb": memory, "fields_off": fields, "seconds_off": seconds,
                        "net_three_stars": sum(game["stars"] == 3 for game in net),
                        "net_percent": sorted(game["destruction"] for game in net)}
                 best_before = max((old["net_reward"] for old in trainer.history), default=-math.inf)
@@ -381,7 +412,7 @@ def main():
                 trainer.save(best_net=row["net_reward"] > best_before)
                 print(f"{row['round']:5} | {summary(net)}, {row['net_reward']:.2f} "
                       f"| {fields:3.1f} F, {seconds:4.1f} s | {row['mutation_reward']:10.2f} | {row['elite_reward']:9.2f} | {best['stars']} Sterne {best['destruction']:3} % "
-                      f"| {(time.perf_counter() - started) / 60:.0f}", flush=True)
+                      f"| {memory:5.1f} GB | {(time.perf_counter() - started) / 60:.0f}", flush=True)
         except KeyboardInterrupt:
             print("\nAbgebrochen. Der Stand der letzten fertigen Runde ist gespeichert.")
             return
