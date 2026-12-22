@@ -36,3 +36,11 @@ Im kalibrierten Bild **Ähnliche finden** wählen und auf ein bereits platzierte
 4. **Entwurf sichern** enthält die Bilder. Der Engine-Export enthält nur das Layout. Screenshots und Entwürfe mit Bildern privat halten.
 
 Auf Base01 ergab der Browserlauf 232 Vorschläge mit 0°, 285 mit 0° und 90°, 284 mit 0° und 180° und 321 mit allen vier Aufnahmen. Die Profile stammen aus der 0°-Aufnahme derselben Basis. Das ist eine Funktionsprüfung, keine unabhängige Messung der Genauigkeit. Wiederkehrende Gebäude und Fallen werden nur auf Anforderung in der ausgewählten Ansicht verglichen.
+
+### Korrekturen und Verteidigungsmodi
+
+Mit **Umschalt + Klick** ersetzt der gewählte Typ ein gleich großes Objekt an derselben Stelle. Vorher das Level wählen. **Zurück** stellt Typ, Level und Modus wieder her.
+
+Unter **Verteidigungsmodi** lässt sich bei genau einem Multi-Gear-Tower der schnelle Kanonenmodus oder der Pfeilmodus mit größerer Reichweite wählen. **Turmprofil exportieren** erzeugt eine eigene Datei für `lalo_live.py --defense`. Die Multi-Mörser-Markierung dient der Sichtprüfung. Beide Varianten bleiben im Entwurf gespeichert. Der Layout-Export enthält nur die regulären Engine-Felder.
+
+Für die lokale Prüfung von Base01 v3 mit Python genügt `python3 editor/test_base01.py`. Bei abweichendem Speicherort `COC_BASE01_DIR` auf den Ordner der JSON-Dateien setzen. Weitere Details stehen in [der Projektübergabe](UEBERGABE-COC-AI.md).
