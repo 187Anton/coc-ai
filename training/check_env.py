@@ -35,12 +35,12 @@ def load(name):
     return json.loads((DATA / name).read_text(encoding="utf-8"))
 
 
-def prepare(engine):
-    """Basis, Armee und Verteidigung genau wie in human_replay.py."""
+def prepare(engine, base="bases/meine_basis_video.json", defense="defenses/defense_video.json"):
+    """Basis, Armee und Verteidigung laden. Ohne Angabe genau wie in human_replay.py."""
     catalogue = engine.library.catalogue()
     army = apply_levels(load("armies/lalo_army.json"), load("armies/anton_levels.json"), catalogue)
-    setup = engine.prepare(load("bases/meine_basis_video.json"), army, th=19, mode="max", modifier="legend_three",
-                           defense_profiles=load("defenses/defense_video.json"))
+    setup = engine.prepare(load(base), army, th=19, mode="max", modifier="legend_three",
+                           defense_profiles=load(defense))
     return setup, catalogue
 
 
