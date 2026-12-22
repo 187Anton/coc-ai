@@ -74,4 +74,6 @@ Die KI lernen lassen (Abbruch mit Strg+C, weiter mit `--resume`):
 .venv/bin/python training/learn.py --minutes 60
 ```
 
-Die Ergebnisse landen in `results/training/learn/`. Wichtig ist die Spalte „Netz“: Sie zeigt, was die KI allein schafft.
+Die Ergebnisse landen in `results/training/learn/`. Wichtig ist die Spalte „Netz“: Sie zeigt, was die KI allein schafft. Die Spalte „daneben“ zeigt, wie weit das Netz im Schnitt neben den Vorbildern liegt, in Feldern (F) und Sekunden (s).
+
+Ein Lauf mit einer älteren Version von `training/` lässt sich nicht fortsetzen. Nimm dann einen neuen Ordner, zum Beispiel `--out results/training/learn2`.

@@ -41,6 +41,11 @@ STAR_REWARD = 0.5                 # pro Stern. Dazu kommt 0,01 pro Prozent. Ein 
 
 SPELL_MEMORY = ticks(15)          # so lange bleibt ein gesetzter Zauber in der Beobachtung sichtbar (verblasst)
 TESLA_REVEAL_TILES = 7            # GESCHÄTZT: ab diesem Abstand taucht ein versteckter Tesla auf
+# STOPPUHR seit der letzten eigenen Aktion (in Sekunden). Damit kann das Netz Abstände wie "Pfeil 0,5 s
+# nach der Königin" lernen. Eine einzige Zahl wäre zu grob: 0,5 s sind nur 0,3 % der Kampfzeit, das
+# übersieht ein Netz. Deshalb gibt es viele Marken, und jede leuchtet auf, wenn die Uhr dort steht.
+# Zwischen zwei Marken leuchten beide anteilig.
+CLOCK_MARKS = np.array([*np.arange(0, 3, 0.25), 3, 3.5, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 23, 26, 30], dtype=np.float32)
 IDLE_TICKS = ticks(5)             # alles verloren und nichts mehr zu setzen: nach 5 s abbrechen (spart Rechenzeit)
 
 # Gruppe im Engine-Katalog je Kartenart (nur für lesbare Namen)
@@ -73,6 +78,12 @@ def flying_types(library):
     if 4_000_005 not in flying:                            # der Ballon MUSS dabei sein, sonst stimmt etwas nicht
         raise RuntimeError(f"Fliegende Einheiten nicht gefunden in {DATABASE}")
     return flying
+
+
+def clock(seconds):
+    """Zeit -> Leuchtstärke jeder Marke (0 bis 1). Beispiel: 0,3 s -> Marke 0,25 zu 80 % und Marke 0,5 zu 20 %."""
+    seconds = min(seconds, CLOCK_MARKS[-1])
+    return [np.interp(seconds, CLOCK_MARKS, row) for row in np.eye(len(CLOCK_MARKS))]
 
 
 class LaloEnv:
@@ -179,6 +190,7 @@ class LaloEnv:
         self.actions = []                 # alle Aktionen: daraus lässt sich der Kampf exakt wiederholen
         self.spell_log = []               # (Tick, Zauber, x, y) für die Zauber-Ebenen
         self.last_deploy = 0
+        self.last_action = (0, None)      # (Tick, Karte) der letzten Aktion, die kein Warten war
         self.rejected = []
         self.max_hp = {}                  # höchstes gesehenes Leben je Held
         self.seen_tesla = np.zeros(len(self.buildings), dtype=bool)
@@ -206,6 +218,8 @@ class LaloEnv:
                 else:
                     self.last_deploy = self.battle.tick
         self.actions.append((card_number, cell))
+        if card["kind"] != "wait":
+            self.last_action = (self.battle.tick, card_number)
         state = self.battle.step_to(self.battle.tick + duration)
         if state["rejected"] and card["kind"] != "hero":
             # Bei Helden prüft die Engine nur, ob er sofort genau auf dem Feld steht. Das gab am 22.12.
@@ -265,7 +279,8 @@ class LaloEnv:
     def _observe(self):
         """Zwei Teile:
         "map":     Ebenen von 50 x 50 Feldern, wie ein Bild mit mehreren Farbkanälen (self.channels)
-        "numbers": einzelne Zahlen (Zeit, Prozent, Sterne, übrige Karten, Leben der Helden)"""
+        "numbers": einzelne Zahlen (Zeit, Prozent, Sterne, übrige Karten, Leben der Helden,
+                   letzte eigene Karte und die Stoppuhr seitdem)"""
         state = self.battle.state
         actors = [actor for actor in state["actors"] if actor["hp"] > 0]
         own = [actor for actor in actors if actor["team"] == 0]
@@ -305,7 +320,14 @@ class LaloEnv:
             hp = max((actor["hp"] for actor in own if actor["data_id"] == self._hero_type(hero)), default=0)
             self.max_hp[hero] = max(self.max_hp.get(hero, 1), hp)
             numbers.append(hp / self.max_hp[hero])
+        action_tick, action_card = self.last_action
+        numbers += [float(number == action_card) for number in range(len(self.cards))]
+        numbers += list(clock((state["tick"] - action_tick) * 0.016))
         return {"map": maps, "numbers": np.array(numbers, dtype=np.float32)}
+
+    def count_numbers(self):
+        """Wie viele einzelne Zahlen enthält eine Beobachtung? (Das Netz muss das beim Bauen wissen.)"""
+        return 3 + (len(self.cards) - len(WAIT_TICKS)) + len(self.heroes) + len(self.cards) + len(CLOCK_MARKS)
 
     @staticmethod
     def _health(state, native_id):

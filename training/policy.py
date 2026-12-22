@@ -11,8 +11,9 @@
 # kleine Fenster (3 x 3 Felder), die über das Bild gleiten und Muster erkennen, z. B.
 # "Luftabwehr neben Mauer". Weil das Fenster überall dasselbe ist, gilt ein gelerntes Muster auch
 # an anderer Stelle der Karte. Das ist wichtig für fremde Basen.
-# Zwischendurch wird das Bild verkleinert (50 -> 25 -> 13 Felder), damit das Netz größere
-# Zusammenhänge sieht, und am Ende wieder vergrößert, damit es ein genaues Feld nennen kann.
+# Das Bild wird gleich verkleinert (50 -> 25 -> 13 Felder), damit das Netz größere Zusammenhänge
+# sieht, und am Ende wieder vergrößert, damit es ein genaues Feld nennen kann. Fast alle Rechnung
+# passiert im kleinen Bild. So übt das Netz auf dem Codespace in derselben Zeit viel mehr Lagen.
 
 import torch
 from torch import nn
@@ -22,20 +23,20 @@ from lalo_env import MAP_SIZE
 
 
 class LaloNet(nn.Module):
-    def __init__(self, channels, numbers, cards, width=24):
+    def __init__(self, channels, numbers, cards, width=32):
         super().__init__()
         self.settings = {"channels": channels, "numbers": numbers, "cards": cards, "width": width}
         # +2: Zwei Zusatz-Ebenen mit der x- und y-Position, sonst weiß eine Faltung nicht, WO sie gerade ist
-        self.fine = nn.Conv2d(channels + 2, width, 3, padding=1)
-        self.middle = nn.Conv2d(width, 2 * width, 3, stride=2, padding=1)         # 50 -> 25 Felder
-        self.coarse = nn.Conv2d(2 * width, 2 * width, 3, stride=2, padding=1)     # 25 -> 13 Felder
+        self.middle = nn.Conv2d(channels + 2, width, 4, stride=2, padding=1)      # 50 -> 25 Felder
+        self.coarse = nn.Conv2d(width, 2 * width, 3, stride=2, padding=1)         # 25 -> 13 Felder
         self.think = nn.Conv2d(2 * width, 2 * width, 3, padding=1)
         # Zusammenfassung der ganzen Lage: Karte (Durchschnitt + Maximum) und die einzelnen Zahlen
-        self.summary = nn.Sequential(nn.Linear(4 * width + numbers, 128), nn.ReLU(), nn.Linear(128, 128), nn.ReLU())
+        self.summary = nn.Sequential(nn.Linear(4 * width + numbers, 256), nn.ReLU(), nn.Linear(256, 128), nn.ReLU())
         self.card_head = nn.Linear(128, cards)
         # Feldwahl: Jede Karte bekommt eine "Suchanfrage", die mit jedem Feld verglichen wird
-        self.up_middle = nn.Conv2d(4 * width, width, 3, padding=1)
-        self.up_fine = nn.Conv2d(2 * width, width, 3, padding=1)
+        self.up_middle = nn.Conv2d(3 * width, width, 3, padding=1)
+        # Vergrößern 25 -> 50: Für jedes kleine Feld 4 Werte berechnen und als 2 x 2 Felder auslegen
+        self.up_fine = nn.Conv2d(width, 4 * width, 1)
         self.card_query = nn.Embedding(cards, width)
         self.state_query = nn.Linear(128, width)
         line = torch.linspace(-1, 1, MAP_SIZE)
@@ -46,15 +47,13 @@ class LaloNet(nn.Module):
         position = self.position.expand(len(maps), -1, -1, -1)
         # channels_last = andere Reihenfolge im Speicher. Ergebnis gleich, auf dem Prozessor rund 30 % schneller
         picture = torch.cat([maps, position], dim=1).contiguous(memory_format=torch.channels_last)
-        fine = F.relu(self.fine(picture))
-        middle = F.relu(self.middle(fine))
+        middle = F.relu(self.middle(picture))
         coarse = F.relu(self.coarse(middle))
         coarse = coarse + F.relu(self.think(coarse))
         summary = self.summary(torch.cat([coarse.mean((2, 3)), coarse.amax((2, 3)), numbers], dim=1))
         up = F.interpolate(coarse, size=middle.shape[2:])
         up = F.relu(self.up_middle(torch.cat([up, middle], dim=1)))
-        up = F.interpolate(up, size=fine.shape[2:])
-        fields = self.up_fine(torch.cat([up, fine], dim=1))
+        fields = F.pixel_shuffle(self.up_fine(up), 2)
         return summary, fields
 
     def card_scores(self, summary, card_mask):
