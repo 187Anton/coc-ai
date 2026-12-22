@@ -40,6 +40,15 @@ class EditorTest(unittest.TestCase):
                     else:
                         self.assertEqual(doc, original)
             page.reload()
+            grid = page.locator("#grid")
+            tile = grid.bounding_box()["width"] / 44
+            for expected in [[1, 2], [38, 1], [39, 38], [2, 39]]:
+                grid.click(position={"x": 1.5 * tile, "y": 2.5 * tile})
+                self.assertEqual(page.evaluate("items.map(i => [i.x, i.y])"), [expected])
+                grid.click(button="right", position={"x": 4.5 * tile, "y": 5.5 * tile})
+                self.assertEqual(page.evaluate("items.length"), 0)
+                page.click("#left")
+            page.evaluate("dirty = false")
             page.set_input_files("#json", ROOT / "editor/examples/lava-entwurf.json")
             page.wait_for_function("items.length === 407", timeout=5000)
             result = page.evaluate("""async () => {

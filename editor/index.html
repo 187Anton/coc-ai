@@ -201,6 +201,9 @@
         <button id="undo">↶ Zurück</button><button id="redo">↷</button>
         <button id="wall">Mauer</button><button id="erase">Radierer</button>
         <div class="grow"></div>
+        <button id="left" title="Ansicht um 90° nach links drehen">
+          ↶ 90° links
+        </button>
         <button id="cal" hidden>Ecken ändern</button> <small>Bild</small
         ><input
           type="range"
@@ -319,6 +322,14 @@
       "X-Bow": "X-Bogen",
     };
     const FORMAT = "clash-playground-village";
+    // Only the view rotates. Engine coordinates and image calibration stay fixed.
+    let turns = 0;
+    $("left").onclick = () => {
+      turns = (turns + 1) % 4;
+      hover = drag = null;
+      $("xy").textContent = "X –　Y –";
+      draw();
+    };
     let items = [],
       tool = hall,
       historyBack = [],
@@ -438,7 +449,13 @@
     function candidates() {
       if (!hover) return [];
       return (drag && tool === "Wall" ? line(drag, hover) : [hover]).map(
-        ({ x, y }) => ({ key: tool, x, y, level: $("level").valueAsNumber }),
+        ({ x, y }) => {
+          // Keep the selected cell at the visible top left of the footprint.
+          const p = palette[tool];
+          if (p && (turns === 1 || turns === 2)) x -= p.w - 1;
+          if (p && (turns === 2 || turns === 3)) y -= p.h - 1;
+          return { key: tool, x, y, level: $("level").valueAsNumber };
+        },
       );
     }
     // The sample is taken above the tile centre: the visible cap is raised.
@@ -545,6 +562,20 @@
     };
 
     function draw() {
+      $("left").disabled = calibrating;
+      ctx.save();
+      try {
+        if (!calibrating && turns) {
+          ctx.translate(S / 2, S / 2);
+          ctx.rotate((-turns * Math.PI) / 2);
+          ctx.translate(-S / 2, -S / 2);
+        }
+        renderBoard();
+      } finally {
+        ctx.restore();
+      }
+    }
+    function renderBoard() {
       $("scan").textContent = picking
         ? "Suche abbrechen"
         : "Mauermuster wählen";
@@ -625,6 +656,10 @@
         ctx.roundRect(x + 2, y + 2, w - 4, h - 4, 6);
         ctx.fill();
         if (i.key !== "Wall") {
+          ctx.save();
+          ctx.translate(x + w / 2, y + h / 2);
+          ctx.rotate((turns * Math.PI) / 2);
+          ctx.translate(-x - w / 2, -y - h / 2);
           ctx.textAlign = "center";
           ctx.fillStyle = "#10191d";
           ctx.font = "bold 20px system-ui";
@@ -642,6 +677,7 @@
             ctx.font = "16px system-ui";
             ctx.fillText("L" + i.level, x + w / 2, y + h / 2 + 18);
           }
+          ctx.restore();
         }
       }
       ctx.globalAlpha = 1;
@@ -722,9 +758,11 @@
         x = ((e.clientX - r.left) * S) / r.width,
         y = ((e.clientY - r.top) * S) / r.height;
       if (x < 0 || y < 0 || x >= S || y >= S) return null;
-      return calibrating
-        ? { x, y }
-        : { x: Math.floor(x / T), y: Math.floor(y / T) };
+      if (calibrating) return { x, y };
+      let col = Math.floor(x / T),
+        row = Math.floor(y / T);
+      for (let i = 0; i < turns; i++) [col, row] = [N - 1 - row, col];
+      return { x: col, y: row };
     }
     canvas.oncontextmenu = (e) => e.preventDefault();
     canvas.onpointermove = (e) => {
@@ -902,6 +940,7 @@
               layout: doc,
               photo: photo?.src || null,
               points,
+              turns,
             }
           : doc;
         const a = document.createElement("a");
@@ -981,6 +1020,7 @@
         [points, photo] = prev;
         throw e;
       }
+      turns = draft && [0, 1, 2, 3].includes(obj.turns) ? obj.turns : 0;
       items = next;
       historyBack = [];
       clearMatches();
