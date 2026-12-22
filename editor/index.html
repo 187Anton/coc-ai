@@ -303,6 +303,14 @@
         ><button id="cancel">Abbrechen</button>
       </div>
       <div id="overlay" hidden>
+        <button class="primary" id="detect" style="width: 100%">
+          Basis erkennen
+        </button>
+        <p id="detecthelp" style="margin: 6px 0 10px"></p>
+        <div id="guesses" class="row" hidden style="margin-bottom: 10px">
+          <button id="takeall">Alle gelben übernehmen</button>
+          <button id="dropall">Rest verwerfen</button>
+        </div>
         <label class="row"
           >Objekte <input id="objects" type="range" value="48"
         /></label>
@@ -328,6 +336,16 @@
           <button id="accept">Übernehmen</button>
           <button id="discard">Verwerfen</button>
         </div>
+        <details style="margin-top: 10px">
+          <summary style="cursor: pointer">Vorlagen für die Erkennung</summary>
+          <p id="libinfo"></p>
+          <button id="teach">Aus dieser Basis lernen</button>
+          <p>
+            Erst wenn alles im Raster stimmt. Die neue Datei vorlagen.js in den
+            Ordner drafts legen (alte ersetzen) und die Seite neu laden. Sie
+            enthält Bildausschnitte, also privat halten.
+          </p>
+        </details>
       </div>
       <hr />
       <details id="modes">
@@ -388,6 +406,9 @@
     </aside>
   </main>
   <script id="catalogue" type="application/json">{"Army Camp":{"w":4,"h":4,"group":"army","level":14,"gid":1000000},"Town Hall":{"w":4,"h":4,"group":"hall","level":19,"gid":1000001},"Elixir Collector":{"w":3,"h":3,"group":"resource","level":18,"gid":1000002},"Elixir Storage":{"w":3,"h":3,"group":"resource","level":20,"gid":1000003},"Gold Mine":{"w":3,"h":3,"group":"resource","level":18,"gid":1000004},"Gold Storage":{"w":3,"h":3,"group":"resource","level":20,"gid":1000005},"Barracks":{"w":3,"h":3,"group":"army","level":19,"gid":1000006},"Laboratory":{"w":3,"h":3,"group":"army","level":17,"gid":1000007},"Cannon":{"w":3,"h":3,"group":"defense","level":21,"gid":1000008},"Archer Tower":{"w":3,"h":3,"group":"defense","level":21,"gid":1000009},"Wall":{"w":1,"h":1,"group":"wall","level":20,"gid":1000010},"Wizard Tower":{"w":3,"h":3,"group":"defense","level":17,"gid":1000011},"Air Defense":{"w":3,"h":3,"group":"defense","level":17,"gid":1000012},"Mortar":{"w":3,"h":3,"group":"defense","level":18,"gid":1000013},"Clan Castle":{"w":3,"h":3,"group":"army","level":15,"gid":1000014},"Builders Hut":{"w":2,"h":2,"group":"other","level":9,"gid":1000015},"Hidden Tesla":{"w":2,"h":2,"group":"defense","level":18,"gid":1000019},"Spell Factory":{"w":3,"h":3,"group":"army","level":10,"gid":1000020},"X-Bow":{"w":3,"h":3,"group":"defense","level":14,"gid":1000021},"Barbarian King Altar":{"w":3,"h":3,"group":"other","level":1,"gid":1000022},"Dark Elixir Drill":{"w":3,"h":3,"group":"resource","level":12,"gid":1000023},"Dark Elixir Storage":{"w":3,"h":3,"group":"resource","level":14,"gid":1000024},"Archer Queen Altar":{"w":3,"h":3,"group":"other","level":1,"gid":1000025},"Dark Barracks":{"w":3,"h":3,"group":"army","level":13,"gid":1000026},"Inferno Tower":{"w":2,"h":2,"group":"defense","level":12,"gid":1000027},"Air Sweeper":{"w":2,"h":2,"group":"defense","level":7,"gid":1000028},"Dark Spell Factory":{"w":3,"h":3,"group":"army","level":8,"gid":1000029},"Grand Warden Altar":{"w":3,"h":3,"group":"other","level":1,"gid":1000030},"Eagle Artillery":{"w":4,"h":4,"group":"defense","level":7,"gid":1000031},"Bomb Tower":{"w":3,"h":3,"group":"defense","level":13,"gid":1000032},"Siege Workshop":{"w":4,"h":4,"group":"army","level":9,"gid":1000059},"BOBs Hut":{"w":2,"h":2,"group":"other","level":1,"gid":1000064},"Royal Champion Altar":{"w":3,"h":3,"group":"other","level":1,"gid":1000066},"Scattershot":{"w":3,"h":3,"group":"defense","level":7,"gid":1000067},"Pet House":{"w":3,"h":3,"group":"army","level":12,"gid":1000068},"Blacksmith":{"w":3,"h":3,"group":"army","level":10,"gid":1000070},"Hero Hall":{"w":4,"h":4,"group":"army","level":13,"gid":1000071},"Spell Tower":{"w":2,"h":2,"group":"defense","level":4,"gid":1000072},"Monolith":{"w":3,"h":3,"group":"defense","level":5,"gid":1000077},"Multi Gear Tower":{"w":3,"h":3,"group":"defense","level":4,"gid":1000079},"Multi Archer Tower":{"w":3,"h":3,"group":"defense","level":5,"gid":1000084},"Ricochet Cannon":{"w":3,"h":3,"group":"defense","level":5,"gid":1000085},"Revenge Tower":{"w":3,"h":3,"group":"defense","level":2,"gid":1000086},"Firespitter":{"w":3,"h":3,"group":"defense","level":3,"gid":1000089},"Helper Hut":{"w":3,"h":3,"group":"other","level":1,"gid":1000093},"Crafting Station":{"w":3,"h":3,"group":"defense","level":1,"gid":1000097},"Super Wizard Tower":{"w":3,"h":3,"group":"defense","level":2,"gid":1000102},"Guardian Building":{"w":3,"h":3,"group":"army","level":1,"gid":1000105},"Squad Barracks":{"w":3,"h":3,"group":"army","level":12,"gid":1000106},"Spiky Tower":{"w":3,"h":3,"group":"defense","level":2,"gid":1000107},"Firecracker Tower":{"w":3,"h":3,"group":"defense","level":2,"gid":1000108},"Bomb":{"w":1,"h":1,"group":"trap","level":14,"gid":12000000},"Spring Trap":{"w":1,"h":1,"group":"trap","level":14,"gid":12000001},"Giant Bomb":{"w":2,"h":2,"group":"trap","level":12,"gid":12000002},"Air Bomb":{"w":1,"h":1,"group":"trap","level":14,"gid":12000005},"Seeking Air Mine":{"w":1,"h":1,"group":"trap","level":8,"gid":12000006},"Skeleton Trap":{"w":1,"h":1,"group":"trap","level":6,"gid":12000008},"Tornado Trap":{"w":1,"h":1,"group":"trap","level":3,"gid":12000016},"Giga Bomb":{"w":2,"h":2,"group":"trap","level":4,"gid":12000020},"EmptyHeroFlag":{"w":2,"h":2,"group":"other","level":1,"gid":94000000}}</script>
+  <!-- Erkennung und gelernte Vorlagen. Fehlt eine Datei, läuft der Editor ohne Erkennung weiter. -->
+  <script src="recognize.js"></script>
+  <script src="../drafts/vorlagen.js"></script>
   <script>
     "use strict";
     const $ = (id) => document.getElementById(id),
@@ -968,7 +989,8 @@
     let lastItems = null,
       finding = false,
       template = null,
-      proposals = [];
+      proposals = [],
+      guessing = false; // gelbe Vorschläge stammen aus "Basis erkennen"
     function inventory() {
       if (lastItems === items) return;
       lastItems = items;
@@ -995,7 +1017,7 @@
       }
     }
     function stopFind() {
-      finding = false;
+      finding = guessing = false;
       template = null;
       proposals = [];
     }
@@ -1073,13 +1095,15 @@
       if (hit) {
         if (!discard) {
           const remaining = proposals.filter((i) => i !== hit),
-            source = template;
+            source = template,
+            guessed = guessing;
           change(items.concat(hit));
           finding = true;
+          guessing = guessed;
           template = source;
           proposals = remaining;
         } else proposals = proposals.filter((i) => i !== hit);
-      } else {
+      } else if (!guessing) {
         const obj = items.find((i) => contains(i, tile.x, tile.y));
         if (!obj || obj.key === "Wall" || discard) {
           status("Bitte ein platziertes Gebäude oder eine Falle wählen.");
@@ -1088,9 +1112,9 @@
         template = obj;
         proposals = similar(obj);
       }
+      if (guessing && !proposals.length) stopFind();
       status(
-        template.key +
-          " · " +
+        (template ? template.key + " · " : "") +
           proposals.length +
           " Vorschläge. Klick übernimmt, Rechtsklick verwirft.",
       );
@@ -1110,13 +1134,20 @@
     let views = [],
       active = 0,
       automatic = false;
+    // Raster je Aufnahme: obere Ecke (x, y) und halbe Kachel (dx, dy), gemessen in einem Bild
+    // mit 2360 x 1640 Pixeln. Die Erkennung zieht diese Werte nach, wenn der Ausschnitt abweicht.
+    const captureGeo = { x: originX, y: originY, dx: dxTile, dy: dyTile };
+    const geoOf = (n) => views.find((v) => v.n === n)?.geo || captureGeo;
+    const validGeo = (g) =>
+      g && ["x", "y", "dx", "dy"].every((k) => Number.isFinite(g[k])) && g.dx > 5 && g.dy > 5;
     function framePoints(n) {
       const f = fit(),
+        g = geoOf(n),
         corners = [
-          [originX, originY],
-          [originX + N * dxTile, originY + N * dyTile],
-          [originX, originY + 2 * N * dyTile],
-          [originX - N * dxTile, originY + N * dyTile],
+          [g.x, g.y],
+          [g.x + N * g.dx, g.y + N * g.dy],
+          [g.x, g.y + 2 * N * g.dy],
+          [g.x - N * g.dx, g.y + N * g.dy],
         ];
       return corners.map((_, k) => {
         const [x, y] = corners[(k + n) % 4];
@@ -1350,6 +1381,234 @@
       }
       draw();
     };
+    // ---------- Basis erkennen ----------
+    // Das Rechnen steht in recognize.js. Hier werden nur Bilder übergeben und Ergebnisse gesetzt.
+    let library = window.COC_TEMPLATES || null,
+      busy = false;
+    function showLibrary() {
+      const ready = typeof createVision === "function";
+      $("detect").disabled = busy || !ready || !library;
+      $("teach").disabled = busy || !ready || !items.length;
+      $("libinfo").textContent = library
+        ? library.objects.length +
+          " Ansichten von " +
+          new Set(library.objects.map((t) => t.key)).size +
+          " Objekttypen. Gelernt aus: " +
+          library.sources.join(", ")
+        : "Noch keine Vorlagen vorhanden.";
+      $("detecthelp").textContent = !ready
+        ? "recognize.js fehlt. Bitte den ganzen Ordner editor benutzen."
+        : library
+          ? "Setzt Gebäude, Mauern und sichtbare Fallen auf freie Felder. Level kommen aus den Vorlagen, bitte prüfen."
+          : "Die Datei drafts/vorlagen.js fehlt. Öffne einen fertigen Entwurf mit Bildern und lerne unten daraus.";
+    }
+    // Pixel und Raster aller Aufnahmen. Ohne Bildserie gelten die vier angeklickten Ecken.
+    function captures() {
+      const pixels = (img) => {
+        const c = document.createElement("canvas");
+        c.width = img.width;
+        c.height = img.height;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0);
+        return {
+          rgba: g.getImageData(0, 0, c.width, c.height).data,
+          width: c.width,
+          height: c.height,
+        };
+      };
+      if (views.length)
+        return views.map(({ n, img }) => {
+          const k = img.width / captureWidth,
+            g = geoOf(n);
+          return {
+            n,
+            image: pixels(img),
+            geo: { x: g.x * k, y: g.y * k, dx: g.dx * k, dy: g.dy * k },
+          };
+        });
+      const f = fit(),
+        k = photo.width / f.w,
+        [a, b, c, d] = points,
+        // Im Spiel ist eine Kachel immer genau 3/4 so hoch wie breit. Beide Messungen zusammen
+        // gleichen ungenaue Klicks aus.
+        half = ((b.x - d.x + (4 / 3) * (c.y - a.y)) * k) / (4 * N);
+      return [
+        {
+          n: 0,
+          image: pixels(photo),
+          geo: {
+            x: ((a.x + b.x + c.x + d.x) / 4 - f.x) * k,
+            y: ((a.y + b.y + c.y + d.y) / 4 - f.y) * k - N * half * 0.75,
+            dx: half,
+            dy: half * 0.75,
+          },
+        },
+      ];
+    }
+    // Läuft im Worker, also ohne Zugriff auf die Seite. Alles Nötige steht in "job".
+    function workerMain(vision) {
+      onmessage = ({ data: job }) => {
+        const tell = (text) => postMessage({ text });
+        try {
+          const old = job.library && vision.open(job.library),
+            shots = [];
+          for (const { n, image, geo } of job.shots) {
+            tell("Raster ausrichten · Bild " + (shots.length + 1) + " von " + job.shots.length);
+            // Beim Lernen stimmt das Raster schon, der Mensch hat es geprüft
+            const fitted =
+              job.kind === "detect"
+                ? vision.refine(image, geo, old)
+                : { geo, px: vision.normalise(image, geo), ok: true };
+            shots.push({ n, ...fitted });
+          }
+          if (job.kind === "detect")
+            postMessage({
+              found: vision.recognise(
+                shots,
+                old,
+                job.palette,
+                job.limits,
+                job.items,
+                (part) => tell("Gebäude suchen · " + Math.round(part * 100) + " %"),
+              ),
+              grids: shots.map(({ n, geo, ok }) => ({ n, geo, ok })),
+            });
+          else {
+            tell("Vorlagen ausschneiden");
+            const fresh = vision.learn(shots, job.items, job.palette);
+            postMessage({ library: vision.save(old ? vision.merge(old, fresh) : fresh) });
+          }
+        } catch (err) {
+          postMessage({ error: err.message });
+        }
+      };
+    }
+    function runVision(job) {
+      const code = "(" + workerMain + ")((" + createVision + ")());",
+        url = URL.createObjectURL(new Blob([code], { type: "text/javascript" })),
+        worker = new Worker(url);
+      busy = true;
+      draw();
+      return new Promise((resolve, reject) => {
+        worker.onmessage = ({ data }) => {
+          if (data.text) status(data.text + " …");
+          else if (data.error) reject(Error(data.error));
+          else resolve(data);
+        };
+        worker.onerror = (e) => reject(Error(e.message));
+        worker.postMessage({ ...job, palette, library });
+      }).finally(() => {
+        worker.terminate();
+        URL.revokeObjectURL(url);
+        busy = false;
+      });
+    }
+    $("detect").onclick = async () => {
+      clearMatches();
+      const before = items,
+        shownPhoto = photo;
+      try {
+        const { found, grids } = await runVision({
+          kind: "detect",
+          shots: captures(),
+          items,
+          limits: reference,
+        });
+        if (items !== before || photo !== shownPhoto)
+          throw Error("Die Basis wurde inzwischen geändert. Bitte noch einmal erkennen.");
+        // Nachgezogenes Raster übernehmen, damit Bild und Objekte zusammenpassen
+        for (const { n, geo } of grids) {
+          const view = views.find((v) => v.n === n);
+          if (view) {
+            const k = captureWidth / view.img.width;
+            view.geo = { x: geo.x * k, y: geo.y * k, dx: geo.dx * k, dy: geo.dy * k };
+          } else {
+            const f = fit(),
+              k = f.w / photo.width,
+              at = (x, y) => ({ x: f.x + x * k, y: f.y + y * k });
+            points = [
+              at(geo.x, geo.y),
+              at(geo.x + N * geo.dx, geo.y + N * geo.dy),
+              at(geo.x, geo.y + 2 * N * geo.dy),
+              at(geo.x - N * geo.dx, geo.y + N * geo.dy),
+            ];
+          }
+        }
+        if (views.length) {
+          points = framePoints(0);
+          showView(active);
+        } else warp();
+        const plain = ({ key, level, x, y, variant }) =>
+            variant ? { key, level, x, y, variant } : { key, level, x, y },
+          safe = found.filter((i) => i.sure).map(plain),
+          unsure = found.filter((i) => !i.sure).map(plain),
+          number = (test) => safe.filter((i) => test(palette[i.key].group)).length;
+        if (safe.length) change(items.concat(safe));
+        if (unsure.length) {
+          finding = guessing = true;
+          proposals = unsure;
+        }
+        // Was laut RH19-Bestand noch fehlt, direkt nennen. Das ist oft verdeckt: Truppen, Helden und
+        // eingeblendeter Text machen ein Gebäude unkenntlich. Versteckte Teslas sieht man gar nicht.
+        const missing = Object.keys(reference)
+          .filter((k) => k !== "Wall" && palette[k].group !== "trap")
+          .map((k) => [k, reference[k] - items.concat(proposals).filter((i) => i.key === k).length])
+          .filter(([, count]) => count > 0)
+          .map(([k, count]) => (count > 1 ? count + " × " : "") + (labels[k] || k));
+        const crooked = grids.filter((g) => !g.ok).length;
+        status(
+          "Erkannt: " +
+            number((g) => g !== "wall" && g !== "trap") +
+            " Gebäude, " +
+            number((g) => g === "wall") +
+            " Mauern, " +
+            number((g) => g === "trap") +
+            " Fallen. " +
+            (unsure.length
+              ? unsure.length + " unsichere in Gelb: Klick übernimmt, Rechtsklick verwirft. "
+              : "") +
+            (crooked
+              ? "Achtung, bei " + crooked + " Bild(ern) ließ sich das Raster nicht sicher ausrichten. "
+              : "") +
+            (missing.length
+              ? "Nicht gefunden: " + missing.join(", ") + "."
+              : "Alle Gebäude aus dem RH19-Vergleich sind gefunden."),
+        );
+      } catch (err) {
+        status("Erkennung fehlgeschlagen · " + err.message);
+      }
+      draw();
+    };
+    $("takeall").onclick = () => {
+      change(items.concat(proposals));
+      draw();
+    };
+    $("dropall").onclick = () => {
+      stopFind();
+      status("");
+      draw();
+    };
+    $("teach").onclick = async () => {
+      clearMatches();
+      const name = $("name").value.trim() || "Basis",
+        sources = (library?.sources || []).filter((s) => s !== name).concat(name);
+      try {
+        const result = await runVision({ kind: "learn", shots: captures(), items });
+        library = { ...result.library, sources };
+        saveFile(
+          "vorlagen.js",
+          "// Gelernte Vorlagen für die Erkennung. Enthält Bildausschnitte, nicht veröffentlichen.\n" +
+            "window.COC_TEMPLATES = " +
+            JSON.stringify(library) +
+            ";\n",
+          "text/javascript",
+        );
+        status("Gelernt. vorlagen.js in den Ordner drafts legen, dann gilt es dauerhaft.");
+      } catch (err) {
+        status("Lernen fehlgeschlagen · " + err.message);
+      }
+      draw();
+    };
     $("tolerance").oninput = draw;
     $("discard").onclick = () => {
       clearMatches();
@@ -1401,6 +1660,8 @@
     }
     function renderBoard() {
       inventory();
+      showLibrary();
+      $("guesses").hidden = !guessing;
       $("find").textContent = finding ? "Suche beenden" : "Ähnliche finden";
       $("scan").textContent = picking
         ? "Suche abbrechen"
@@ -1566,6 +1827,17 @@
           ctx.strokeStyle = i === template ? "#70ffcf" : "#ffdc40";
           ctx.lineWidth = 5;
           ctx.strokeRect(i.x * T + 3, i.y * T + 3, w * T - 6, h * T - 6);
+          if (guessing && w > 1) {
+            // Bei der Erkennung ist jeder Vorschlag ein anderer Typ, darum der Name dazu
+            ctx.save();
+            ctx.translate((i.x + w / 2) * T, (i.y + h / 2) * T);
+            ctx.rotate((turns * Math.PI) / 2);
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#ffdc40";
+            ctx.font = "bold 18px system-ui";
+            ctx.fillText(displayName(i) + "?", 0, 6, w * T - 8);
+            ctx.restore();
+          }
         }
         return;
       }
@@ -1825,14 +2097,12 @@
       };
       reader.readAsDataURL(f);
     };
-    function saveJson(filename, obj) {
+    const saveJson = (filename, obj) =>
+      saveFile(filename, JSON.stringify(obj, null, 2), "application/json");
+    function saveFile(filename, text, type) {
       const a = document.createElement("a");
       a.download = filename;
-      a.href = URL.createObjectURL(
-        new Blob([JSON.stringify(obj, null, 2)], {
-          type: "application/json",
-        }),
-      );
+      a.href = URL.createObjectURL(new Blob([text], { type }));
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     }
@@ -1879,6 +2149,9 @@
                 ? views.slice(1).map((v) => ({ n: v.n, src: v.img.src }))
                 : undefined,
               active: views.length ? active : undefined,
+              grids: views.some((v) => v.geo)
+                ? views.map((v) => ({ n: v.n, geo: geoOf(v.n) }))
+                : undefined,
             }
           : kind === "base"
             ? {
@@ -1978,6 +2251,12 @@
           if (![1, 2, 3].includes(n) || frames.some((v) => v.n === n))
             throw Error("Ungültiger Winkel");
           frames.push({ n, img: frameCheck(await image(src)) });
+        }
+        // Nachgezogene Raster gibt es erst seit der Erkennung, ältere Entwürfe haben keine
+        for (const { n, geo } of obj.grids || []) {
+          const frame = frames.find((v) => v.n === n);
+          if (!frame || !validGeo(geo)) throw Error("Ungültiges Raster");
+          frame.geo = geo;
         }
       }
       const prev = [points, photo];

@@ -9,6 +9,27 @@
 
 Der Editor akzeptiert auch aufgelöste RH19-JSONs aus der Engine. Fehlende Level werden wie bei `max_levels.py` ergänzt. Der Import übernimmt Positionen und Typen, keine zusätzlichen Kampfzustände. Die Prüfung umfasst Rastergrenzen, Überschneidungen, Level und Rathaus. Sie garantiert weder Vollständigkeit noch die im Spiel zulässigen Stückzahlen. Verdeckte Fallen und unbekannte Objekte werden nicht aus dem Bild abgeleitet.
 
+### Basis erkennen
+
+**Basis erkennen** setzt Gebäude, Mauern und sichtbare Fallen aus den geladenen Bildern auf freie Felder. Bereits gesetzte Objekte bleiben unberührt, **Zurück** nimmt den ganzen Schritt zurück. Es geht mit einer Bildserie oder mit einem einzelnen Screenshot, bei dem die vier Ecken markiert sind. Vier Drehungen sind besser, weil hohe Gebäude Mauern und Fallen verdecken. Der Ordner `editor` muss vollständig sein, die Rechnung steht in `recognize.js`.
+
+Die Erkennung vergleicht das Bild mit Vorlagen, die sie aus fertig beschrifteten Basen ausgeschnitten hat. Sie liegen in `drafts/vorlagen.js` und bleiben privat, weil sie Bildausschnitte enthalten. **Aus dieser Basis lernen** ergänzt sie um die gerade geöffnete Basis. Dafür nur Bilder ohne Texte und Truppen über der Basis nehmen.
+
+Gemessen am 22.12.2026 an einer Basis, die nicht zum Lernen benutzt wurde (ein Standbild aus Antons Angriffsvideo, gelernt nur aus Base01, Bereich ohne die Texteinblendung):
+
+| | richtig | falsch gesetzt oder vorgeschlagen |
+|---|---:|---:|
+| Gebäude | 79 von 82, davon 5 als gelber Vorschlag | 1 |
+| Mauern | 278 von 300 | 13 |
+
+Fallen waren in diesem Bild nicht sichtbar. Beide Basen haben überwiegend dieselben Skins und Level. Für andere Accounts ist die Genauigkeit noch nicht gemessen.
+
+Was ein Held, eine Truppe oder eingeblendeter Text verdeckt, findet die Erkennung meist nicht. Die Meldung nennt am Ende, welche Gebäude laut RH19-Vergleich fehlen. Am besten Bilder aus dem Editor des Spiels nehmen, dort steht nichts davor.
+
+Grenzen: Unbekannte Skins und Level werden nicht oder falsch erkannt. Das Level stammt aus der Vorlage und ist keine Messung. Das Raster darf höchstens etwa eine halbe Kachel daneben liegen, sonst rastet es ein Feld versetzt ein.
+
+`python3 editor/test_recognize.py` prüft den Ablauf im Browser. Der Test lernt und erkennt dieselbe Basis und sagt deshalb nichts über fremde Basen.
+
 ### Entwicklung
 
 Mit vorbereiteter Datenbank in der benachbarten Squads-Fork aktualisiert `python3 editor/catalogue.py` die eingebettete Palette. Der optionale Integrationstest `python3 editor/test_roundtrip.py` benötigt zusätzlich Python Playwright mit Chromium und vergleicht die Exporte im Engine-Importer mit den Originaldateien. Für die normale Nutzung ist beides entbehrlich.

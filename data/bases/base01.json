@@ -2250,16 +2250,16 @@
             "level": 10
           },
           {
-            "key": "Pet House",
+            "key": "Helper Hut",
             "x": 9,
             "y": 0,
-            "level": 12
+            "level": 1
           },
           {
-            "key": "Helper Hut",
+            "key": "Pet House",
             "x": 0,
             "y": 28,
-            "level": 1
+            "level": 12
           },
           {
             "key": "Blacksmith",

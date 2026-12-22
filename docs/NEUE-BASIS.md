@@ -11,10 +11,11 @@ So kommt eine Basis vom Spiel bis zur KI. `Base02` steht für den Namen deiner B
 ## 2. Im Layout-Editor
 
 1. `editor/index.html` im Browser öffnen, **Bildserie laden**, alle vier Bilder wählen.
-2. Mauern, Gebäude und Fallen setzen. Unter **RH19-Vergleich** siehst du, was noch fehlt.
+2. **Basis erkennen** klicken und etwa eine halbe Minute warten. Der Editor setzt Gebäude, Mauern und sichtbare Fallen selbst. Gelbe Kästen sind unsicher: Klick übernimmt, Rechtsklick verwirft. Danach alles kurz prüfen, besonders die Level. Unter **RH19-Vergleich** siehst du, was noch fehlt, das setzt du von Hand.
 3. **Verteidigungs-Einstellungen** aufklappen und ausfüllen. Was offen bleibt, würfelt die Engine aus.
 4. **Entwurf sichern**. Er enthält deine Bilder und bleibt privat, am besten im Ordner `drafts/`. Git lädt diesen Ordner nicht hoch.
-5. **Für die KI speichern**. Das ergibt `Base02.base.json` mit Layout und Einstellungen.
+5. Stimmt alles, unter **Vorlagen für die Erkennung** auf **Aus dieser Basis lernen** klicken. Die neue `vorlagen.js` ersetzt die alte im Ordner `drafts/`. So kennt der Editor beim nächsten Mal auch neue Skins und Level.
+6. **Für die KI speichern**. Das ergibt `Base02.base.json` mit Layout und Einstellungen.
 
 ## 3. In das Projekt
 
