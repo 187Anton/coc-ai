@@ -72,7 +72,9 @@ class Improver(Trainer):
             self.critic.load_state_dict(saved["critic"])
             self.optimizer.load_state_dict(saved["optimizer"])
             self.critic_optimizer.load_state_dict(saved["critic_optimizer"])
-            self.history = json.loads((args.out / "history.json").read_text(encoding="utf-8"))
+            self.history = saved["history"] if "history" in saved else self.read_old_history()
+            self.repair_best_net()
+            print(f"Weiter ab Runde {len(self.history) + 1}")
         else:                                            # Eingang vom Spieler übernehmen: Der sieht schon sinnvoll
             theirs, own = self.net.state_dict(), self.critic.state_dict()
             self.critic.load_state_dict({key: theirs[key] if theirs[key].shape == value.shape else value
@@ -172,13 +174,39 @@ class Improver(Trainer):
 
     # --- Speichern --------------------------------------------------------
     def save_state(self):
-        # Erst fertig schreiben, dann umbenennen: So ist die Datei auch nach einem Abbruch nie halb
-        target = self.args.out / "improve.pt"
-        torch.save({"settings": self.net.settings, "weights": self.net.state_dict(), "critic": self.critic.state_dict(),
-                    "optimizer": self.optimizer.state_dict(),
-                    "critic_optimizer": self.critic_optimizer.state_dict()}, target.with_suffix(".tmp"))
-        target.with_suffix(".tmp").replace(target)
-        (self.args.out / "history.json").write_text(json.dumps(self.history, indent=1), encoding="utf-8")
+        # Der Verlauf steckt mit in improve.pt. So passen Netz und Rundennummer immer zusammen.
+        save_net({"settings": self.net.settings, "weights": self.net.state_dict(), "critic": self.critic.state_dict(),
+                  "optimizer": self.optimizer.state_dict(), "critic_optimizer": self.critic_optimizer.state_dict(),
+                  "history": self.history}, self.args.out / "improve.pt")
+        # Dieselben Zahlen noch einmal als Text, nur zum Nachlesen
+        text = self.args.out / "history.tmp"
+        text.write_text(json.dumps(self.history, indent=1), encoding="utf-8")
+        text.replace(self.args.out / "history.json")
+
+    def read_old_history(self):
+        """Läufe von vor dem 22.12. abends haben den Verlauf nur in history.json. War das Laufwerk voll,
+        kann diese Datei leer oder halb sein. Das Netz ist trotzdem in Ordnung, nur die Zählung beginnt neu."""
+        try:
+            return json.loads((self.args.out / "history.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            print("history.json ist unlesbar. Das Netz lernt normal weiter, die Runden zählen wieder ab 1.")
+            return []
+
+    def repair_best_net(self):
+        """Ist net_best.pt fehlend oder halb geschrieben, tritt das zuletzt gespeicherte Netz an seine Stelle."""
+        target = self.args.out / "net_best.pt"
+        try:
+            torch.load(target)
+        except Exception:                                # torch meldet kaputte Dateien mit verschiedenen Fehlern
+            print("net_best.pt ist unlesbar und wird durch das zuletzt gespeicherte Netz ersetzt.")
+            save_net({"settings": self.net.settings, "weights": self.net.state_dict()}, target)
+
+
+def save_net(content, target):
+    """Erst fertig schreiben, dann umbenennen. So bleibt bei Abbruch oder vollem Laufwerk die alte Datei heil."""
+    unfinished = target.with_suffix(".tmp")
+    torch.save(content, unfinished)
+    unfinished.replace(target)
 
 
 def advantages(rewards, values):
@@ -232,7 +260,7 @@ def main():
                 mean = sum(recent) / len(recent)
                 best_before = max((row["mean_reward"] for row in trainer.history), default=-math.inf)
                 if mean > best_before:                                # bestes Netz nach dem Schnitt, nicht nach Glück
-                    torch.save({"settings": trainer.net.settings, "weights": player}, args.out / "net_best.pt")
+                    save_net({"settings": trainer.net.settings, "weights": player}, args.out / "net_best.pt")
                 trainer.history.append({"round": number, "net_reward": average(games), "mean_reward": mean, "change": change,
                                         "net_three_stars": sum(game["stars"] == 3 for game in games),
                                         "net_percent": sorted(game["destruction"] for game in games)})
