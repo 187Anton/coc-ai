@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+# improve.py - Das Netz wird aus seinen EIGENEN Kämpfen besser, ohne Vorbild.
+#
+# WARUM? learn.py macht Anton nach. Damit wird die KI höchstens so gut wie Antons Angriff mit
+# kleinen Fehlern. Um besser zu werden, muss sie selbst herausfinden, was gut und was schlecht war.
+# Das nennt man "bestärkendes Lernen" (Reinforcement Learning). Dieses Verfahren hier heißt PPO.
+#
+# ZWEI NETZE
+#   Spieler:   das Netz aus learn.py. Es wählt die Aktionen.
+#   Kritiker:  schaut auf die Lage und schätzt, wie viel Belohnung bis zum Ende noch kommt.
+#
+# ABLAUF EINER RUNDE
+#   1. Der Spieler macht viele Kämpfe. Er würfelt dabei ein wenig, also läuft jeder Kampf anders.
+#   2. Für jede Aktion wird gefragt: Lief es danach BESSER oder SCHLECHTER, als der Kritiker
+#      vorher erwartet hat? Diese Differenz heißt "Vorteil".
+#      Beispiel: Der Kritiker erwartet noch 40 %. Nach dem Frostzauber kommen 48 %. Vorteil: +8 %.
+#   3. Aktionen mit positivem Vorteil werden etwas wahrscheinlicher, die mit negativem seltener.
+#   4. Der Kritiker lernt aus denselben Kämpfen, besser zu schätzen.
+#
+# WARUM NUR KLEINE SCHRITTE? 120 Kämpfe sind wenig, Glück und Pech verfälschen das Bild. Deshalb darf
+# sich der Spieler pro Runde nur wenig ändern (CLIP und MAX_CHANGE). Sonst verlernt er in einer
+# schlechten Runde alles.
+#
+# WORAUF ACHTEN? Auf die Spalte "Schnitt": die Belohnung im Mittel der letzten 5 Runden. Einzelne Runden
+# schwanken. Hier geht es langsam voran, das Netz braucht viele Runden.
+#
+# Aufruf im Codespace (nach learn.py):
+#     .venv/bin/python training/improve.py --start results/training/learn3 --out results/training/improve1
+# Abbrechen mit Strg+C. Weiter mit demselben Befehl plus --resume.
+
+import argparse
+import copy
+import json
+import math
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+from torch.nn import functional as F
+
+from engine_live import Engine
+from lalo_env import REPO
+from learn import Trainer, average, free_memory, summary
+from policy import LaloNet
+
+LOOKBACK = 0.97       # Wie weit zurück bekommt eine Aktion Lob oder Tadel? 0,97 = rund 33 Entscheidungen
+CLIP = 0.15           # Ist eine Aktion schon 15 % wahrscheinlicher geworden, treibt das Lernen sie nicht weiter an
+MAX_CHANGE = 0.03     # Hat sich der Spieler insgesamt so stark verändert, ist für diese Runde Schluss
+WARM_UP = 2           # In den ersten Runden lernt nur der Kritiker. Vorher wären seine Urteile wertlos.
+CURIOSITY = 0.002     # Kleine Belohnung fürs Ausprobieren, damit das Netz nicht zu früh starr wird
+AVERAGE_ROUNDS = 5    # Über so viele Runden wird die Spalte "Schnitt" gemittelt
+
+
+class Improver(Trainer):
+    """Benutzt das parallele Spielen, Mitschreiben und Speichern der Aufnahmen aus learn.py."""
+
+    def __init__(self, engine, args):
+        super().__init__(engine, args)
+        saved = torch.load((args.out if args.resume else args.start) / ("improve.pt" if args.resume else "net_best.pt"))
+        if saved["settings"] != self.net.settings:
+            raise SystemExit("Dieses Netz passt nicht zur jetzigen Umgebung. Bitte erst mit learn.py neu lernen.")
+        self.net.load_state_dict(saved["weights"])
+        # Der Kritiker ist gleich aufgebaut, hat aber nur EINEN Ausgang: die geschätzte Belohnung.
+        self.critic = LaloNet(**{**self.net.settings, "cards": 1})
+        self.optimizer = torch.optim.Adam(self.net.parameters(), lr=args.rate)
+        self.critic_optimizer = torch.optim.Adam(self.critic.parameters(), lr=1e-3)
+        kinds = [card["kind"] for card in self.env.cards]
+        self.needs_cell = torch.tensor([kind not in ("wait", "hero_ability") for kind in kinds])
+        self.allowed = torch.from_numpy(np.stack([self.env.cell_mask(number) for number in range(len(kinds))]))
+        if args.resume:
+            self.critic.load_state_dict(saved["critic"])
+            self.optimizer.load_state_dict(saved["optimizer"])
+            self.critic_optimizer.load_state_dict(saved["critic_optimizer"])
+            self.history = json.loads((args.out / "history.json").read_text(encoding="utf-8"))
+        else:                                            # Eingang vom Spieler übernehmen: Der sieht schon sinnvoll
+            theirs, own = self.net.state_dict(), self.critic.state_dict()
+            self.critic.load_state_dict({key: theirs[key] if theirs[key].shape == value.shape else value
+                                         for key, value in own.items()})
+
+    # --- Spielen --------------------------------------------------------
+    def value(self, maps, numbers):
+        """Schätzung des Kritikers: Wie viel Belohnung kommt ab hier noch?"""
+        return self.critic.card_head(self.critic.look(maps, numbers)[0])[:, 0]
+
+    def own_job(self):
+        """Ein Kampf des Spielers. Für jede Aktion wird der Vorteil gleich mit ausgerechnet."""
+        seed = self.rng.randrange(2 ** 31)
+        generator, rng = torch.Generator().manual_seed(seed), np.random.default_rng(seed)
+
+        def job(env):
+            observation, rows, kept, values, rewards = env.reset(), [], [], [], []
+            while not env.done:
+                with torch.inference_mode():
+                    values.append(float(self.value(torch.from_numpy(observation["map"])[None],
+                                                   torch.from_numpy(observation["numbers"])[None])))
+                action = self.net.choose(observation, env, generator, self.args.temperature)
+                before = len(rows)
+                self._write_down(rows, rng, env, observation, *action)
+                kept.append(len(rows) > before)          # Vom Warten wird nur ein Teil aufgeschrieben
+                observation, reward, _, info = env.step(action)
+                rewards.append(reward)
+            game = self._tag({**info, "reward": round(sum(rewards), 2), "actions": list(env.actions)}, "Netz")
+            gains = advantages(rewards, values)
+            kept = np.array(kept)
+            targets = gains + np.array(values, dtype=np.float32)      # das hätte der Kritiker schätzen sollen
+            return game, (*self._to_lesson(rows), torch.from_numpy(gains[kept]), torch.from_numpy(targets[kept]))
+        return job
+
+    # --- Lernen ---------------------------------------------------------
+    def chances(self, maps, numbers, card_masks, cards, cells):
+        """Wie wahrscheinlich ist genau diese Aktion (als Logarithmus)? Und wie sehr streut die Kartenwahl?"""
+        heat = self.args.temperature                     # so wie beim Spielen gewürfelt wurde
+        look, fields = self.net.look(maps, numbers)
+        card_chances = F.log_softmax(self.net.card_scores(look, card_masks) / heat, dim=1)
+        spread = -(card_chances.exp() * card_chances.masked_fill(~card_masks, 0)).sum(1)
+        chance = card_chances.gather(1, cards[:, None])[:, 0]
+        placed = self.needs_cell[cards]
+        if placed.any():
+            scores = self.net.cell_scores(look[placed], fields[placed], cards[placed], self.allowed[cards[placed]])
+            cell_chances = F.log_softmax(scores / heat, dim=1).gather(1, cells[placed][:, None])[:, 0]
+            chance = chance.index_add(0, placed.nonzero()[:, 0], cell_chances)
+        return chance, spread
+
+    def improve(self, lessons, train_player):
+        """Aus den Kämpfen einer Runde lernen. Gibt zurück, wie stark sich der Spieler verändert hat."""
+        packed, *columns = zip(*lessons)
+        packed = [item for lesson in packed for item in lesson]
+        numbers, card_masks, cards, cells, weights, gains, targets = (torch.cat(column) for column in columns)
+        weights = weights.float()
+        # Auf eine einheitliche Größe bringen: Durchschnitt 0, Streuung 1
+        mean = (gains * weights).sum() / weights.sum()
+        gains = (gains - mean) / (((gains - mean) ** 2 * weights).sum() / weights.sum()).sqrt().clamp(min=1e-6)
+        torch.set_num_threads(self.args.workers)
+
+        def batches(size):
+            for batch in torch.randperm(len(cards)).split(size):
+                yield batch, self._unpack([packed[number] for number in batch.tolist()])
+
+        # Der Kritiker
+        for _ in range(2 if train_player else 4):
+            for batch, maps in batches(64):
+                error = (self.value(maps, numbers[batch]) - targets[batch]) ** 2
+                loss = (error * weights[batch]).sum() / weights[batch].sum()
+                self.critic_optimizer.zero_grad()
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(self.critic.parameters(), 1.0)
+                self.critic_optimizer.step()
+        if not train_player:
+            return 0.0
+
+        # Der Spieler. Zuerst festhalten, wie wahrscheinlich jede Aktion VOR dem Lernen war.
+        old = torch.empty(len(cards))
+        with torch.no_grad():
+            for batch, maps in batches(256):
+                old[batch] = self.chances(maps, numbers[batch], card_masks[batch], cards[batch], cells[batch])[0]
+        changes = []
+        for batch, maps in (item for _ in range(self.args.epochs) for item in batches(256)):
+            chance, spread = self.chances(maps, numbers[batch], card_masks[batch], cards[batch], cells[batch])
+            difference = chance - old[batch]
+            ratio = difference.exp()                 # 1,1 = die Aktion ist jetzt 10 % wahrscheinlicher
+            gain = torch.minimum(ratio * gains[batch], ratio.clamp(1 - CLIP, 1 + CLIP) * gains[batch])
+            loss = -((gain + CURIOSITY * spread) * weights[batch]).sum() / weights[batch].sum()
+            self.optimizer.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(self.net.parameters(), 0.5)
+            self.optimizer.step()
+            changes.append(float(((ratio - 1 - difference) * weights[batch]).detach().sum() / weights[batch].sum()))
+            if len(changes) >= 10 and sum(changes[-10:]) / 10 > MAX_CHANGE:
+                break                                    # weit genug verändert, erst wieder neue Kämpfe spielen
+        return sum(changes[-10:]) / len(changes[-10:])
+
+    # --- Speichern --------------------------------------------------------
+    def save_state(self):
+        # Erst fertig schreiben, dann umbenennen: So ist die Datei auch nach einem Abbruch nie halb
+        target = self.args.out / "improve.pt"
+        torch.save({"settings": self.net.settings, "weights": self.net.state_dict(), "critic": self.critic.state_dict(),
+                    "optimizer": self.optimizer.state_dict(),
+                    "critic_optimizer": self.critic_optimizer.state_dict()}, target.with_suffix(".tmp"))
+        target.with_suffix(".tmp").replace(target)
+        (self.args.out / "history.json").write_text(json.dumps(self.history, indent=1), encoding="utf-8")
+
+
+def advantages(rewards, values):
+    """Vorteil jeder Aktion: War das Ergebnis danach besser oder schlechter als erwartet?
+
+    Gerechnet wird von hinten nach vorn. So bekommt eine Aktion auch Lob für Prozente, die erst
+    einige Sekunden später fallen. Je weiter weg, desto weniger zählt es (LOOKBACK)."""
+    gains, later = np.zeros(len(rewards), dtype=np.float32), 0.0
+    for step in reversed(range(len(rewards))):
+        next_value = values[step + 1] if step + 1 < len(values) else 0.0     # nach dem Ende kommt nichts mehr
+        surprise = rewards[step] + next_value - values[step]
+        later = surprise + LOOKBACK * later
+        gains[step] = later
+    return gains
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Das Netz aus eigenen Kämpfen verbessern")
+    parser.add_argument("--start", type=Path, default=REPO / "results/training/learn3", help="Ordner von learn.py")
+    parser.add_argument("--out", type=Path, default=REPO / "results/training/improve1")
+    parser.add_argument("--minutes", type=float, default=120, help="Danach wird keine neue Runde mehr begonnen")
+    parser.add_argument("--games", type=int, default=120, help="Kämpfe pro Runde")
+    parser.add_argument("--epochs", type=int, default=4, help="Wie oft pro Runde höchstens aus denselben Kämpfen gelernt wird")
+    parser.add_argument("--rate", type=float, default=3e-4, help="Schrittweite beim Lernen")
+    parser.add_argument("--temperature", type=float, default=0.7, help="Wie viel das Netz würfelt (1 = viel)")
+    parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--resume", action="store_true", help="Letzten Stand weiterlernen")
+    args = parser.parse_args()
+    if not args.resume and (args.out / "improve.pt").exists():
+        raise SystemExit(f"In {args.out} liegt schon ein Lauf. Weiterlernen mit --resume, "
+                         "oder mit --out einen neuen Ordner angeben.")
+    if not args.resume and not (args.start / "net_best.pt").exists():
+        raise SystemExit(f"In {args.start} liegt kein gelerntes Netz. Bitte zuerst learn.py laufen lassen.")
+    args.out.mkdir(parents=True, exist_ok=True)
+    started = time.perf_counter()
+
+    with Engine(workers=args.workers) as engine:
+        trainer = Improver(engine, args)
+        trainer.rng.seed(args.seed + len(trainer.history))            # nach --resume neue Zufallszahlen
+        best_game = None
+        print("\nRunde | Netz (spielt allein)                        | Schnitt | Änderung | RAM frei | Minuten")
+        try:
+            while (time.perf_counter() - started) / 60 < args.minutes:
+                number = len(trainer.history) + 1
+                player = copy.deepcopy(trainer.net.state_dict())      # der Stand, der gleich spielt
+                played = trainer.play_all([trainer.own_job() for _ in range(args.games)])
+                games = [game for game, _ in played]
+                change = trainer.improve([lesson for _, lesson in played], train_player=number > WARM_UP)
+                recent = [row["net_reward"] for row in trainer.history[-AVERAGE_ROUNDS + 1:]] + [average(games)]
+                mean = sum(recent) / len(recent)
+                best_before = max((row["mean_reward"] for row in trainer.history), default=-math.inf)
+                if mean > best_before:                                # bestes Netz nach dem Schnitt, nicht nach Glück
+                    torch.save({"settings": trainer.net.settings, "weights": player}, args.out / "net_best.pt")
+                trainer.history.append({"round": number, "net_reward": average(games), "mean_reward": mean, "change": change,
+                                        "net_three_stars": sum(game["stars"] == 3 for game in games),
+                                        "net_percent": sorted(game["destruction"] for game in games)})
+                trainer.save_state()
+                best = max(games, key=lambda game: (game["reward"], -game["tick"]))
+                if best_game is None or (best["reward"], -best["tick"]) > (best_game["reward"], -best_game["tick"]):
+                    best_game = best
+                print(f"{number:5} | {summary(games)}, {average(games):.2f} | {mean:7.3f} "
+                      f"| {'Kritiker' if number <= WARM_UP else f'{change:8.4f}'} | {free_memory():5.1f} GB "
+                      f"| {(time.perf_counter() - started) / 60:.0f}", flush=True)
+        except KeyboardInterrupt:
+            print("\nAbgebrochen. Der Stand der letzten fertigen Runde ist gespeichert.")
+            return
+        if best_game:
+            trainer.save_replay(best_game, "best_net_replay.json")
+    print(f"\nGespeichert in {args.out}. Bester Kampf zum Ansehen im Playground: best_net_replay.json")
+
+
+if __name__ == "__main__":
+    main()
