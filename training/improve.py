@@ -39,9 +39,9 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
+from learn import Trainer, average, free_memory, summary   # zuerst: macht den Ordner attack/ bekannt
 from engine_live import Engine
 from lalo_env import REPO
-from learn import Trainer, average, free_memory, summary
 from policy import LaloNet
 
 LOOKBACK = 0.97       # Wie weit zurück bekommt eine Aktion Lob oder Tadel? 0,97 = rund 33 Entscheidungen
