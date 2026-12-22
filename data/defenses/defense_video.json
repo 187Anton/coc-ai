@@ -33,6 +33,10 @@
     }
   ],
   "placements": {
+    "188": {
+      "id": "Rocket Artillery Tower",
+      "levels": [1, 1, 1]
+    },
     "15": {
       "id": "Archer Queen",
       "level": 110
