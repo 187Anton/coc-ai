@@ -51,6 +51,19 @@ def ticks(seconds: float) -> int:
     return round(seconds * TICKS_PER_SECOND)
 
 
+def without_docker_log(command: list) -> list:
+    """Docker verbieten, die Antworten der Engine mitzuschreiben.
+
+    Ohne Angabe legt Docker alles, was ein Container ausgibt, zusätzlich in einer Protokolldatei ab
+    (/var/lib/docker/containers/...). Die Engine schickt bei jedem Schritt den ganzen Zustand, das sind
+    beim Lernen mehrere GB pro Stunde. Am 22.12. war dadurch der Codespace voll. Wir lesen die Antworten
+    direkt, das Protokoll braucht niemand."""
+    command = [str(part) for part in command]
+    if len(command) > 1 and Path(command[0]).name == "docker" and command[1] == "run":
+        return [*command[:2], "--log-driver", "none", *command[2:]]
+    return command                                  # Engine läuft ohne Docker: nichts zu tun
+
+
 class Engine:
     """Startet die Engine-Worker einmal und baut daraus beliebig viele Kämpfe.
 
@@ -73,7 +86,8 @@ class Engine:
         bundle = serve.PREPARED_BUNDLE if serve.ready_bundle(serve.PREPARED_BUNDLE) else None
         runtime = serve.DEFAULT_BIONIC if bundle and serve.DEFAULT_BIONIC.is_file() else None
         command = serve.linux_worker_command(archive=runtime, bundle=bundle)
-        self.pool = self.resources.enter_context(serve.ReplayPool(self.workers, worker_command=command))
+        self.pool = self.resources.enter_context(
+            serve.ReplayPool(self.workers, worker_command=without_docker_log(command)))
         return self
 
     def __exit__(self, *errors):
