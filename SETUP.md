@@ -1,6 +1,6 @@
 # SETUP – COC-KI Entwicklungsumgebung
 
-Stand: 20.12.2026 · Engine: [clash-battle-engine](https://github.com/NathanNT/clash-battle-engine) · Spielversion 19.32.4
+Stand: 22.12.2026 · Engine: private Squads-Fork · Spielversion 19.32.4
 
 ## Überblick: Was liegt wo?
 
@@ -47,7 +47,9 @@ Verbrauch prüfen: [github.com/settings/billing](https://github.com/settings/bil
 ## Neu aufsetzen (falls der Codespace gelöscht wurde)
 
 ### 1. Codespace erstellen
-Im Repo `coc-ai`: **Code → Codespaces → Create codespace on main**. Die `.devcontainer/devcontainer.json` baut automatisch: Python 3.12, Docker (mit `"moby": false`, weil Debian trixie) und klont die Engine nach `/workspaces/clash-battle-engine`.
+Den Branch mit der aktualisierten Devcontainer-Konfiguration auswählen. Beim Erstellen den Lesezugriff auf die private Squads-Fork erlauben. Das Setup installiert Python 3.12 und Docker und klont die Fork nach `/workspaces/clash-battle-engine`. Ein vorhandenes Engine-Verzeichnis bleibt unverändert. Bei einem abweichenden Git-Ursprung stoppt das Skript mit einem Hinweis.
+
+Bei einem bestehenden Codespace zunächst mit `git -C /workspaces/clash-battle-engine remote get-url origin` prüfen, welche Engine verwendet wird. Lokale Änderungen, APK und Laufzeitarchiv vor einem Wechsel separat sichern. Der Editor funktioniert unabhängig davon.
 
 Prüfen:
 ```sh

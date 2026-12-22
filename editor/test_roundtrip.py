@@ -1,0 +1,46 @@
+"""Integration test: browser export -> Squads home_village -> original coordinates."""
+import json
+import sys
+import unittest
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+ENGINE = ROOT.parent / "clash-battle-engine"
+sys.path.insert(0, str(ENGINE / "tools/village-viewer"))
+from village_editor import home_village
+
+
+def positions(objects):
+    return [(o["data"]["global_id"], o["x"], o["y"]) for o in objects]
+
+
+class EditorTest(unittest.TestCase):
+    def test_roundtrip(self):
+        samples = sorted((ENGINE / "examples/villages").glob("th19-*.json"))
+        self.assertGreaterEqual(len(samples), 2)
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            page = browser.new_page()
+            page.goto((ROOT / "editor/index.html").as_uri())
+            for path in [*samples, ROOT / "meine_basis_max.json"]:
+                with self.subTest(path=path):
+                    page.reload()
+                    page.set_input_files("#json", path)
+                    page.wait_for_function("items.length > 0", timeout=5000)
+                    with page.expect_download(timeout=5000) as export:
+                        page.click("#export")
+                    doc = json.loads(export.value.path().read_bytes())
+                    objects = home_village(doc, 19)["village"]["layout"]["objects"]
+                    original = json.loads(path.read_bytes())
+                    if path in samples:
+                        self.assertEqual(positions(objects), positions(
+                            original["village"]["layout"]["objects"]))
+                    else:
+                        self.assertEqual(doc, original)
+            browser.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

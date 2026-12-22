@@ -1,0 +1,863 @@
+<!doctype html>
+<html lang="de">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>COC-AI · Layout-Editor</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #101519;
+      color: #f2f5f4;
+      font:
+        14px/1.45 system-ui,
+        sans-serif;
+      --mint: #7ce6bc;
+      --line: #354047;
+    }
+    header,
+    footer,
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    header {
+      padding: 14px 3%;
+      background: #192126;
+      border-bottom: 1px solid var(--line);
+    }
+    strong {
+      font-size: 17px;
+      letter-spacing: -0.4px;
+    }
+    strong span,
+    output,
+    b {
+      color: var(--mint);
+    }
+    button,
+    input,
+    select {
+      background: #242e35;
+      color: inherit;
+      border: 1px solid #404d55;
+      border-radius: 8px;
+      padding: 9px 12px;
+      font: inherit;
+      min-width: 0;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button:hover {
+      border-color: var(--mint);
+    }
+    button:disabled {
+      opacity: 0.42;
+      cursor: default;
+    }
+    .primary,
+    .on {
+      background: var(--mint);
+      color: #08261d;
+      border-color: transparent;
+      font-weight: 650;
+    }
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 318px;
+      max-width: 1390px;
+      gap: 22px;
+      margin: 18px auto;
+      padding: 0 3%;
+    }
+    section,
+    aside {
+      min-width: 0;
+    }
+    aside {
+      background: #192126;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    h2 {
+      font-size: 15px;
+      margin: 0;
+    }
+    small,
+    p,
+    footer {
+      font-size: 13px;
+      color: #afc0c6;
+      margin: 0;
+    }
+    .grow {
+      flex: 1;
+    }
+    canvas {
+      display: block;
+      width: min(100%, max(400px, calc(100vh - 225px)));
+      margin: auto;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    #stage {
+      background: #0b1014;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      margin: 12px 0;
+      overflow: auto;
+    }
+    #list {
+      overflow: auto;
+      min-height: 180px;
+      height: calc(100vh - 500px);
+      flex: auto;
+    }
+    #list button {
+      display: flex;
+      align-items: center;
+      width: 100%;
+      text-align: left;
+      gap: 9px;
+      padding: 8px;
+      background: transparent;
+      border-color: transparent;
+      border-bottom-color: #30393e;
+      border-radius: 5px;
+    }
+    #list button.active {
+      background: #263f3b;
+      border-color: #528578;
+    }
+    i {
+      border-radius: 3px;
+      width: 10px;
+      height: 10px;
+      display: inline-block;
+    }
+    input[type="range"] {
+      accent-color: var(--mint);
+      padding: 0;
+      width: 85px;
+    }
+    #msg {
+      min-height: 24px;
+      color: #ffd88c;
+      margin-top: 8px;
+    }
+    #hint {
+      font-weight: 550;
+      margin: 0 0 6px;
+    }
+    hr {
+      border: 0;
+      border-top: 1px solid var(--line);
+      width: 100%;
+      margin: 1px 0;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 850px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+      #list {
+        height: 250px;
+      }
+      header strong {
+        width: 100%;
+      }
+    }
+  </style>
+  <header>
+    <strong><span>COC-AI</span>　Layout-Editor</strong
+    ><small class="grow">RH19　/　44 × 44</small> <button id="new">Neu</button
+    ><button id="open">JSON öffnen</button
+    ><button id="photo">Screenshot laden</button>
+    <button id="save">Entwurf sichern</button
+    ><button class="primary" id="export">JSON exportieren ↓</button>
+  </header>
+  <input
+    hidden
+    type="file"
+    id="file"
+    accept="image/png,image/jpeg,image/webp"
+  />
+  <input hidden type="file" id="json" accept=".json" />
+  <main>
+    <section>
+      <div class="row">
+        <button id="undo">↶ Zurück</button><button id="redo">↷</button>
+        <button id="wall">Mauer</button><button id="erase">Radierer</button>
+        <div class="grow"></div>
+        <button id="cal" hidden>Ecken ändern</button> <small>Bild</small
+        ><input
+          type="range"
+          id="opacity"
+          aria-label="Bilddeckkraft"
+          value="82"
+        />
+        <select id="zoom" aria-label="Zoom">
+          <option value="1">100 %</option>
+          <option value="1.5">150 %</option>
+          <option value="2">200 %</option>
+          <option value="3">300 %</option>
+        </select>
+      </div>
+      <div id="msg" role="status"></div>
+      <div id="stage">
+        <canvas id="grid" width="1320" height="1320"></canvas>
+      </div>
+      <footer>
+        <output id="xy">X –　Y –</output><span class="grow"></span
+        ><span id="counts"></span>
+      </footer>
+    </section>
+    <aside>
+      <input
+        id="name"
+        aria-label="Name der Basis"
+        maxlength="64"
+        value="RH19 – Basis 01"
+      />
+      <div>
+        <div id="hint"></div>
+        <p id="help"></p>
+      </div>
+      <div id="caltools" hidden class="row">
+        <button id="retry">Neu markieren</button
+        ><button id="cancel">Abbrechen</button>
+      </div>
+      <hr />
+      <h2>Gebäude & Fallen</h2>
+      <input
+        type="search"
+        id="search"
+        placeholder="Suchen, z. B. Inferno"
+        aria-label="Gebäude suchen"
+      />
+      <div class="row">
+        <select id="group" class="grow">
+          <option value="">Alle Kategorien</option>
+          <option value="defense">Verteidigung</option>
+          <option value="trap">Fallen</option>
+          <option value="army">Armee</option>
+          <option value="resource">Ressourcen</option>
+          <option value="other">Sonstige</option>
+        </select>
+        <label
+          >Lvl <input id="level" type="number" min="1" style="width: 63px"
+        /></label>
+      </div>
+      <div id="list"></div>
+      <hr />
+      <p>
+        Neue Objekte starten auf RH19-Maximallevel. Rechtsklick entfernt ein
+        Objekt. Ziehen zeichnet Mauerlinien.
+      </p>
+      <p>
+        Der Entwurf enthält auch das Bild. Der JSON-Export enthält nur die
+        platzierten Objekte.
+      </p>
+    </aside>
+  </main>
+  <script id="catalogue" type="application/json">{"Army Camp":{"w":4,"h":4,"group":"army","level":14,"gid":1000000},"Town Hall":{"w":4,"h":4,"group":"hall","level":19,"gid":1000001},"Elixir Collector":{"w":3,"h":3,"group":"resource","level":18,"gid":1000002},"Elixir Storage":{"w":3,"h":3,"group":"resource","level":20,"gid":1000003},"Gold Mine":{"w":3,"h":3,"group":"resource","level":18,"gid":1000004},"Gold Storage":{"w":3,"h":3,"group":"resource","level":20,"gid":1000005},"Barracks":{"w":3,"h":3,"group":"army","level":19,"gid":1000006},"Laboratory":{"w":3,"h":3,"group":"army","level":17,"gid":1000007},"Cannon":{"w":3,"h":3,"group":"defense","level":21,"gid":1000008},"Archer Tower":{"w":3,"h":3,"group":"defense","level":21,"gid":1000009},"Wall":{"w":1,"h":1,"group":"wall","level":20,"gid":1000010},"Wizard Tower":{"w":3,"h":3,"group":"defense","level":17,"gid":1000011},"Air Defense":{"w":3,"h":3,"group":"defense","level":17,"gid":1000012},"Mortar":{"w":3,"h":3,"group":"defense","level":18,"gid":1000013},"Clan Castle":{"w":3,"h":3,"group":"army","level":15,"gid":1000014},"Builders Hut":{"w":2,"h":2,"group":"other","level":9,"gid":1000015},"Hidden Tesla":{"w":2,"h":2,"group":"defense","level":18,"gid":1000019},"Spell Factory":{"w":3,"h":3,"group":"army","level":10,"gid":1000020},"X-Bow":{"w":3,"h":3,"group":"defense","level":14,"gid":1000021},"Barbarian King Altar":{"w":3,"h":3,"group":"other","level":1,"gid":1000022},"Dark Elixir Drill":{"w":3,"h":3,"group":"resource","level":12,"gid":1000023},"Dark Elixir Storage":{"w":3,"h":3,"group":"resource","level":14,"gid":1000024},"Archer Queen Altar":{"w":3,"h":3,"group":"other","level":1,"gid":1000025},"Dark Barracks":{"w":3,"h":3,"group":"army","level":13,"gid":1000026},"Inferno Tower":{"w":2,"h":2,"group":"defense","level":12,"gid":1000027},"Air Sweeper":{"w":2,"h":2,"group":"defense","level":7,"gid":1000028},"Dark Spell Factory":{"w":3,"h":3,"group":"army","level":8,"gid":1000029},"Grand Warden Altar":{"w":3,"h":3,"group":"other","level":1,"gid":1000030},"Eagle Artillery":{"w":4,"h":4,"group":"defense","level":7,"gid":1000031},"Bomb Tower":{"w":3,"h":3,"group":"defense","level":13,"gid":1000032},"Siege Workshop":{"w":4,"h":4,"group":"army","level":9,"gid":1000059},"BOBs Hut":{"w":2,"h":2,"group":"other","level":1,"gid":1000064},"Royal Champion Altar":{"w":3,"h":3,"group":"other","level":1,"gid":1000066},"Scattershot":{"w":3,"h":3,"group":"defense","level":7,"gid":1000067},"Pet House":{"w":3,"h":3,"group":"army","level":12,"gid":1000068},"Blacksmith":{"w":3,"h":3,"group":"army","level":10,"gid":1000070},"Hero Hall":{"w":4,"h":4,"group":"army","level":13,"gid":1000071},"Spell Tower":{"w":2,"h":2,"group":"defense","level":4,"gid":1000072},"Monolith":{"w":3,"h":3,"group":"defense","level":5,"gid":1000077},"Multi Gear Tower":{"w":3,"h":3,"group":"defense","level":4,"gid":1000079},"Multi Archer Tower":{"w":3,"h":3,"group":"defense","level":5,"gid":1000084},"Ricochet Cannon":{"w":3,"h":3,"group":"defense","level":5,"gid":1000085},"Revenge Tower":{"w":3,"h":3,"group":"defense","level":2,"gid":1000086},"Firespitter":{"w":3,"h":3,"group":"defense","level":3,"gid":1000089},"Helper Hut":{"w":3,"h":3,"group":"other","level":1,"gid":1000093},"Crafting Station":{"w":3,"h":3,"group":"defense","level":1,"gid":1000097},"Super Wizard Tower":{"w":3,"h":3,"group":"defense","level":2,"gid":1000102},"Guardian Building":{"w":3,"h":3,"group":"army","level":1,"gid":1000105},"Squad Barracks":{"w":3,"h":3,"group":"army","level":12,"gid":1000106},"Spiky Tower":{"w":3,"h":3,"group":"defense","level":2,"gid":1000107},"Firecracker Tower":{"w":3,"h":3,"group":"defense","level":2,"gid":1000108},"Bomb":{"w":1,"h":1,"group":"trap","level":14,"gid":12000000},"Spring Trap":{"w":1,"h":1,"group":"trap","level":14,"gid":12000001},"Giant Bomb":{"w":2,"h":2,"group":"trap","level":12,"gid":12000002},"Air Bomb":{"w":1,"h":1,"group":"trap","level":14,"gid":12000005},"Seeking Air Mine":{"w":1,"h":1,"group":"trap","level":8,"gid":12000006},"Skeleton Trap":{"w":1,"h":1,"group":"trap","level":6,"gid":12000008},"Tornado Trap":{"w":1,"h":1,"group":"trap","level":3,"gid":12000016},"Giga Bomb":{"w":2,"h":2,"group":"trap","level":4,"gid":12000020},"EmptyHeroFlag":{"w":2,"h":2,"group":"other","level":1,"gid":94000000}}</script>
+  <script>
+    "use strict";
+    const $ = (id) => document.getElementById(id),
+      palette = JSON.parse($("catalogue").textContent);
+    const hall = "Town Hall",
+      N = 44,
+      T = 30,
+      S = N * T,
+      canvas = $("grid"),
+      ctx = canvas.getContext("2d");
+    const colors = {
+      hall: "#ffd06f",
+      defense: "#f29980",
+      resource: "#b8a2ff",
+      trap: "#ff89b8",
+      army: "#81baff",
+      wall: "#c0d0da",
+      other: "#81dfba",
+    };
+    const labels = {
+      "Town Hall": "RH",
+      EmptyHeroFlag: "Flagge",
+      Wall: "Mauer",
+      "Air Defense": "Luftabwehr",
+      "Clan Castle": "Clanburg",
+      "Hidden Tesla": "Tesla",
+      "Inferno Tower": "Infernoturm",
+      "X-Bow": "X-Bogen",
+    };
+    const FORMAT = "clash-playground-village";
+    let items = [],
+      tool = hall,
+      historyBack = [],
+      future = [],
+      hover = null,
+      drag = null,
+      photo = null,
+      points = [],
+      background = null,
+      calibrating = false,
+      dirty = false;
+    function status(s) {
+      $("msg").textContent = s;
+    }
+    function choose(k) {
+      tool = k;
+      const p = palette[k];
+      $("level").disabled = !p || k === hall;
+      $("level").max = p?.level || 1;
+      $("level").value = p?.level || 1;
+      $("wall").classList.toggle("on", k === "Wall");
+      $("erase").classList.toggle("on", !k);
+      list();
+      draw();
+    }
+    function list() {
+      const q = $("search").value.toLowerCase(),
+        g = $("group").value;
+      $("list").replaceChildren();
+      for (const k of Object.keys(palette).sort((a, b) =>
+        a === hall ? -1 : b === hall ? 1 : a.localeCompare(b),
+      )) {
+        const p = palette[k];
+        if (
+          (g && p.group !== g) ||
+          !(k + " " + (labels[k] || "")).toLowerCase().includes(q)
+        )
+          continue;
+        const btn = document.createElement("button");
+        btn.className = tool === k ? "active" : "";
+        const dot = document.createElement("i");
+        dot.style.background = colors[p.group];
+        const label = document.createElement("span");
+        label.className = "grow";
+        label.textContent = k;
+        const size = document.createElement("small");
+        size.textContent = p.w + "×" + p.h;
+        btn.append(dot, label, size);
+        btn.onclick = () => choose(k);
+        $("list").append(btn);
+      }
+    }
+    function contains(i, x, y) {
+      const p = palette[i.key];
+      return x >= i.x && y >= i.y && x < i.x + p.w && y < i.y + p.h;
+    }
+    function check(arr, complete = false) {
+      const used = new Set();
+      let halls = 0;
+      for (const { key, x, y, level } of arr) {
+        if (
+          !Object.hasOwn(palette, key) ||
+          ![x, y, level].every(Number.isInteger)
+        )
+          throw Error("Unbekanntes Objekt oder ungültige Koordinaten.");
+        const p = palette[key];
+        if (
+          x < 0 ||
+          y < 0 ||
+          x + p.w > N ||
+          y + p.h > N ||
+          level < 1 ||
+          level > p.level
+        )
+          throw Error(
+            key + " liegt außerhalb des Rasters oder hat ein ungültiges Level.",
+          );
+        if (key === hall && (level !== 19 || ++halls > 1))
+          throw Error("Nur ein Rathaus auf Level 19 ist möglich.");
+        for (let u = x; u < x + p.w; u++)
+          for (let v = y; v < y + p.h; v++) {
+            const cell = u * N + v;
+            if (used.has(cell))
+              throw Error("Feld bereits belegt bei " + u + " / " + v);
+            used.add(cell);
+          }
+      }
+      if (complete && !halls) throw Error("Für den Export fehlt das Rathaus.");
+    }
+    function change(next) {
+      try {
+        check(next);
+      } catch (e) {
+        status(e.message);
+        return;
+      }
+      historyBack.push(items);
+      if (historyBack.length > 120) historyBack.shift();
+      items = next;
+      future = [];
+      dirty = true;
+      status("");
+      draw();
+    }
+    function line(a, b) {
+      let dx = b.x - a.x,
+        dy = b.y - a.y;
+      if (Math.abs(dx) >= Math.abs(dy)) dy = 0;
+      else dx = 0;
+      return Array.from({ length: Math.abs(dx + dy) + 1 }, (_, i) => ({
+        x: a.x + i * Math.sign(dx),
+        y: a.y + i * Math.sign(dy),
+      }));
+    }
+    function candidates() {
+      if (!hover) return [];
+      return (drag && tool === "Wall" ? line(drag, hover) : [hover]).map(
+        ({ x, y }) => ({ key: tool, x, y, level: $("level").valueAsNumber }),
+      );
+    }
+    function draw() {
+      $("undo").disabled = calibrating || !historyBack.length;
+      $("redo").disabled = calibrating || !future.length;
+      $("caltools").hidden = !calibrating;
+      $("cal").hidden = !photo || calibrating;
+      const walls = items.filter((i) => i.key === "Wall").length,
+        traps = items.filter((i) => palette[i.key].group === "trap").length;
+      $("counts").textContent =
+        items.length -
+        walls -
+        traps +
+        " Gebäude / Flaggen　·　" +
+        walls +
+        " Mauern　·　" +
+        traps +
+        " Fallen";
+      ctx.fillStyle = "#18282a";
+      ctx.fillRect(0, 0, S, S);
+      if (calibrating) {
+        $("hint").textContent =
+          "Ecke " +
+          (points.length + 1) +
+          " von 4 · " +
+          ["Oben", "Rechts", "Unten", "Links"][points.length];
+        $("help").textContent =
+          "Markiere die äußeren Ecken des bebaubaren Bereichs im Uhrzeigersinn. Den Rand zum Truppenabsetzen auslassen.";
+        const { x, y, w, h } = fit();
+        ctx.drawImage(photo, x, y, w, h);
+        ctx.strokeStyle = "#ffcf5a";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        for (const p of points) ctx.lineTo(p.x, p.y);
+        if (points.length && hover) ctx.lineTo(hover.x, hover.y);
+        ctx.stroke();
+        for (const p of points) {
+          ctx.fillStyle = "#ffcf5a";
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 11, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        return;
+      }
+      $("hint").textContent = tool
+        ? tool + " · " + palette[tool].w + " × " + palette[tool].h
+        : "Radierer";
+      $("help").textContent = background
+        ? "Platziere die Objekte an ihrer linken oberen Rasterecke."
+        : "Lade einen Screenshot oder öffne eine JSON-Datei. Du kannst auch direkt im Raster beginnen.";
+      if (background) {
+        ctx.globalAlpha = $("opacity").value / 100;
+        ctx.drawImage(background, 0, 0);
+        ctx.globalAlpha = 1;
+      }
+      for (let i = 0; i <= N; i++) {
+        ctx.lineWidth = i % 4 ? 1 : 2;
+        ctx.strokeStyle = i % 4 ? "#d4fff526" : "#d4fff554";
+        ctx.beginPath();
+        ctx.moveTo(i * T, 0);
+        ctx.lineTo(i * T, S);
+        ctx.moveTo(0, i * T);
+        ctx.lineTo(S, i * T);
+        ctx.stroke();
+      }
+      for (const i of items) {
+        const p = palette[i.key],
+          x = i.x * T,
+          y = i.y * T,
+          w = p.w * T,
+          h = p.h * T;
+        ctx.fillStyle = colors[p.group];
+        ctx.beginPath();
+        ctx.roundRect(x + 2, y + 2, w - 4, h - 4, 6);
+        ctx.fill();
+        if (i.key !== "Wall") {
+          ctx.textAlign = "center";
+          ctx.fillStyle = "#10191d";
+          ctx.font = "bold 20px system-ui";
+          const short = i.key
+            .split(" ")
+            .map((s) => s.slice(0, 2))
+            .join("");
+          ctx.fillText(
+            p.w === 1 ? i.key[0] : labels[i.key] || short,
+            x + w / 2,
+            y + h / 2 + (h > 40 ? -2 : 7),
+            w - 6,
+          );
+          if (h > 40) {
+            ctx.font = "16px system-ui";
+            ctx.fillText("L" + i.level, x + w / 2, y + h / 2 + 18);
+          }
+        }
+      }
+      ctx.fillStyle = tool ? "#98ffd778" : "#ff58589e";
+      for (const i of candidates())
+        ctx.fillRect(
+          i.x * T,
+          i.y * T,
+          (palette[tool]?.w || 1) * T,
+          (palette[tool]?.h || 1) * T,
+        );
+    }
+    function fit() {
+      const scale = S / Math.max(photo.width, photo.height),
+        w = photo.width * scale,
+        h = photo.height * scale;
+      return { x: (S - w) / 2, y: (S - h) / 2, w, h };
+    }
+    // Project a unit square onto four source corners, sampling the screenshot backwards.
+    function warp() {
+      const [a, b, c, d] = points,
+        sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y }),
+        cross = (a, b) => a.x * b.y - a.y * b.x;
+      for (let i = 0; i < 4; i++) {
+        let u = points[i],
+          v = points[(i + 1) % 4],
+          w = points[(i + 2) % 4];
+        if (cross(sub(v, u), sub(w, v)) < 100)
+          throw Error("Ecken im Uhrzeigersinn ab oben markieren.");
+      }
+      const m = sub(b, c),
+        n = sub(d, c),
+        r = sub(sub(a, b), sub(d, c)),
+        den = cross(m, n),
+        g = cross(r, n) / den,
+        h = cross(m, r) / den;
+      const source = document.createElement("canvas");
+      source.width = source.height = S;
+      const sc = source.getContext("2d"),
+        f = fit();
+      sc.drawImage(photo, f.x, f.y, f.w, f.h);
+      const pixels = sc.getImageData(0, 0, S, S).data,
+        out = sc.createImageData(S, S);
+      for (let y = 0; y < S; y++)
+        for (let x = 0; x < S; x++) {
+          const u = (x + 0.5) / S,
+            v = (y + 0.5) / S,
+            z = 1 + g * u + h * v;
+          const sx = Math.floor(
+            ((1 - u - v) * a.x + (1 + g) * u * b.x + (1 + h) * v * d.x) / z,
+          );
+          const sy = Math.floor(
+            ((1 - u - v) * a.y + (1 + g) * u * b.y + (1 + h) * v * d.y) / z,
+          );
+          const i = 4 * (sy * S + sx),
+            j = 4 * (y * S + x);
+          for (let k = 0; k < 4; k++) out.data[j + k] = pixels[i + k];
+        }
+      sc.putImageData(out, 0, 0);
+      background = source;
+    }
+    function pos(e) {
+      const r = canvas.getBoundingClientRect(),
+        x = ((e.clientX - r.left) * S) / r.width,
+        y = ((e.clientY - r.top) * S) / r.height;
+      if (x < 0 || y < 0 || x >= S || y >= S) return null;
+      return calibrating
+        ? { x, y }
+        : { x: Math.floor(x / T), y: Math.floor(y / T) };
+    }
+    canvas.oncontextmenu = (e) => e.preventDefault();
+    canvas.onpointermove = (e) => {
+      hover = pos(e);
+      if (hover && !calibrating) {
+        const i = items.find((i) => contains(i, hover.x, hover.y));
+        $("xy").textContent =
+          "X " +
+          hover.x +
+          "　Y " +
+          hover.y +
+          (i ? "　" + i.key + " · L" + i.level : "");
+      }
+      draw();
+    };
+    canvas.onpointerleave = () => {
+      if (!drag) {
+        hover = null;
+        draw();
+      }
+    };
+    canvas.onpointerdown = (e) => {
+      hover = pos(e);
+      if (!hover) return;
+      if (calibrating) {
+        const f = fit();
+        if (
+          hover.x < f.x ||
+          hover.y < f.y ||
+          hover.x > f.x + f.w ||
+          hover.y > f.y + f.h
+        )
+          return;
+        points.push(hover);
+        if (points.length === 4) {
+          try {
+            warp();
+            calibrating = false;
+            dirty = true;
+            status(
+              "Raster ausgerichtet. Prüfe die Mauern an allen vier Seiten.",
+            );
+          } catch (err) {
+            points = [];
+            status(err.message);
+          }
+        }
+        hover = null;
+        draw();
+        return;
+      }
+      if (!tool || e.button === 2) {
+        const next = items.filter((i) => !contains(i, hover.x, hover.y));
+        if (next.length !== items.length) change(next);
+        return;
+      }
+      drag = hover;
+      canvas.setPointerCapture(e.pointerId);
+    };
+    canvas.onpointercancel = () => {
+      drag = hover = null;
+      draw();
+    };
+    canvas.onpointerup = (e) => {
+      if (!drag) return;
+      hover = pos(e);
+      const add = candidates().filter(
+        (i) =>
+          i.key !== "Wall" ||
+          !items.some((j) => j.key === "Wall" && j.x === i.x && j.y === i.y),
+      );
+      drag = null;
+      if (add.length) change(items.concat(add));
+      draw();
+    };
+    function undo(from, to) {
+      if (!from.length || calibrating) return;
+      to.push(items);
+      items = from.pop();
+      dirty = true;
+      status("");
+      draw();
+    }
+    $("undo").onclick = () => undo(historyBack, future);
+    $("redo").onclick = () => undo(future, historyBack);
+    $("search").oninput = $("group").onchange = list;
+    $("wall").onclick = () => choose("Wall");
+    $("erase").onclick = () => choose(null);
+    $("opacity").oninput = draw;
+    $("name").oninput = () => (dirty = true);
+    $("zoom").onchange = () => {
+      const z = +$("zoom").value;
+      canvas.style.width = z === 1 ? "" : z * 100 + "%";
+      $("stage").style.maxHeight = z === 1 ? "" : "75vh";
+    };
+    let oldPhoto = null,
+      oldPoints = [];
+    function calibrate(img) {
+      if (!calibrating) {
+        oldPhoto = photo;
+        oldPoints = points;
+      }
+      photo = img;
+      points = [];
+      hover = null;
+      calibrating = true;
+      status("");
+      draw();
+    }
+    $("cal").onclick = () => calibrate(photo);
+    $("retry").onclick = () => calibrate(photo);
+    $("cancel").onclick = () => {
+      calibrating = false;
+      photo = oldPhoto;
+      points = oldPoints;
+      hover = null;
+      status("");
+      draw();
+    };
+    $("photo").onclick = () => $("file").click();
+    $("open").onclick = () => $("json").click();
+    async function image(src) {
+      if (!/^data:image\/(png|jpeg|webp);base64,/i.test(src))
+        throw Error("PNG, JPEG oder WebP wählen.");
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      return img;
+    }
+    $("file").onchange = (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      e.target.value = "";
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          calibrate(await image(reader.result));
+        } catch (err) {
+          status(err.message);
+        }
+      };
+      reader.readAsDataURL(f);
+    };
+    function download(draft) {
+      try {
+        if (calibrating)
+          throw Error("Zuerst die vier Ecken setzen oder abbrechen.");
+        check(items, !draft);
+        const name = $("name").value.trim() || "RH19";
+        const doc = {
+          format: FORMAT,
+          version: 1,
+          kind: "home",
+          name,
+          boards: [{ id: "home", items }],
+        };
+        const obj = draft
+          ? {
+              format: "coc-ai-draft",
+              layout: doc,
+              photo: photo?.src || null,
+              points,
+            }
+          : doc;
+        const a = document.createElement("a");
+        a.download = name + (draft ? ".draft" : "") + ".json";
+        a.href = URL.createObjectURL(
+          new Blob([JSON.stringify(obj, null, 2)], {
+            type: "application/json",
+          }),
+        );
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+        if (draft || !photo) dirty = false;
+        status(
+          draft
+            ? "Entwurf gespeichert. Mit „JSON öffnen“ fortsetzen."
+            : "Layout exportiert. Prüfe fehlende Gebäude und verdeckte Fallen vor dem Training.",
+        );
+      } catch (err) {
+        status(err.message);
+      }
+    }
+    $("save").onclick = () => download(true);
+    $("export").onclick = () => download(false);
+    function decode(doc) {
+      if (
+        doc.village?.town_hall_level === 19 &&
+        doc.village.village_type === "home"
+      ) {
+        return doc.village.layout.objects.map((o) => {
+          const key = Object.keys(palette).find(
+            (k) => palette[k].gid === o.data.global_id,
+          );
+          if (!key) throw Error("Unbekannte ID " + o.data.global_id);
+          return {
+            key,
+            x: o.x - 3,
+            y: o.y - 3,
+            level: o.level ?? palette[key].level,
+          };
+        });
+      }
+      if (
+        doc.format !== FORMAT ||
+        doc.version !== 1 ||
+        doc.kind !== "home" ||
+        doc.boards.length !== 1 ||
+        doc.boards[0].id !== "home"
+      )
+        throw Error("RH19-Layout oder Entwurf erwartet.");
+      return doc.boards[0].items;
+    }
+    async function load(obj, name) {
+      const draft = obj.format === "coc-ai-draft",
+        doc = draft ? obj.layout : obj;
+      const next = decode(doc);
+      check(next);
+      const img = draft && obj.photo ? await image(obj.photo) : null;
+      if (
+        img &&
+        (!Array.isArray(obj.points) ||
+          obj.points.length !== 4 ||
+          obj.points.some(
+            (p) =>
+              ![p.x, p.y].every((n) => Number.isFinite(n) && n >= 0 && n <= S),
+          ))
+      )
+        throw Error("Ungültige Eckpunkte");
+      if ((dirty || calibrating) && !confirm("Aktuellen Entwurf ersetzen?"))
+        return;
+      const prev = [points, photo];
+      photo = img;
+      points = img ? obj.points : [];
+      try {
+        if (img) warp();
+        else background = null;
+      } catch (e) {
+        [points, photo] = prev;
+        throw e;
+      }
+      items = next;
+      historyBack = [];
+      future = [];
+      dirty = calibrating = false;
+      hover = drag = null;
+      $("name").value = String(doc.name || name).slice(0, 64);
+      status(doc.village ? "Fehlende Level auf RH19-Maximum gesetzt." : "");
+      choose(hall);
+    }
+    $("json").onchange = async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      e.target.value = "";
+      try {
+        await load(JSON.parse(await f.text()), f.name.replace(/\.json$/i, ""));
+      } catch (err) {
+        status("Import fehlgeschlagen · " + err.message);
+      }
+    };
+    $("new").onclick = () =>
+      load(
+        {
+          format: FORMAT,
+          kind: "home",
+          version: 1,
+          boards: [{ id: "home", items: [] }],
+        },
+        "RH19 – Basis 01",
+      );
+    window.onbeforeunload = (e) => {
+      if (dirty) {
+        e.preventDefault();
+        e.returnValue = true;
+      }
+    };
+    choose(hall);
+  </script>
+</html>
