@@ -13,3 +13,9 @@ Der Editor akzeptiert auch aufgelöste RH19-JSONs aus der Engine. Fehlende Level
 ### Entwicklung
 
 Mit vorbereiteter Datenbank in der benachbarten Squads-Fork aktualisiert `python3 editor/catalogue.py` die eingebettete Palette. Der optionale Integrationstest `python3 editor/test_roundtrip.py` benötigt zusätzlich Python Playwright mit Chromium und vergleicht die Exporte im Engine-Importer mit den Originaldateien. Für die normale Nutzung ist beides entbehrlich.
+
+### Lavabasis und experimentelle Mauersuche
+
+Zuerst über **JSON öffnen** den [manuellen Entwurf](editor/examples/lava-entwurf.json) laden, anschließend über **Screenshot laden** das unbeschnittene Bild auswählen. **Lavabasis · Raster anwenden** nutzt geschätzte Ecken für genau diesen Bildausschnitt. Ist der Bildausschnitt anders, die vier Ecken manuell markieren. Der Entwurf enthält 332 geschätzte Mauerfelder und 75 weitere Einträge einschließlich Flaggen. Typen und Positionen sind ungeprüft, RH19 und Maximallevel angenommen. Fallen fehlen vollständig. Nur zur Korrektur im Editor verwenden.
+
+**Mauer als Muster wählen** vergleicht die Farben um die sichtbare Mauerkrone mit anderen Rasterfeldern. Auf das Bodenfeld eines Mauerstücks klicken. Gelbe Vorschläge mit dem Toleranzregler prüfen. Belegte Felder sind ausgeschlossen. **Übernehmen** setzt die Vorschläge gemeinsam, **Zurück** entfernt die gesamte Gruppe. Unterschiedliche Mauertypen, Gelände, Schatten und Verdeckungen können zu Fehltreffern führen. Zur unabhängigen Erkennung mit einem leeren Raster beginnen.

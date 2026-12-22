@@ -236,8 +236,24 @@
         <p id="help"></p>
       </div>
       <div id="caltools" hidden class="row">
-        <button id="retry">Neu markieren</button
+        <button id="lava">Lavabasis · Raster anwenden</button
+        ><button id="retry">Neu markieren</button
         ><button id="cancel">Abbrechen</button>
+      </div>
+      <div id="overlay" hidden>
+        <label class="row"
+          >Objekte <input id="objects" type="range" value="48"
+        /></label>
+        <button id="scan">Mauer als Muster wählen</button>
+        <div id="results" hidden>
+          <p id="hits"></p>
+          <label class="row"
+            >Toleranz
+            <input id="tolerance" type="range" min="2" max="65" value="23"
+          /></label>
+          <button id="accept">Übernehmen</button>
+          <button id="discard">Verwerfen</button>
+        </div>
       </div>
       <hr />
       <h2>Gebäude & Fallen</h2>
@@ -318,6 +334,7 @@
       $("msg").textContent = s;
     }
     function choose(k) {
+      clearMatches();
       tool = k;
       const p = palette[k];
       $("level").disabled = !p || k === hall;
@@ -393,6 +410,7 @@
       if (complete && !halls) throw Error("Für den Export fehlt das Rathaus.");
     }
     function change(next) {
+      clearMatches();
       try {
         check(next);
       } catch (e) {
@@ -423,7 +441,101 @@
         ({ x, y }) => ({ key: tool, x, y, level: $("level").valueAsNumber }),
       );
     }
+    // The sample is taken above the tile centre: the visible cap is raised.
+    // Compare 5x5 colour samples, keeping suggestions separate from the layout.
+    let picking = false,
+      matches = null;
+    function clearMatches() {
+      picking = false;
+      matches = null;
+      $("scan").classList.remove("on");
+      $("results").hidden = true;
+    }
+    function scanWalls(tile) {
+      const pixels = background.getContext("2d").getImageData(0, 0, S, S).data;
+      const signature = (x, y) => {
+        const sig = [];
+        for (let dy = -8; dy <= 8; dy += 4)
+          for (let dx = -8; dx <= 8; dx += 4) {
+            const u = Math.max(0, T * x + dx),
+              v = Math.max(0, T * y + dy),
+              i = (v * S + u) * 4;
+            sig.push(pixels[i], pixels[i + 1], pixels[i + 2]);
+          }
+        return sig;
+      };
+      const ref = signature(tile.x, tile.y);
+      const scores = [];
+      for (let x = 0; x < N; x++)
+        for (let y = 0; y < N; y++) {
+          if (items.some((i) => contains(i, x, y))) continue;
+          const sig = signature(x, y);
+          const error = Math.sqrt(
+            sig.reduce((sum, c, i) => sum + (c - ref[i]) ** 2, 0) / sig.length,
+          );
+          scores.push({ x, y, error });
+        }
+      clearMatches();
+      matches = scores;
+      $("results").hidden = false;
+      draw();
+    }
+    function suggestions() {
+      if (!matches) return [];
+      return matches
+        .filter((i) => i.error <= +$("tolerance").value)
+        .map(({ x, y }) => ({ key: "Wall", level: palette.Wall.level, x, y }));
+    }
+    $("scan").onclick = () => {
+      const next = !picking;
+      clearMatches();
+      picking = next;
+      $("scan").classList.toggle("on", picking);
+      status(
+        picking
+          ? "Klicke auf das Bodenfeld eines gut sichtbaren Mauerstücks."
+          : "",
+      );
+      draw();
+    };
+    $("tolerance").oninput = draw;
+    $("discard").onclick = () => {
+      clearMatches();
+      status("");
+      draw();
+    };
+    $("accept").onclick = () => {
+      const extra = suggestions();
+      clearMatches();
+      change(items.concat(extra));
+      draw();
+    };
+    $("objects").oninput = draw;
+    $("lava").onclick = () => {
+      const f = fit();
+      points = [
+        [976, 55],
+        [1853, 713],
+        [976, 1371],
+        [99, 713],
+      ].map(([x, y]) => ({
+        x: f.x + (x * f.w) / 2048,
+        y: f.y + (y * f.h) / 1423,
+      }));
+      warp();
+      calibrating = false;
+      dirty = true;
+      hover = null;
+      status(
+        "Lavabasis · geschätzte Ecken. Prüfe die Lager am Rand und die Mauerlinien.",
+      );
+      draw();
+    };
+
     function draw() {
+      $("overlay").hidden = calibrating || !background;
+      $("lava").hidden =
+        !photo || Math.abs(photo.width / photo.height - 2048 / 1423) > 0.004;
       $("undo").disabled = calibrating || !historyBack.length;
       $("redo").disabled = calibrating || !future.length;
       $("caltools").hidden = !calibrating;
@@ -486,6 +598,7 @@
         ctx.lineTo(S, i * T);
         ctx.stroke();
       }
+      ctx.globalAlpha = background ? $("objects").value / 100 : 1;
       for (const i of items) {
         const p = palette[i.key],
           x = i.x * T,
@@ -516,6 +629,18 @@
           }
         }
       }
+      ctx.globalAlpha = 1;
+      if (matches) {
+        const extra = suggestions();
+        $("hits").textContent =
+          extra.length + " Vorschläge in Gelb. Vor dem Übernehmen prüfen.";
+        $("accept").disabled = !extra.length;
+        ctx.strokeStyle = "#ffdc40";
+        ctx.lineWidth = 4;
+        for (const i of extra)
+          ctx.strokeRect(i.x * T + 2, i.y * T + 2, T - 4, T - 4);
+      }
+      if (picking) return;
       ctx.fillStyle = tool ? "#98ffd778" : "#ff58589e";
       for (const i of candidates())
         ctx.fillRect(
@@ -633,6 +758,11 @@
         draw();
         return;
       }
+      if (picking) {
+        scanWalls(hover);
+        status("Nur bestätigte Vorschläge werden exportiert.");
+        return;
+      }
       if (!tool || e.button === 2) {
         const next = items.filter((i) => !contains(i, hover.x, hover.y));
         if (next.length !== items.length) change(next);
@@ -658,6 +788,7 @@
       draw();
     };
     function undo(from, to) {
+      clearMatches();
       if (!from.length || calibrating) return;
       to.push(items);
       items = from.pop();
@@ -680,6 +811,7 @@
     let oldPhoto = null,
       oldPoints = [];
     function calibrate(img) {
+      clearMatches();
       if (!calibrating) {
         oldPhoto = photo;
         oldPoints = points;
@@ -727,6 +859,8 @@
     };
     function download(draft) {
       try {
+        if (matches || picking)
+          throw Error("Mauersuche zuerst abschließen oder verwerfen.");
         if (calibrating)
           throw Error("Zuerst die vier Ecken setzen oder abbrechen.");
         check(items, !draft);
@@ -825,6 +959,7 @@
       }
       items = next;
       historyBack = [];
+      clearMatches();
       future = [];
       dirty = calibrating = false;
       hover = drag = null;

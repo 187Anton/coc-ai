@@ -39,6 +39,32 @@ class EditorTest(unittest.TestCase):
                             original["village"]["layout"]["objects"]))
                     else:
                         self.assertEqual(doc, original)
+            page.reload()
+            page.set_input_files("#json", ROOT / "editor/examples/lava-entwurf.json")
+            page.wait_for_function("items.length === 407", timeout=5000)
+            result = page.evaluate("""async () => {
+                const c = document.createElement('canvas');
+                c.width = 2048; c.height = 1423;
+                const g = c.getContext('2d');
+                g.fillStyle = 'green'; g.fillRect(0,0,c.width,c.height);
+                g.fillStyle = 'gray';
+                for (let k=0;k<6;k++) {
+                    const x=976+(6+k)*877/44, y=55+(10+k)*658/44;
+                    g.fillRect(x-14,y-12,28,24);
+                }
+                calibrate(await image(c.toDataURL()));
+                $('lava').click();
+                scanWalls({x:8,y:2});
+                const free = suggestions().map(i => i.x);
+                $('accept').click();
+                const after = items.length;
+                $('undo').click();
+                const before = items.length;
+                items = [];
+                scanWalls({x:8,y:2});
+                return [free, after, before, suggestions().map(i => i.x)];
+            }""")
+            self.assertEqual(result, [[8, 12], 409, 407, [8, 9, 10, 11, 12, 13]])
             browser.close()
 
 
