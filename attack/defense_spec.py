@@ -121,7 +121,9 @@ def position_choice(settings: dict, value, units: dict):
     if role == "guardian":                              # Level = höchstes für dieses Rathaus
         return {"id": value, "level": max(level for level in guardians()[value]["levels"]
                                           if level <= settings["maxLevel"])}
-    if role == "crafting_station":                      # alle Module auf höchstem Level
+    if role == "crafting_station" and isinstance(value, dict):
+        return value                                    # {"id": Name, "levels": [Leben, Angriff, Effekt]}
+    if role == "crafting_station":                      # nur der Name: alle Module auf höchstem Level
         return {"id": value, "levels": [levels[-1] for levels in settings["crafted"][value]["modules"]]}
     if role == "castle":
         return castle_roster(value, units)

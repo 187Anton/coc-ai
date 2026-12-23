@@ -3037,7 +3037,7 @@
       ],
       "18,31": "ground",
       "17,25": "rage",
-      "20,21": "Rocket Artillery Tower",
+      "20,21": {"id": "Rocket Artillery Tower", "levels": [1, 1, 1]},
       "10,23": "ground",
       "11,5": "air_ground",
       "13,32": {
