@@ -1,0 +1,3069 @@
+{
+  "format": "coc-ai-base",
+  "version": 1,
+  "name": "Base16",
+  "layout": {
+    "format": "clash-playground-village",
+    "version": 1,
+    "kind": "home",
+    "name": "Base16",
+    "boards": [
+      {
+        "id": "home",
+        "items": [
+          {
+            "key": "Air Defense",
+            "level": 17,
+            "x": 8,
+            "y": 7
+          },
+          {
+            "key": "Air Defense",
+            "level": 17,
+            "x": 27,
+            "y": 35
+          },
+          {
+            "key": "Air Defense",
+            "level": 17,
+            "x": 8,
+            "y": 34
+          },
+          {
+            "key": "Army Camp",
+            "level": 14,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "key": "Multi Archer Tower",
+            "level": 5,
+            "x": 35,
+            "y": 16
+          },
+          {
+            "key": "Inferno Tower",
+            "level": 12,
+            "x": 35,
+            "y": 21
+          },
+          {
+            "key": "Elixir Collector",
+            "level": 18,
+            "x": 18,
+            "y": 41
+          },
+          {
+            "key": "Elixir Collector",
+            "level": 18,
+            "x": 41,
+            "y": 9
+          },
+          {
+            "key": "Elixir Collector",
+            "level": 18,
+            "x": 41,
+            "y": 32
+          },
+          {
+            "key": "Gold Mine",
+            "level": 18,
+            "x": 0,
+            "y": 6
+          },
+          {
+            "key": "Laboratory",
+            "level": 17,
+            "x": 3,
+            "y": 35
+          },
+          {
+            "key": "Elixir Collector",
+            "level": 18,
+            "x": 36,
+            "y": 32
+          },
+          {
+            "key": "Elixir Collector",
+            "level": 18,
+            "x": 18,
+            "y": 3
+          },
+          {
+            "key": "Inferno Tower",
+            "level": 12,
+            "x": 9,
+            "y": 16
+          },
+          {
+            "key": "Wizard Tower",
+            "level": 17,
+            "x": 0,
+            "y": 29
+          },
+          {
+            "key": "Helper Hut",
+            "level": 1,
+            "x": 41,
+            "y": 0
+          },
+          {
+            "key": "Multi Archer Tower",
+            "level": 5,
+            "x": 35,
+            "y": 25
+          },
+          {
+            "key": "Elixir Storage",
+            "level": 20,
+            "x": 18,
+            "y": 7
+          },
+          {
+            "key": "Clan Castle",
+            "level": 15,
+            "x": 17,
+            "y": 24
+          },
+          {
+            "key": "Hidden Tesla",
+            "level": 18,
+            "x": 0,
+            "y": 15
+          },
+          {
+            "key": "Spell Tower",
+            "level": 4,
+            "x": 12,
+            "y": 12
+          },
+          {
+            "key": "Dark Barracks",
+            "level": 13,
+            "x": 41,
+            "y": 38
+          },
+          {
+            "key": "Elixir Storage",
+            "level": 20,
+            "x": 31,
+            "y": 17
+          },
+          {
+            "key": "Gold Mine",
+            "level": 18,
+            "x": 0,
+            "y": 35
+          },
+          {
+            "key": "BOBs Hut",
+            "level": 1,
+            "x": 8,
+            "y": 38
+          },
+          {
+            "key": "Elixir Storage",
+            "level": 20,
+            "x": 38,
+            "y": 3
+          },
+          {
+            "key": "Bomb Tower",
+            "level": 13,
+            "x": 23,
+            "y": 41
+          },
+          {
+            "key": "Crafting Station",
+            "level": 1,
+            "x": 17,
+            "y": 17
+          },
+          {
+            "key": "Bomb Tower",
+            "level": 13,
+            "x": 23,
+            "y": 0
+          },
+          {
+            "key": "Dark Spell Factory",
+            "level": 8,
+            "x": 41,
+            "y": 41
+          },
+          {
+            "key": "Multi Archer Tower",
+            "level": 5,
+            "x": 18,
+            "y": 0
+          },
+          {
+            "key": "Air Defense",
+            "level": 1,
+            "x": 18,
+            "y": 33
+          },
+          {
+            "key": "Hero Hall",
+            "level": 13,
+            "x": 31,
+            "y": 40
+          },
+          {
+            "key": "Inferno Tower",
+            "level": 12,
+            "x": 9,
+            "y": 26
+          },
+          {
+            "key": "Hidden Tesla",
+            "level": 18,
+            "x": 0,
+            "y": 27
+          },
+          {
+            "key": "Super Wizard Tower",
+            "level": 2,
+            "x": 36,
+            "y": 37
+          },
+          {
+            "key": "Hidden Tesla",
+            "level": 18,
+            "x": 4,
+            "y": 26
+          },
+          {
+            "key": "Wizard Tower",
+            "level": 17,
+            "x": 0,
+            "y": 12
+          },
+          {
+            "key": "Siege Workshop",
+            "level": 9,
+            "x": 31,
+            "y": 0
+          },
+          {
+            "key": "Firespitter",
+            "level": 3,
+            "x": 13,
+            "y": 34
+          },
+          {
+            "key": "Elixir Collector",
+            "level": 18,
+            "x": 18,
+            "y": 38
+          },
+          {
+            "key": "Elixir Storage",
+            "level": 20,
+            "x": 31,
+            "y": 24
+          },
+          {
+            "key": "Dark Elixir Drill",
+            "level": 12,
+            "x": 0,
+            "y": 32
+          },
+          {
+            "key": "Builders Hut",
+            "level": 9,
+            "x": 28,
+            "y": 18
+          },
+          {
+            "key": "Multi Gear Tower",
+            "level": 4,
+            "x": 27,
+            "y": 30
+          },
+          {
+            "key": "Hidden Tesla",
+            "level": 18,
+            "x": 4,
+            "y": 15
+          },
+          {
+            "key": "Air Sweeper",
+            "level": 7,
+            "x": 26,
+            "y": 18
+          },
+          {
+            "key": "X-Bow",
+            "level": 14,
+            "x": 32,
+            "y": 32
+          },
+          {
+            "key": "Ricochet Cannon",
+            "level": 5,
+            "x": 13,
+            "y": 15
+          },
+          {
+            "key": "Mortar",
+            "level": 18,
+            "x": 8,
+            "y": 2
+          },
+          {
+            "key": "Blacksmith",
+            "level": 10,
+            "x": 36,
+            "y": 11
+          },
+          {
+            "key": "Spiky Tower",
+            "level": 2,
+            "x": 26,
+            "y": 26
+          },
+          {
+            "key": "EmptyHeroFlag",
+            "level": 1,
+            "x": 16,
+            "y": 34
+          },
+          {
+            "key": "Hidden Tesla",
+            "level": 18,
+            "x": 3,
+            "y": 21
+          },
+          {
+            "key": "Spell Tower",
+            "level": 4,
+            "x": 12,
+            "y": 30
+          },
+          {
+            "key": "X-Bow",
+            "level": 14,
+            "x": 7,
+            "y": 30
+          },
+          {
+            "key": "Army Camp",
+            "level": 14,
+            "x": 4,
+            "y": 0
+          },
+          {
+            "key": "Dark Elixir Drill",
+            "level": 12,
+            "x": 0,
+            "y": 9
+          },
+          {
+            "key": "Builders Hut",
+            "level": 9,
+            "x": 30,
+            "y": 30
+          },
+          {
+            "key": "Elixir Collector",
+            "level": 18,
+            "x": 36,
+            "y": 0
+          },
+          {
+            "key": "Mortar",
+            "level": 18,
+            "x": 41,
+            "y": 15
+          },
+          {
+            "key": "Army Camp",
+            "level": 14,
+            "x": 0,
+            "y": 40
+          },
+          {
+            "key": "Super Wizard Tower",
+            "level": 2,
+            "x": 35,
+            "y": 5
+          },
+          {
+            "key": "Ricochet Cannon",
+            "level": 5,
+            "x": 13,
+            "y": 26
+          },
+          {
+            "key": "Ricochet Cannon",
+            "level": 5,
+            "x": 27,
+            "y": 11
+          },
+          {
+            "key": "Barracks",
+            "level": 19,
+            "x": 5,
+            "y": 7
+          },
+          {
+            "key": "Spiky Tower",
+            "level": 2,
+            "x": 26,
+            "y": 15
+          },
+          {
+            "key": "EmptyHeroFlag",
+            "level": 1,
+            "x": 16,
+            "y": 8
+          },
+          {
+            "key": "Squad Barracks",
+            "level": 12,
+            "x": 5,
+            "y": 4
+          },
+          {
+            "key": "Gold Mine",
+            "level": 18,
+            "x": 41,
+            "y": 29
+          },
+          {
+            "key": "Air Defense",
+            "level": 17,
+            "x": 27,
+            "y": 6
+          },
+          {
+            "key": "Builders Hut",
+            "level": 9,
+            "x": 27,
+            "y": 24
+          },
+          {
+            "key": "Gold Mine",
+            "level": 18,
+            "x": 41,
+            "y": 6
+          },
+          {
+            "key": "X-Bow",
+            "level": 14,
+            "x": 7,
+            "y": 11
+          },
+          {
+            "key": "Mortar",
+            "level": 18,
+            "x": 8,
+            "y": 40
+          },
+          {
+            "key": "Army Camp",
+            "level": 14,
+            "x": 4,
+            "y": 40
+          },
+          {
+            "key": "Gold Mine",
+            "level": 18,
+            "x": 41,
+            "y": 35
+          },
+          {
+            "key": "Gold Mine",
+            "level": 18,
+            "x": 41,
+            "y": 12
+          },
+          {
+            "key": "Builders Hut",
+            "level": 9,
+            "x": 11,
+            "y": 16
+          },
+          {
+            "key": "Town Hall",
+            "level": 19,
+            "x": 11,
+            "y": 20
+          },
+          {
+            "key": "Firespitter",
+            "level": 3,
+            "x": 13,
+            "y": 7
+          },
+          {
+            "key": "Dark Elixir Storage",
+            "level": 14,
+            "x": 24,
+            "y": 30
+          },
+          {
+            "key": "EmptyHeroFlag",
+            "level": 1,
+            "x": 6,
+            "y": 21
+          },
+          {
+            "key": "Gold Mine",
+            "level": 18,
+            "x": 36,
+            "y": 41
+          },
+          {
+            "key": "Dark Elixir Drill",
+            "level": 12,
+            "x": 36,
+            "y": 29
+          },
+          {
+            "key": "Mortar",
+            "level": 18,
+            "x": 41,
+            "y": 26
+          },
+          {
+            "key": "Monolith",
+            "level": 5,
+            "x": 8,
+            "y": 20
+          },
+          {
+            "key": "Firecracker Tower",
+            "level": 2,
+            "x": 23,
+            "y": 8
+          },
+          {
+            "key": "Pet House",
+            "level": 12,
+            "x": 36,
+            "y": 8
+          },
+          {
+            "key": "Spell Factory",
+            "level": 10,
+            "x": 41,
+            "y": 3
+          },
+          {
+            "key": "Gold Storage",
+            "level": 20,
+            "x": 26,
+            "y": 41
+          },
+          {
+            "key": "EmptyHeroFlag",
+            "level": 1,
+            "x": 37,
+            "y": 21
+          },
+          {
+            "key": "X-Bow",
+            "level": 14,
+            "x": 32,
+            "y": 9
+          },
+          {
+            "key": "Gold Storage",
+            "level": 20,
+            "x": 13,
+            "y": 40
+          },
+          {
+            "key": "Builders Hut",
+            "level": 9,
+            "x": 11,
+            "y": 26
+          },
+          {
+            "key": "Firecracker Tower",
+            "level": 2,
+            "x": 22,
+            "y": 34
+          },
+          {
+            "key": "Gold Storage",
+            "level": 20,
+            "x": 13,
+            "y": 1
+          },
+          {
+            "key": "Air Bomb",
+            "level": 14,
+            "x": 18,
+            "y": 16
+          },
+          {
+            "key": "Seeking Air Mine",
+            "level": 8,
+            "x": 29,
+            "y": 25
+          },
+          {
+            "key": "Air Bomb",
+            "level": 14,
+            "x": 21,
+            "y": 16
+          },
+          {
+            "key": "Giant Bomb",
+            "level": 12,
+            "x": 8,
+            "y": 28
+          },
+          {
+            "key": "Skeleton Trap",
+            "level": 6,
+            "x": 2,
+            "y": 15
+          },
+          {
+            "key": "Air Bomb",
+            "level": 14,
+            "x": 21,
+            "y": 17
+          },
+          {
+            "key": "Skeleton Trap",
+            "level": 6,
+            "x": 2,
+            "y": 27
+          },
+          {
+            "key": "Air Bomb",
+            "level": 14,
+            "x": 19,
+            "y": 16
+          },
+          {
+            "key": "Air Bomb",
+            "level": 14,
+            "x": 19,
+            "y": 14
+          },
+          {
+            "key": "Spring Trap",
+            "level": 14,
+            "x": 14,
+            "y": 18
+          },
+          {
+            "key": "Air Bomb",
+            "level": 14,
+            "x": 17,
+            "y": 16
+          },
+          {
+            "key": "Seeking Air Mine",
+            "level": 8,
+            "x": 34,
+            "y": 30
+          },
+          {
+            "key": "Seeking Air Mine",
+            "level": 8,
+            "x": 29,
+            "y": 33
+          },
+          {
+            "key": "Seeking Air Mine",
+            "level": 8,
+            "x": 32,
+            "y": 31
+          },
+          {
+            "key": "Spring Trap",
+            "level": 14,
+            "x": 15,
+            "y": 18
+          },
+          {
+            "key": "Giant Bomb",
+            "level": 12,
+            "x": 11,
+            "y": 41
+          },
+          {
+            "key": "Seeking Air Mine",
+            "level": 8,
+            "x": 35,
+            "y": 28
+          },
+          {
+            "key": "Giant Bomb",
+            "level": 12,
+            "x": 10,
+            "y": 37
+          },
+          {
+            "key": "Seeking Air Mine",
+            "level": 8,
+            "x": 29,
+            "y": 28
+          },
+          {
+            "key": "Skeleton Trap",
+            "level": 6,
+            "x": 29,
+            "y": 26
+          },
+          {
+            "key": "Bomb",
+            "level": 14,
+            "x": 10,
+            "y": 39
+          },
+          {
+            "key": "Bomb",
+            "level": 14,
+            "x": 11,
+            "y": 39
+          },
+          {
+            "key": "Giant Bomb",
+            "level": 12,
+            "x": 14,
+            "y": 38
+          },
+          {
+            "key": "Bomb",
+            "level": 14,
+            "x": 11,
+            "y": 40
+          },
+          {
+            "key": "Seeking Air Mine",
+            "level": 8,
+            "x": 32,
+            "y": 28
+          },
+          {
+            "key": "Skeleton Trap",
+            "level": 6,
+            "x": 34,
+            "y": 28
+          },
+          {
+            "key": "Giant Bomb",
+            "level": 12,
+            "x": 10,
+            "y": 30
+          },
+          {
+            "key": "Bomb",
+            "level": 14,
+            "x": 10,
+            "y": 28
+          },
+          {
+            "key": "Giant Bomb",
+            "level": 12,
+            "x": 11,
+            "y": 28
+          },
+          {
+            "key": "Spring Trap",
+            "level": 14,
+            "x": 13,
+            "y": 18
+          },
+          {
+            "key": "Bomb",
+            "level": 14,
+            "x": 11,
+            "y": 36
+          },
+          {
+            "key": "Spring Trap",
+            "level": 14,
+            "x": 12,
+            "y": 18
+          },
+          {
+            "key": "Bomb",
+            "level": 14,
+            "x": 12,
+            "y": 40
+          },
+          {
+            "key": "Air Bomb",
+            "level": 14,
+            "x": 18,
+            "y": 14
+          },
+          {
+            "key": "Giant Bomb",
+            "level": 12,
+            "x": 9,
+            "y": 14
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 29,
+            "y": 38
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 10,
+            "y": 10
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 23
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 28,
+            "y": 14
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 33,
+            "y": 37
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 12,
+            "y": 10
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 31,
+            "y": 38
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 20
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 17,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 40,
+            "y": 27
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 5,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 22,
+            "y": 25
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 30
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 18,
+            "y": 20
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 14,
+            "y": 32
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 6,
+            "y": 11
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 18,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 24,
+            "y": 23
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 12,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 7,
+            "y": 10
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 34,
+            "y": 36
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 29
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 35,
+            "y": 35
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 23,
+            "y": 29
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 23,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 40,
+            "y": 16
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 25,
+            "y": 22
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 29,
+            "y": 14
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 15,
+            "y": 31
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 41,
+            "y": 25
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 35,
+            "y": 34
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 15,
+            "y": 43
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 28
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 38,
+            "y": 27
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 28,
+            "y": 38
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 9,
+            "y": 10
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 25,
+            "y": 17
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 14,
+            "y": 43
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 26
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 22
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 32
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 40,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 19,
+            "y": 30
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 29,
+            "y": 29
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 25,
+            "y": 19
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 3,
+            "y": 27
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 35,
+            "y": 33
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 15,
+            "y": 37
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 5,
+            "y": 22
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 14,
+            "y": 25
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 22
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 12,
+            "y": 37
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 43
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 4,
+            "y": 25
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 18
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 6,
+            "y": 33
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 12,
+            "y": 43
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 14
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 10,
+            "y": 33
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 12,
+            "y": 36
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 5,
+            "y": 19
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 23,
+            "y": 13
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 33
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 19
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 38,
+            "y": 16
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 30
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 19,
+            "y": 20
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 14,
+            "y": 10
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 11
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 19,
+            "y": 29
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 19
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 3,
+            "y": 17
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 33,
+            "y": 16
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 25,
+            "y": 18
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 13,
+            "y": 43
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 18
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 12
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 14,
+            "y": 37
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 28
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 23
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 33,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 24,
+            "y": 14
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 25
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 32,
+            "y": 29
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 21
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 26
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 22,
+            "y": 12
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 9
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 4,
+            "y": 18
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 24,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 13
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 11,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 14,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 27
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 2,
+            "y": 17
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 3,
+            "y": 29
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 15,
+            "y": 10
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 11,
+            "y": 0
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 12
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 14,
+            "y": 19
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 40,
+            "y": 18
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 35,
+            "y": 31
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 41,
+            "y": 22
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 3,
+            "y": 28
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 41,
+            "y": 23
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 40,
+            "y": 26
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 41,
+            "y": 21
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 12,
+            "y": 8
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 7
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 34,
+            "y": 35
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 19,
+            "y": 12
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 35,
+            "y": 32
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 23,
+            "y": 12
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 12,
+            "y": 0
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 34,
+            "y": 21
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 17
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 34,
+            "y": 22
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 2,
+            "y": 22
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 5,
+            "y": 18
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 2,
+            "y": 23
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 25,
+            "y": 20
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 5,
+            "y": 23
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 8,
+            "y": 10
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 41,
+            "y": 20
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 29
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 15,
+            "y": 19
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 12,
+            "y": 35
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 12,
+            "y": 9
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 31,
+            "y": 6
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 24,
+            "y": 22
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 14,
+            "y": 31
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 3,
+            "y": 16
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 27,
+            "y": 14
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 35,
+            "y": 30
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 2,
+            "y": 18
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 41,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 5,
+            "y": 20
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 8
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 25,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 4,
+            "y": 13
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 13,
+            "y": 10
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 3,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 36
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 14
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 12,
+            "y": 7
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 22,
+            "y": 20
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 20
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 11
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 35
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 25,
+            "y": 14
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 5,
+            "y": 21
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 17,
+            "y": 11
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 6
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 4,
+            "y": 14
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 18,
+            "y": 29
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 24,
+            "y": 13
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 33,
+            "y": 28
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 39,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 19,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 17
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 22,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 13,
+            "y": 37
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 16
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 38,
+            "y": 28
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 2,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 13,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 16
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 23,
+            "y": 20
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 25
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 27
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 12,
+            "y": 34
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 17,
+            "y": 43
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 5,
+            "y": 32
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 17,
+            "y": 20
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 35,
+            "y": 9
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 6,
+            "y": 10
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 4,
+            "y": 31
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 37
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 10
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 11,
+            "y": 43
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 35,
+            "y": 11
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 34,
+            "y": 17
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 32,
+            "y": 6
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 34
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 19,
+            "y": 23
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 2,
+            "y": 19
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 36,
+            "y": 14
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 30
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 35,
+            "y": 13
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 33,
+            "y": 36
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 23,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 40,
+            "y": 25
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 9,
+            "y": 33
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 5,
+            "y": 11
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 10
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 34,
+            "y": 27
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 4,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 20
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 4,
+            "y": 17
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 34,
+            "y": 18
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 6,
+            "y": 32
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 26,
+            "y": 14
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 33,
+            "y": 6
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 41,
+            "y": 19
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 2,
+            "y": 21
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 33,
+            "y": 27
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 40,
+            "y": 17
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 8,
+            "y": 33
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 34,
+            "y": 26
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 11
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 11,
+            "y": 10
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 24,
+            "y": 11
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 13
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 30,
+            "y": 38
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 32,
+            "y": 37
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 18,
+            "y": 11
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 4,
+            "y": 12
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 6,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 10,
+            "y": 0
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 6
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 27,
+            "y": 38
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 35,
+            "y": 10
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 26,
+            "y": 38
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 31,
+            "y": 29
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 34,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 31,
+            "y": 37
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 25,
+            "y": 16
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 24,
+            "y": 38
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 39,
+            "y": 35
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 25,
+            "y": 38
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 39,
+            "y": 27
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 31,
+            "y": 14
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 13,
+            "y": 32
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 15,
+            "y": 6
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 29,
+            "y": 5
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 22,
+            "y": 11
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 24,
+            "y": 5
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 38,
+            "y": 35
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 27,
+            "y": 5
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 14,
+            "y": 0
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 26
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 30,
+            "y": 5
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 30,
+            "y": 29
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 2,
+            "y": 20
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 24,
+            "y": 20
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 3,
+            "y": 26
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 25,
+            "y": 21
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 37,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 37
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 19,
+            "y": 37
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 16,
+            "y": 0
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 15,
+            "y": 30
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 23,
+            "y": 28
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 7,
+            "y": 33
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 28,
+            "y": 5
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 30,
+            "y": 14
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 13,
+            "y": 0
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 18,
+            "y": 23
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 34,
+            "y": 14
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 35,
+            "y": 12
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 31,
+            "y": 5
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 7,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 8,
+            "y": 19
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 23,
+            "y": 17
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 26,
+            "y": 5
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 8,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 9,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 10,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 38,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 25,
+            "y": 29
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 31
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 32,
+            "y": 14
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 13,
+            "y": 6
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 41,
+            "y": 18
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 23,
+            "y": 38
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 34,
+            "y": 20
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 23,
+            "y": 5
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 4,
+            "y": 29
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 20,
+            "y": 29
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 4,
+            "y": 30
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 14,
+            "y": 30
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 26,
+            "y": 29
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 13,
+            "y": 19
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 14,
+            "y": 6
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 17,
+            "y": 0
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 12,
+            "y": 33
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 22,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 25,
+            "y": 5
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 21,
+            "y": 25
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 39,
+            "y": 29
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 22,
+            "y": 29
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 19,
+            "y": 11
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 34,
+            "y": 23
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 12,
+            "y": 19
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 36,
+            "y": 15
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 0,
+            "y": 17
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 15,
+            "y": 25
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 18,
+            "y": 6
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 12,
+            "y": 6
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 19,
+            "y": 6
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 39,
+            "y": 26
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 40,
+            "y": 24
+          },
+          {
+            "key": "Wall",
+            "level": 20,
+            "x": 17,
+            "y": 6
+          },
+          {
+            "key": "Guardian Building",
+            "level": 1,
+            "x": 31,
+            "y": 21
+          },
+          {
+            "key": "Air Sweeper",
+            "level": 7,
+            "x": 25,
+            "y": 24
+          },
+          {
+            "key": "Gold Storage",
+            "level": 20,
+            "x": 26,
+            "y": 0
+          },
+          {
+            "key": "Wall",
+            "x": 18,
+            "y": 37,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 17,
+            "y": 37,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 11,
+            "y": 33,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 43,
+            "y": 20,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 43,
+            "y": 23,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 39,
+            "y": 16,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 39,
+            "y": 11,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 39,
+            "y": 12,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 39,
+            "y": 13,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 39,
+            "y": 14,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 39,
+            "y": 30,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 39,
+            "y": 31,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 39,
+            "y": 32,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 39,
+            "y": 33,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 39,
+            "y": 34,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 39,
+            "y": 36,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 28,
+            "y": 29,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 27,
+            "y": 29,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 24,
+            "y": 29,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 34,
+            "y": 19,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 34,
+            "y": 24,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 34,
+            "y": 25,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 15,
+            "y": 0,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 0,
+            "y": 20,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 0,
+            "y": 23,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 20,
+            "y": 21,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 17,
+            "y": 23,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 21,
+            "y": 15,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 18,
+            "y": 31,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 18,
+            "y": 28,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 17,
+            "y": 28,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 2,
+            "y": 25,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 3,
+            "y": 25,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 39,
+            "y": 37,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 11,
+            "y": 19,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 10,
+            "y": 19,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 9,
+            "y": 19,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 7,
+            "y": 19,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 6,
+            "y": 19,
+            "level": 20
+          },
+          {
+            "key": "Giga Bomb",
+            "x": 11,
+            "y": 14,
+            "level": 4
+          },
+          {
+            "key": "Giant Bomb",
+            "x": 12,
+            "y": 38,
+            "level": 12
+          },
+          {
+            "key": "Tornado Trap",
+            "x": 13,
+            "y": 25,
+            "level": 3
+          },
+          {
+            "key": "Spring Trap",
+            "x": 12,
+            "y": 25,
+            "level": 14
+          },
+          {
+            "key": "Spring Trap",
+            "x": 11,
+            "y": 25,
+            "level": 14
+          },
+          {
+            "key": "Spring Trap",
+            "x": 10,
+            "y": 25,
+            "level": 14
+          },
+          {
+            "key": "Spring Trap",
+            "x": 9,
+            "y": 25,
+            "level": 14
+          },
+          {
+            "key": "Spring Trap",
+            "x": 8,
+            "y": 25,
+            "level": 14
+          },
+          {
+            "key": "Spring Trap",
+            "x": 11,
+            "y": 18,
+            "level": 14
+          },
+          {
+            "key": "Seeking Air Mine",
+            "x": 35,
+            "y": 24,
+            "level": 8
+          },
+          {
+            "key": "Seeking Air Mine",
+            "x": 35,
+            "y": 20,
+            "level": 8
+          },
+          {
+            "key": "Air Bomb",
+            "x": 17,
+            "y": 14,
+            "level": 14
+          },
+          {
+            "key": "Bomb",
+            "x": 9,
+            "y": 37,
+            "level": 14
+          },
+          {
+            "key": "Bomb",
+            "x": 10,
+            "y": 29,
+            "level": 14
+          },
+          {
+            "key": "Revenge Tower",
+            "x": 26,
+            "y": 21,
+            "level": 2
+          },
+          {
+            "key": "Wall",
+            "x": 23,
+            "y": 23,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 35,
+            "y": 8,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 6,
+            "y": 16,
+            "level": 20
+          },
+          {
+            "key": "Wall",
+            "x": 6,
+            "y": 27,
+            "level": 20
+          }
+        ]
+      }
+    ]
+  },
+  "defense": {
+    "format": "defense_spec",
+    "positions": {
+      "35,21": "multi",
+      "9,16": "multi",
+      "17,24": [
+        {
+          "name": "Ice Golem",
+          "count": 2
+        },
+        {
+          "name": "Witch",
+          "count": 1
+        },
+        {
+          "name": "Furnace",
+          "count": 1
+        }
+      ],
+      "12,12": "rage",
+      "17,17": "Rocket Artillery Tower",
+      "9,26": "multi",
+      "13,34": "north",
+      "27,30": "long_range",
+      "26,18": "northeast",
+      "32,32": "air_ground",
+      "16,34": {
+        "id": "Archer Queen",
+        "level": 115
+      },
+      "12,30": "rage",
+      "7,30": "air_ground",
+      "16,8": {
+        "id": "Minion Prince",
+        "level": 100
+      },
+      "7,11": "air_ground",
+      "13,7": "south",
+      "6,21": {
+        "id": "Barbarian King",
+        "level": 115
+      },
+      "37,21": {
+        "id": "Dragon Duke",
+        "level": 30
+      },
+      "32,9": "air_ground",
+      "31,21": "smasher",
+      "25,24": "southeast"
+    }
+  }
+}
