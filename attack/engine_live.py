@@ -21,7 +21,9 @@
 # WICHTIG: Mit der Python-Umgebung des Playgrounds starten (die hat "jsonschema"):
 #     /workspaces/clash-battle-engine/.tools/clash-playground-linux-venv/bin/python ...
 
+import copy
 import json
+import math
 import sys
 from contextlib import ExitStack
 from functools import lru_cache
@@ -38,6 +40,7 @@ from live_battle import LiveOrders            # noqa: E402
 from local_replay import build_replay         # noqa: E402
 from recorded_replay import make_recording    # noqa: E402
 
+from defense_profile import ANGLES            # noqa: E402  (Himmelsrichtungen der Engine in Grad)
 from armies import DATABASE                   # noqa: E402  (Ordner game_database)
 from trial_stats import building_stats        # noqa: E402  (liest Reichweite, Schaden, Luft/Boden ...)
 from battle_modifiers import battle_modifiers # noqa: E402  (Legenden-Modifier: Werte zum Anzeigen)
@@ -94,7 +97,7 @@ class Engine:
         self.resources.close()
 
     def prepare(self, layout: dict, army: dict, th: int = 19, mode: str = "max", modifier: str | None = None,
-                defense_profiles: dict | None = None) -> dict:
+                defense_profiles: dict | None = None, turn: int = 0) -> dict:
         """Basis + Armee -> alles, was ein Kampf braucht (wie start_live in serve.py).
 
         modifier = Kampf-Modifier der Engine (battle_modifiers.py), macht den Kampf schwerer:
@@ -106,7 +109,9 @@ class Engine:
           Beschützer, Helden auf den Bannern, ...). Entweder direkt ein Dokument
           {"format_version": 1, "placements": {...}} oder die Datei aus export_defense.js
           (mehrere Basen, Schlüssel "village-defense-v1:<defenseKey>"). None = die Engine würfelt
-          alles Fehlende (fest pro Basis, aber NICHT unbedingt wie im echten Spiel)."""
+          alles Fehlende (fest pro Basis, aber NICHT unbedingt wie im echten Spiel).
+
+        turn = 0 bis 7: die Basis gedreht oder gespiegelt aufbauen (siehe turn_point), 0 = unverändert."""
         army = merge_castle_spells(army)
         village = serve.document_village(layout, th, mode, None, None, serve.upgrade_options({}))
         scene = serve.visual_scene(village, self.sprites)
@@ -119,6 +124,10 @@ class Engine:
                 print("  " + note)
         else:
             document = pick_defense_document(defense_profiles, scene)
+        if turn:                                        # die Platz-IDs bleiben beim Drehen gleich
+            village = turn_village(village, scene, turn)
+            document = turn_document(document, turn)
+            scene = serve.fill_defenses(serve.visual_scene(village, self.sprites), self.library.groups, None)
         # Engine prüft das Dokument (falsche Werte -> Fehler) und ergänzt alles, was fehlt
         defense = serve.defense_for_replay(document, scene, self.library.groups)
         # Die eigenen Wahlen auch in die Szene schreiben, damit BaseMap (z. B. "ist das ein
@@ -133,6 +142,46 @@ class Engine:
 
     def battle(self, setup: dict) -> "Battle":
         return Battle(self, setup)
+
+
+BOARD = 50                                    # Die Engine-Karte hat 50 x 50 Felder (mit 3 Feldern Rand)
+
+
+def turn_point(x, y, turn: int, size=BOARD, width=0, height=0):
+    """Einen Punkt mit der ganzen Karte drehen oder spiegeln. Es gibt 8 Möglichkeiten (turn = 0 bis 7).
+
+    Sie entstehen aus drei Schaltern: 1 = x und y tauschen, 2 = links/rechts spiegeln, 4 = oben/unten
+    spiegeln. Mit Breite und Höhe bekommt man die neue obere linke Ecke eines Gebäudes."""
+    if turn & 1:
+        x, y, width, height = y, x, height, width
+    if turn & 2:
+        x = size - x - width
+    if turn & 4:
+        y = size - y - height
+    return x, y
+
+
+def turn_village(village: dict, scene: dict, turn: int) -> dict:
+    """Alle Gebäude, Mauern und Fallen einer Basis an ihren gedrehten Platz stellen."""
+    sizes = {item["id"]: (item["width"] or 1, item["height"] or 1) for item in scene["objects"]}
+    village = copy.deepcopy(village)
+    for item in village["village"]["layout"]["objects"]:
+        width, height = sizes[item["record_index"]]
+        item["x"], item["y"] = turn_point(item["x"], item["y"], turn, width=width, height=height)
+    return village
+
+
+def turn_document(document: dict | None, turn: int) -> dict | None:
+    """Luftfeger und Feuerspucker schauen in eine Richtung. Die muss sich mitdrehen."""
+    def turned(value):
+        if not isinstance(value, str) or value not in ANGLES:
+            return value
+        angle = math.radians(ANGLES[value])
+        x, y = turn_point(math.cos(angle), math.sin(angle), turn, size=0)
+        return max(ANGLES, key=lambda name: x * math.cos(math.radians(ANGLES[name])) + y * math.sin(math.radians(ANGLES[name])))
+    if not document:
+        return document
+    return {**document, "placements": {key: turned(value) for key, value in document["placements"].items()}}
 
 
 def pick_defense_document(profiles: dict | None, scene: dict) -> dict | None:

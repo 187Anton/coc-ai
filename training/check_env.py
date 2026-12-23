@@ -36,18 +36,18 @@ def load(name):
     return json.loads((DATA / name).read_text(encoding="utf-8"))
 
 
-def prepare(engine, base=None, defense=None):
+def prepare(engine, base=None, defense=None, turn=0):
     """Basis, Armee und Verteidigung laden (Pfade innerhalb von data/).
 
     Ohne Angabe: die Basis aus Antons Video. Dateien aus dem Layout-Editor bringen ihre
-    Verteidigungs-Einstellungen selbst mit, dann bleibt defense leer."""
+    Verteidigungs-Einstellungen selbst mit, dann bleibt defense leer. turn (0 bis 7) dreht die Basis."""
     if base is None:
         base, defense = "bases/meine_basis_video.json", "defenses/defense_video.json"
     layout, profiles = load_base(DATA / base, DATA / defense if defense else None)
     catalogue = engine.library.catalogue()
     army = apply_levels(load("armies/lalo_army.json"), load("armies/anton_levels.json"), catalogue)
     setup = engine.prepare(layout, army, th=19, mode="max", modifier="legend_three",
-                           defense_profiles=profiles)
+                           defense_profiles=profiles, turn=turn)
     return setup, catalogue
 
 
