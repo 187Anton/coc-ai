@@ -44,18 +44,22 @@ TURNS = 8
 class BaseBook:
     """Baut Basen beim ersten Gebrauch auf und merkt sie sich."""
 
-    def __init__(self, engine):
+    def __init__(self, engine, sources=None, cache_limit=None):
         self.engine = engine
         self.ready = {}
+        self.sources = sources if sources is not None else {**TRAINING, **TEST}
+        self.cache_limit = cache_limit
 
     def env(self, name, turn=0):
         """Eine frische Umgebung für eine Basis in einer der 8 Lagen."""
         if (name, turn) not in self.ready:
-            source = {**TRAINING, **TEST}[name]
+            source = self.sources[name]
             defense = "defenses/defense_video.json" if source == VIDEO else None
             path = source if source.endswith(".json") else ENGINE_DIR / "examples/villages" / f"{source}.json"
             with contextlib.redirect_stdout(io.StringIO()):       # die Hinweise stehen schon in check_env.py
                 setup, _ = prepare(self.engine, path, defense, turn)
+            if self.cache_limit and len(self.ready) >= self.cache_limit:
+                del self.ready[next(iter(self.ready))]
             self.ready[name, turn] = LaloEnv(self.engine, setup)
         # Die Kopie teilt sich die großen Karten mit dem Original, hat aber ihren eigenen Kampf.
         # So können mehrere Kämpfe auf derselben Basis gleichzeitig laufen.
