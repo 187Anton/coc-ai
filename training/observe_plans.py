@@ -180,58 +180,102 @@ def metrics(row):
         "skipped": len(row["skipped"]), "rejected": len(row["rejected"])}
 
 
+def rank_result(result):
+    """Fixed lexicographic score: stars, then destruction, then execution errors."""
+    return (result["stars"], result["destruction"],
+            -result["skipped"], -result["rejected"])
+
+
+def select_public(predictions):
+    """Select by public results only, before evaluating any complete layouts."""
+    return max(range(len(predictions)), key=lambda index: rank_result(predictions[index]))
+
+
+def portfolio_report(rows, public_index):
+    """Retrospective sample ceiling, not a deployable selection method."""
+    def candidate(index, mode):
+        row = rows[index]
+        return dict(index=index, method=row["method"], seed=row["seed"],
+                    result=row[mode])
+
+    picked = rows[public_index]
+    result = dict(candidates=len(rows),
+                  public_selection=dict(method=picked["method"], seed=picked["seed"],
+                                        index=public_index, predicted=picked["predicted"],
+                                        blind=picked["blind"], reactive=picked["reactive"]),
+                  triples={mode: sum(r[mode]["stars"] == 3 for r in rows)
+                           for mode in ("predicted", "blind", "reactive")},
+                  diagnostic_sample_best={})
+    for mode in ("blind", "reactive"):
+        index = max(range(len(rows)), key=lambda i: rank_result(rows[i][mode]))
+        best = candidate(index, mode)
+        best["star_gap"] = best["result"]["stars"] - picked[mode]["stars"]
+        best["destruction_gap"] = best["result"]["destruction"] - picked[mode]["destruction"]
+        result["diagnostic_sample_best"][mode] = best
+    return result
+
+
 def compare(engine, name, args):
     validation = getattr(args, "validation", False)
     public = m.LaloEnv(engine, lookahead.public_setup(engine, name, validation=validation))
     layout = m.Layout(public)
-    full, _ = m.prepare(engine, "bases/"+name+".json")
-    actual = m.LaloEnv(engine, full)
-    rows = []
+    jobs = []
     for style in args.methods:
         for seed, params in m.candidates(style, len(layout.openings), args, 0, []):
             prediction = reactive(public, public, layout, params, capture=getattr(args, "phase_handoffs", False))
-            blind = lookahead.evaluate(actual, prediction["planned"])
-            live = reactive(actual, public, layout, params)
-            row = dict(base=name, method=style, seed=seed, params=params,
-                       predicted=metrics(prediction), blind=metrics(blind), reactive=metrics(live),
-                       star_delta=live["stars"]-blind["stars"],
-                       destruction_delta=live["destruction"]-blind["destruction"],
-                       planning_s=live["planning_s"], public_actions=prediction["planned"],
-                       reactive_actions=live["planned"],
-                       first_difference=first_difference(prediction["commands"], live["commands"]))
-            if getattr(args, "phase_handoffs", False):
-                row["handoffs"] = {}
-                for phase in ("entry", "late"):
-                    point = prediction["checkpoints"].get(phase)
-                    if point is None:
-                        row["handoffs"][phase] = dict(ineligible="no_public_checkpoint")
-                        continue
-                    if prediction["skipped"] and any(s[0] < point["tick"] for s in prediction["skipped"]):
-                        row["handoffs"][phase] = dict(ineligible="public_prefix_skipped")
-                        continue
-                    # Rejected commands have no timestamps in the older environment;
-                    # conservatively exclude the public plan rather than copy bad memory.
-                    if prediction["rejected"]:
-                        row["handoffs"][phase] = dict(ineligible="public_plan_rejected")
-                        continue
-                    hybrid = reactive(actual, public, layout, params, handoff=point,
-                                      prefix=prediction["planned"])
-                    if "ineligible" in hybrid:
-                        row["handoffs"][phase] = hybrid
-                    else:
-                        row["handoffs"][phase] = dict(**metrics(hybrid), handoff_tick=point["tick"],
-                            prefix_steps=point["steps"], star_delta=hybrid["stars"]-blind["stars"],
-                            destruction_delta=hybrid["destruction"]-blind["destruction"],
-                            actions=hybrid["planned"])
-                print(name, style, seed, "handoffs",
-                      {k: {a: b for a, b in v.items() if a != "actions"} for k, v in row["handoffs"].items()},
-                      flush=True)
-            rows.append(row)
-            print(name, style, seed, {k: row[k] for k in ("predicted", "blind", "reactive",
-                                                         "star_delta", "destruction_delta", "planning_s", "first_difference")}, flush=True)
+            jobs.append((style, seed, params, prediction))
+    # Freeze the public winner without even preparing the full evaluation layout.
+    public_index = select_public([metrics(prediction) for _, _, _, prediction in jobs])
+    print(name, "public selection", jobs[public_index][0], jobs[public_index][1],
+          metrics(jobs[public_index][3]), flush=True)
+    full, _ = m.prepare(engine, "bases/"+name+".json")
+    actual = m.LaloEnv(engine, full)
+    rows = []
+    for style, seed, params, prediction in jobs:
+        blind = lookahead.evaluate(actual, prediction["planned"])
+        live = reactive(actual, public, layout, params)
+        row = dict(base=name, method=style, seed=seed, params=params,
+                   predicted=metrics(prediction), blind=metrics(blind), reactive=metrics(live),
+                   star_delta=live["stars"]-blind["stars"],
+                   destruction_delta=live["destruction"]-blind["destruction"],
+                   planning_s=live["planning_s"], public_actions=prediction["planned"],
+                   reactive_actions=live["planned"],
+                   first_difference=first_difference(prediction["commands"], live["commands"]))
+        if getattr(args, "phase_handoffs", False):
+            row["handoffs"] = {}
+            for phase in ("entry", "late"):
+                point = prediction["checkpoints"].get(phase)
+                if point is None:
+                    row["handoffs"][phase] = dict(ineligible="no_public_checkpoint")
+                    continue
+                if prediction["skipped"] and any(s[0] < point["tick"] for s in prediction["skipped"]):
+                    row["handoffs"][phase] = dict(ineligible="public_prefix_skipped")
+                    continue
+                # Rejected commands have no timestamps in the older environment;
+                # conservatively exclude the public plan rather than copy bad memory.
+                if prediction["rejected"]:
+                    row["handoffs"][phase] = dict(ineligible="public_plan_rejected")
+                    continue
+                hybrid = reactive(actual, public, layout, params, handoff=point,
+                                  prefix=prediction["planned"])
+                if "ineligible" in hybrid:
+                    row["handoffs"][phase] = hybrid
+                else:
+                    row["handoffs"][phase] = dict(**metrics(hybrid), handoff_tick=point["tick"],
+                        prefix_steps=point["steps"], star_delta=hybrid["stars"]-blind["stars"],
+                        destruction_delta=hybrid["destruction"]-blind["destruction"],
+                        actions=hybrid["planned"])
+            print(name, style, seed, "handoffs",
+                  {k: {a: b for a, b in v.items() if a != "actions"} for k, v in row["handoffs"].items()},
+                  flush=True)
+        rows.append(row)
+        print(name, style, seed, {k: row[k] for k in ("predicted", "blind", "reactive",
+                                                     "star_delta", "destruction_delta", "planning_s", "first_difference")}, flush=True)
     summary = summarize(rows, phases=getattr(args, "phase_handoffs", False))
+    portfolio = portfolio_report(rows, public_index)
     print(name, "summary", summary, flush=True)
-    return dict(rows=rows, summary=summary)
+    print(name, "portfolio", portfolio, flush=True)
+    return dict(rows=rows, summary=summary, portfolio=portfolio)
 
 
 def summarize(rows, *, phases=False):

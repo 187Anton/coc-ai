@@ -219,6 +219,29 @@ Vor weiteren Änderungen prüfen wir die unveränderten vier Varianten explizit 
 
 18 Paare, maximal 90 vollständige Simulationen. Die JSON-Ausgabe enthält die zusammengefassten Ergebnisse über alle Basen und getrennt je Methode, inklusive absoluter Stern-/Zerstörungswerte, Anzahl unterschiedlicher öffentlicher Pläne und Anzahl unterschiedlicher blind/reaktiver Skriptpaare. Für Übergänge werden ausschließlich auswertbare Paare und deren jeweils passende blinde Referenz gemittelt. Die Anzahl unterschiedlicher Skripte weist auf Duplikate hin, ist aber keine statistische Korrektur. Keine neuen Taktikregeln, kein Training, keine Auswahl des Gewinners anhand von privaten Daten vor Kampfausführung. Diese Validierung ist kein finaler, unbekannter Test und nicht als solcher zu berichten.
 
+## Validationsergebnis und Kapazitätsdiagnose der Regelstrategie
+
+`observe-validation01` auf Base17–19 (Seeds 101–103, 18 Paare, alle Übergänge ausführbar):
+
+| Strategie | Sterne gesamt | Mittlere Zerstörung | Siege/Niederlagen gegenüber blind |
+|---|---:|---:|---:|
+| Blind | 25 | 63,67 % | – |
+| Reactive | 28 | 68,06 % | 12 / 6 |
+| Entry | 27 | 68,00 % | 11 / 7 |
+| Late | 25 | 62,72 % | 7 / 6 |
+
+Damit kehrt sich der Befund aus den beiden Entwicklungsbasen teilweise um. Auf den Validierungsbasen verbessert frühes oder vollständiges Feedback die Ergebnisse, spätes Feedback dagegen nicht. Besonders Selinho profitiert (+9 Prozentpunkte reaktiv, Itzu −0,22). Insgesamt gibt es weiterhin keinen nachgewiesenen universell besseren Phasenwechsel. Wichtiger: Keine der vier Varianten erzielte in diesen 18 Paaren oder den vorherigen zwölf Paaren drei Sterne. Die Daten belegen noch keine grundsätzliche Grenze des Controllers.
+
+Die nächste Diagnose trennt **Kandidatenerzeugung von Kandidatenwahl**. `observe_plans.py` erstellt jetzt alle öffentlichen Angriffsprognosen pro Basis, fixiert den besten Kandidaten nach Sternen, Zerstörung, ausgelassenen und abgelehnten Befehlen, und lädt erst danach das vollständige Layout. Es bewertet weiterhin jede Variante blind und reaktiv. `portfolio.public_selection` enthält die vorab gewählte Variante mit ihrer Prognose und tatsächlichen Ergebnissen. `diagnostic_sample_best` enthält den besten erst nachträglich anhand vollständiger Auswertung identifizierten Kandidaten pro Ausführungsmodus, einschließlich Differenz zum vorab gewählten Plan. Das ist eine diagnostische Obergrenze innerhalb der Stichprobe, keine deployierbare Auswahlmethode. `triples` zählt alle beobachteten Dreisterne-Ergebnisse pro Modus.
+
+```bash
+.venv/bin/python training/observe_plans.py \
+  --methods itzu selinho --batch 12 --seed 201 \
+  --out results/training/lookahead/portfolio01.json
+```
+
+48 Kandidaten auf den beiden Entwicklungsbasen, 144 Simulationen (öffentlich, blind, reaktiv). Keine weitere Parameterauswahl auf den Validierungsbasen, keine Änderung der Regeln, kein Lernen. Die neuen Startparameter werden ausschließlich aus dem vorhandenen Makro-Suchraum gezogen. Findet die Stichprobe starke tatsächliche Angriffe, während die öffentliche Auswahl schwach bleibt, ist die Kandidatenwahl ein konkreter Ansatzpunkt. Bleiben auch die besten tatsächlichen Kandidaten schwach, lohnt es sich, den Aktions-/Strategieraum vor weiterer Arbeit an der Bewertung zu erweitern. Ein fehlender Triple in 48 Kandidaten beweist nicht, dass die Regeln grundsätzlich keine Triple ermöglichen. Die frühere Auswertung mit vollständiger Engine-Information in Multi3 ist ein anderes Beobachtungsmodell; nicht als direkt vergleichbaren öffentlichen Steuerungsbenchmark interpretieren.
+
 ## Abgrenzung und offene Aufgaben
 
 1. Native Reproduzierbarkeit und Laufzeit messen, insbesondere spät im Kampf und mit repräsentativem Befehlspräfix.
@@ -228,4 +251,4 @@ Vor weiteren Änderungen prüfen wir die unveränderten vier Varianten explizit 
 5. Erst danach Bildschirm-/Video-Provider, Zustandsschätzung und echte rollierende Anpassung an beobachtete Abweichungen bauen. Ein World Model ist erst bei einem nachgewiesenen Geschwindigkeitsproblem sinnvoll.
 6. Base20/Base21 bleiben bis zur abschließenden, getrennten Evaluation vollständig unbenutzt.
 
-Lokaler Teststand: 27 Tests und 6 bisherige Multi2-/Multi3-Tests bestanden in einer lokalen Python-Umgebung. Die Tests verwenden echte vorhandene Layout-/Armeedaten und synthetische Kampf-Fixtures; sie belegen die Kontrolllogik, nicht die tatsächliche Lalo-Leistung oder native Reproduzierbarkeit.
+Lokaler Teststand: 28 Tests und 6 bisherige Multi2-/Multi3-Tests bestanden in einer lokalen Python-Umgebung. Die Tests verwenden echte vorhandene Layout-/Armeedaten und synthetische Kampf-Fixtures; sie belegen die Kontrolllogik, nicht die tatsächliche Lalo-Leistung oder native Reproduzierbarkeit.

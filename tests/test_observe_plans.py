@@ -12,7 +12,8 @@ import lookahead
 from base_map import center
 from game_state import ArmyState, BuildingState, GameState, UnitState
 from lalo_env import LaloEnv
-from observe_plans import PublicView, compare, first_difference, reactive, summarize
+from observe_plans import (PublicView, compare, first_difference, reactive, summarize,
+                           select_public, portfolio_report)
 from test_multi3 import fixture
 
 
@@ -58,6 +59,8 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(row["public_actions"], row["reactive_actions"])
         self.assertEqual(row["blind"], row["reactive"])
         self.assertIsNone(row["first_difference"])
+        self.assertEqual(result["portfolio"]["public_selection"]["index"], 0)
+        self.assertEqual(result["portfolio"]["diagnostic_sample_best"]["reactive"]["star_gap"], 0)
         for phase in ("entry", "late"):
             h = row["handoffs"][phase]
             self.assertNotIn("ineligible", h)
@@ -120,6 +123,24 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual(result["handoffs"]["entry"]["mean_star_delta"], 1)
         self.assertEqual(result["handoffs"]["late"]["excluded"], 1)
         self.assertEqual(result["handoffs"]["late"]["matched_blind_destruction"], 80)
+
+
+    def test_portfolio_public_choice_is_not_private_sample_best(self):
+        def score(stars, damage):
+            return dict(stars=stars, destruction=damage, skipped=0, rejected=0)
+        predictions = [score(2, 99), score(3, 100), score(2, 80)]
+        picked = select_public(predictions)
+        self.assertEqual(picked, 1)
+        self.assertEqual(select_public([predictions[0], predictions[0]]), 0)
+        rows = [dict(method="itzu", seed=201+i, predicted=p,
+                     blind=score(2, 90-i), reactive=score(3 if i == 2 else 1, 100 if i == 2 else 55))
+                for i, p in enumerate(predictions)]
+        report = portfolio_report(rows, picked)
+        self.assertEqual(report["public_selection"]["seed"], 202)
+        self.assertEqual(report["diagnostic_sample_best"]["blind"]["seed"], 201)
+        self.assertEqual(report["diagnostic_sample_best"]["reactive"]["seed"], 203)
+        self.assertEqual(report["diagnostic_sample_best"]["reactive"]["star_gap"], 2)
+        self.assertEqual(report["triples"], dict(predicted=1, blind=0, reactive=1))
 
 
 
