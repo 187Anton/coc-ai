@@ -850,3 +850,41 @@ Keine reservierten Basen, kein Eingriff in Warden-Ballon-Kopplung.
   --seed 1801 --full-horizon \
   --out results/training/strength/arrow01
 ```
+
+### arrow01: kein Durchbruch, nächste Entscheidung aus gespeicherten Zuständen
+
+576 gültige Kurzprobes, 100 gültige Vollangriffe inkl. 4 Referenzen,
+48 ausgewählte Paare. Base06 geplant gegenüber Kontrolle +1,75 pp,
+16/7/1 Siege/Niederlagen/Gleichstände nach Sternen zuerst; Base13 -0,83
+pp, 9/14/1. Insgesamt +0,46 pp, 25/21/2, aber 32 statt 38 Angriffe
+mit >=2 Sternen im geplanten Arm. Bestwerte weiter 86/83 %, keine
+Triples. Unveränderte Regel bleibt Standard; geplante Zeitpunkte
+bleiben optional. Keine Behauptung über kausale Effekte auf alle Basen.
+
+Keine weitere pauschale Parameter- oder Einzelzaubersuche. Die bereits
+vorhandenen ~5-s-Frames aus broad01/arrow01 erlauben eine schnelle
+Fehlerlokalisierung ohne neue Simulationen. `failure_windows.py` zählt
+je Basis einmal pro aufgezeichneter Befehlsfolge; getrennte Statistik
+für alle und die besten 12 Fehlversuche je Basis (Sterne zuerst). Nur
+passende abgeschlossene private Full-Horizon-Läufe. Der erste beobachtete
+Null-Ballon-Zustand nach dem letzten positiven Sample und der letzten
+Squad-Karte ist ein retrospektiver Hinweis, keine exakte Todeszeit.
+Auch überlebende Luftbedrohungen, übrige Karten und Warden-Verlust
+werden erfasst. Abweichende Sterne/Zerstörung bei identischen Befehlen
+sind ein Fehler; abweichende terminale Ticks werden separat gezählt.
+
+Entscheidungsgate: eine Mehrheit der Elite-Fehler ohne verbleibende
+Verteidigung -> Cleanup-Intervention; mit verloren gegangenen Ballons
+und Restverteidigung -> gezielte Hauptarmee-Gegenprobe ab dem gemessenen
+Verlustfenster; mit lebenden Ballons am Zeitlimit -> Ablauf-/Timing-Probe.
+Bei keiner Mehrheit keine automatische Verfahrenswahl. Restverteidigungen
+können auch reine Bodenabwehr sein; keine kausale Schlussfolgerung.
+Details pro Kandidat enthalten Seed und Quelllauf für die nächste
+konkrete Replay-Intervention. Keine reservierten Basen.
+
+```bash
+.venv/bin/python training/failure_windows.py \
+  --runs results/training/strength/broad01 results/training/strength/arrow01 \
+  --engine "$(git -C ../clash-battle-engine rev-parse HEAD)" \
+  --top 12 --out results/training/strength/failure_windows01.json
+```
