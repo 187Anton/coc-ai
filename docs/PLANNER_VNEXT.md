@@ -742,3 +742,35 @@ keine Aussage über zukünftige bildbasierte Leistung.
   --bases Base15 Base11 --prefixes 1 --donors 3 --verify 6 --workers 2 \
   --out results/training/strength/transfer01
 ```
+
+### transfer01 und Wechsel zur breiten Trainingsabdeckung
+
+Base15: 42 vorgeschlagen, 33 gültig, bester Transfer 84 % (2 Sterne).
+Base11: 47 vorgeschlagen, 39 gültig, bester Transfer 73 % (2 Sterne).
+17 ungültige menschliche Transfers; 53/53 Simulator-Transfers gültig.
+Kein Triple und kein neuer Bestwert (Referenzen 94/89 %). Die 71
+Precheck-Ablehnungen sind separat, keine zusätzlichen Simulationen.
+Die bisherigen lokalen und Makro-Mutationen sind auf diesen beiden Basen
+stagnierend. Keine weitere automatische Verfeinerung dieser zwei Basen.
+
+Vor einer neuen breiten Suche: gespeicherte, nachgespielte Ergebnisse der
+13 Trainingsbasen Base04–16 inventarisieren. Nur abgeschlossene private
+Trainingsläufe derselben Engine-Revision; keine reservierten Basen. Ein
+`best.json` mit passendem gespeicherten `best_replay.json` ist ein
+historischer Replay-Nachweis, keine neue Verifikation. Gleiche aufgezeichnete
+Befehlssequenzen je Basis werden zusammengefasst, auch über Läufe hinweg;
+das misst weder unabhängige Konzepte noch unterschiedliche Zufallszustände.
+Full-Horizon-Bestwerte getrennt ausweisen. Verifizierte Dateien der
+Quellläufe zählen, nicht erneut exportierte Teacher-Corpora. Ohne aktuelle
+Manifeste keinen Suchvorschlag ausgeben. Empfehlung: zuerst unerschlossene,
+dann nahe am Triple liegende Trainingsbasen (vorerst ohne Base11/15).
+
+```bash
+.venv/bin/python training/coverage_audit.py \
+  --engine "$(git -C ../clash-battle-engine rev-parse HEAD)" \
+  --out results/training/strength/coverage01.json
+```
+
+Die Bestandsaufnahme entscheidet, welche maximal vier Basen im nächsten
+budgetierten `attack_search.py`-Durchlauf Kandidaten liefern sollen. Sie
+belegt noch keine Generalisierung und kostet keine Engine-Simulationen.
