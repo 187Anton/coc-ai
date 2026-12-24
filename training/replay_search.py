@@ -9,13 +9,17 @@ import json
 import random
 from pathlib import Path
 from statistics import mean
+from math import dist
+
+import numpy as np
 
 import multi3 as m
 import strength_probe as strength
 from base_map import center
 from engine_probe import revision, ENGINE_DIR
 from lalo_env import MAP_SIZE, TROOP_KINDS, WAIT_TICKS, PLACE_TICKS
-from lalo_tactics import EXTRA
+from lalo_tactics import EXTRA, Layout
+from tactical import FREEZE_RADIUS, HASTE_RADIUS
 
 
 def signature(actions):
@@ -65,13 +69,15 @@ def nearest_allowed(env, card, point):
     return int(min(allowed, key=lambda cell: ((cell%MAP_SIZE-point[0])**2 + (cell//MAP_SIZE-point[1])**2, cell)))
 
 
-def execute(env, actions):
+def execute(env, actions, *, rewrite=None):
     """Full deterministic replay. Infeasible edited scripts cannot become elites."""
     env.reset()
     try:
-        for card, cell in actions:
+        for index, (card, cell) in enumerate(actions):
             if env.done:
                 break
+            if rewrite is not None:
+                cell = rewrite(index, card, cell)
             if not env.card_mask()[card] or not env.cell_mask(card)[cell]:
                 return dict(valid=False, invalid_card=env.cards[card]['name'], invalid_tick=env.battle.tick)
             env.step((card, cell))
@@ -91,6 +97,87 @@ def execute(env, actions):
                                   and env.battle.orders.remaining[c['kind'],c['source']] > 0])
     finally:
         env.close()
+
+
+def disk_scores(points, radius):
+    """Weighted coverage over legal spell-grid centers (geometric estimate)."""
+    scores = np.zeros(MAP_SIZE*MAP_SIZE, dtype=float)
+    grid = np.arange(scores.size)
+    x, y = grid % MAP_SIZE + .5, grid // MAP_SIZE + .5
+    for px, py, weight in points:
+        scores += weight * ((x-px)**2+(y-py)**2 <= radius**2)
+    return scores
+
+
+def spell_alternatives(scores, original, limit=4):
+    """Only strictly better estimated coverage; retain separated alternatives."""
+    preferred = sorted(range(len(scores)), key=lambda cell: (
+        -scores[cell], (cell%MAP_SIZE-original%MAP_SIZE)**2+
+        (cell//MAP_SIZE-original//MAP_SIZE)**2, cell))
+    selected = []
+    for cell in preferred:
+        if scores[cell] <= scores[original] + 1e-9:
+            break
+        if all(dist((cell%MAP_SIZE,cell//MAP_SIZE),(old%MAP_SIZE,old//MAP_SIZE))>=2
+               for old in selected):
+            selected.append(cell)
+        if len(selected)>=limit:
+            break
+    return selected
+
+
+def combat_spell_scores(env, layout, card):
+    """Estimate cast coverage from the actual pre-command private replay state."""
+    name = env.cards[card]['name']
+    state = env.battle.state
+    balloons = [(a['x'],a['y']) for a in state['actors']
+                if a['team']==0 and a['hp']>0 and a['data_id']==strength.BALLOON]
+    if not balloons:
+        return None
+    if name == 'Haste':
+        return disk_scores([(*p,1.) for p in balloons], HASTE_RADIUS)
+    if name != 'Freeze':
+        return None
+    threats = []
+    for b,native in zip(env.buildings,env.native_ids):
+        threat = layout.base.air_threat(b)
+        if not threat or env._health(state,native)<=0:
+            continue
+        p = center(b)
+        profile = layout.base.profiles.get(b['id'],{})
+        exposed = sum(profile.get('min',0)<=dist(p,pos)<=profile.get('range',0)
+                      for pos in balloons)
+        if exposed:
+            threats.append((*p,threat*exposed/len(balloons)))
+    return disk_scores(threats, FREEZE_RADIUS) if threats else None
+
+
+def combat_rewrite(env, layout, actions, rng, trial):
+    """Re-evaluate chosen casts against the live replay, not stale parent frames."""
+    # Cycle single-cast and coordinated multi-cast experiments.
+    mode = ('single','freeze','haste','both')[trial%4]
+    eligible = [i for i,_,c,_ in orders(actions,env.cards)
+                if env.cards[c]['name'] in ('Freeze','Haste') and
+                (mode in ('single','both') or env.cards[c]['name'].lower()==mode)]
+    if mode=='single' and eligible:
+        eligible = [rng.choice(eligible)]
+    selected = set(eligible)
+    changes = []
+    def rewrite(index, card, cell):
+        if index not in selected:
+            return cell
+        scores = combat_spell_scores(env,layout,card)
+        if scores is None:
+            return cell
+        opts = spell_alternatives(scores,cell)
+        if not opts:
+            return cell
+        target = opts[0] if trial%2==0 else rng.choice(opts)
+        changes.append(dict(index=index,tick=env.battle.tick,card=env.cards[card]['name'],
+                            from_cell=cell,to_cell=target,
+                            estimated_before=float(scores[cell]),estimated_after=float(scores[target])))
+        return target
+    return rewrite, changes, mode
 
 
 def finish_rank(row):
@@ -249,9 +336,11 @@ def search(engine, name, args):
         raise ValueError('Privileged replay search is restricted to training bases')
     continuation = getattr(args,'continue_from',None)
     finish = getattr(args,'finish',False)
+    combat = getattr(args,'combat',False)
     ranking = finish_rank if finish else m.rank
     setup,_ = m.prepare(engine, 'bases/'+name+'.json')
     env = m.LaloEnv(engine, setup)
+    combat_layout = Layout(env, diagnostic_full=True) if combat else None
     folder = args.out/name
     folder.mkdir(parents=True)
     rng = random.Random(args.seed)
@@ -317,16 +406,22 @@ def search(engine, name, args):
             root = roots[(n//2)%len(roots)]
             members = sorted((r for r in archive if r['root_seed']==root),key=ranking,reverse=True)[:2]
             parent = members[(n//(2*len(roots)))%len(members)]
-        targeted = finish and n%3 != 2
-        stream = streams.setdefault((parent['seed'],targeted),proposals(env,parent,rng,finish=targeted))
-        for _ in range(500):
-            actions, change = next(stream)
-            if actions not in seen:
-                seen.add(actions)
-                break
+        if combat and n%3 != 2:
+            actions = signature(parent['actions'])
+            rewrite, changes, mode = combat_rewrite(env,combat_layout,actions,rng,n)
+            result = execute(env,actions,rewrite=rewrite)
+            change = dict(kind='combat_spells', mode=mode, casts=changes)
         else:
-            raise RuntimeError('No unseen local edit found')
-        result = execute(env,actions)
+            targeted = finish and n%3 != 2
+            stream = streams.setdefault((parent['seed'],targeted),proposals(env,parent,rng,finish=targeted))
+            for _ in range(500):
+                actions, change = next(stream)
+                if actions not in seen:
+                    seen.add(actions)
+                    break
+            else:
+                raise RuntimeError('No unseen local edit found')
+            result = execute(env,actions)
         # Unique negative IDs distinguish new trials from source attack IDs.
         result.update(seed=-(previous_trials+n+1), parent_seed=parent['seed'], root_seed=parent['root_seed'], source='replay_search', privileged=True, mutation=change)
         trials.append(result)
@@ -375,6 +470,20 @@ def search(engine, name, args):
                   observed_triples=sum((r['stars'],r['destruction'])==(3,100) for r in valid),
                   distinct_triple_candidates=len(distinct), verify_per_root=verify_cap, balanced=balanced,
                   baseline_remaining=baseline['remaining'],best_remaining=best['remaining'])
+    if combat:
+        tactical_trials = [r for r in new_trials if r['mutation']['kind']=='combat_spells']
+        known = {r['seed']:r for r in [*originals,*trials]}
+        def combat_summary(rows):
+            changed = [r for r in rows if r['mutation']['casts']]
+            valid = [r for r in changed if r['valid']]
+            return dict(attempts=len(rows),changed=len(changed),valid=len(valid),
+                        distinct_changed_orders=len({tuple(tuple(a) for a in r['moves']) for r in valid}),
+                        better_than_parent=sum(m.rank(r)[:2]>m.rank(known[r['parent_seed']])[:2] for r in valid),
+                        worse_than_parent=sum(m.rank(r)[:2]<m.rank(known[r['parent_seed']])[:2] for r in valid),
+                        equal_to_parent=sum(m.rank(r)[:2]==m.rank(known[r['parent_seed']])[:2] for r in valid))
+        result['combat'] = combat_summary(tactical_trials)
+        result['combat']['by_mode'] = {mode:combat_summary([r for r in tactical_trials if r['mutation']['mode']==mode])
+                                      for mode in ('single','freeze','haste','both')}
     m.write_json(folder/'summary.json',result)
     print(name,'replay search summary',result,flush=True)
     return result
@@ -391,6 +500,7 @@ def main():
     parser.add_argument('--budget',type=int,default=120)
     parser.add_argument('--seed',type=int,default=401)
     parser.add_argument('--finish',action='store_true',help='Use partial remaining HP and coordinated finishing edits')
+    parser.add_argument('--combat',action='store_true',help='Optimize Freeze/Haste placements from actual pre-cast replay states')
     parser.add_argument('--balanced',action='store_true',help='Allocate half the attempts to distinct starting families')
     parser.add_argument('--verify-per-root',type=int,help='Limit expensive verification replays per original parent; default verifies all')
     args = parser.parse_args()
@@ -402,7 +512,7 @@ def main():
     if not current_engine or manifest.get('status')!='completed' or manifest.get('privileged') is not True or manifest.get('split')!='training' or manifest.get('engine')!=current_engine:
         parser.error('Require a completed private training attack search from the current engine revision')
     args.out.mkdir(parents=True,exist_ok=False)
-    result=dict(status='running',privileged=True,split='training',engine=current_engine,project=revision(m.REPO),source_run=str(input_run),continuation=bool(args.continue_from),bases={})
+    result=dict(status='running',privileged=True,split='training',engine=current_engine,project=revision(m.REPO),source_run=str(input_run),continuation=bool(args.continue_from),combat=args.combat,bases={})
     m.write_json(args.out/'summary.json',result)
     try:
         m.torch.set_num_threads(1)

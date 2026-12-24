@@ -625,3 +625,49 @@ identische Parameter werden übersprungen.
 Die ursprüngliche Ballonsteuerung bleibt unverändert, auch die
 Erdbebenzeit ohne ausdrücklichen Suchparameter. Nur Trainingsbasen,
 keine Nutzung dieser privilegierten Auswertung zur öffentlichen Planung.
+
+### Zustandsabhängige Zauberoptimierung im privaten Replay
+
+`search05`: 720 gültige Kurzläufe, 108 neue vollständige Angriffe plus
+sechs Baselines, keine neuen Triples. Beste neue Zweisterner:
+Base08 78 %, Base11 79 %, Base15 77 %. Die besten zuvor optimierten
+Replays aus `replay04` bleiben mit 93/80/81 % überlegen. Die
+Eröffnungsrangfolge war in diesen getesteten Kombinationen kein
+hinreichender Prädiktor für einen erfolgreichen Gesamtangriff.
+
+`replay_search.py --combat` setzt deshalb auf bereits bessere vollständige
+Angriffe und optimiert gezielt Frost-/Eile-Platzierungen. Während einer
+erneuten nativen Simulation werden für den jeweiligen Befehl alle
+50 × 50 Feldzentren geometrisch gewichtet:
+
+- Frost: nur lebende Luftverteidigungen, welche die aktuell lebenden
+  Ballons laut vorhandenen Reichweitenprofilen bedrohen. Gewichtet nach
+  Luftbedrohung und Anteil tatsächlich exponierter Ballons.
+- Eile: Anzahl aktuell lebender Ballons im bestehenden geschätzten
+  Wirkungsradius.
+- Nur Kandidaten mit höherem geometrischem Score als der alte Zielpunkt
+  werden vorgeschlagen. Kein Anspruch auf exakte native Zauberwirkung.
+- Einzelne Zauber, alle Frostzauber, alle Eilezauber oder beide zusammen.
+  Folgende Vorschläge beziehen sich auf den bereits veränderten Zustand.
+  Die Kartenauswahl und Zeitpunkte des Plans bleiben erhalten, soweit
+  der veränderte Angriff nicht früher endet oder ungültig wird.
+
+Zwei Drittel des neuen Budgets gehen an diese zustandsabhängigen
+Varianten, ein Drittel an die bestehende lokale Suche. Vollständige
+native Resultate entscheiden weiterhin über die Aufnahme in die Elite;
+keine Verbesserung wird aus dem geometrischen Score allein abgeleitet.
+Die Zusammenfassung trennt geänderte, gültige und unterschiedliche
+Befehlsfolgen sowie Gewinn/Niederlage gegenüber dem jeweiligen Elternteil
+je Modus. Ungenaue oder fehlende Reichweitenprofile sind eine Grenze
+der Kandidatenvorschläge; die Simulation bleibt die Referenz.
+
+```bash
+python training/replay_search.py --continue-from results/training/strength/replay04 \
+  --bases Base08 Base11 Base15 --parents 4 --budget 120 --combat --finish \
+  --balanced --verify-per-root 3 --seed 404 --out results/training/strength/replay05
+```
+
+Der beste vorherige Angriff und die Abstammung bleiben erhalten.
+Die Suche nutzt vollständige Simulationsinformation ausschließlich zur
+Offline-Erzeugung besserer Trainingsbeispiele, nicht zum öffentlichen
+Controller. Kein Einsatz auf Test-/Validierungsbasen.

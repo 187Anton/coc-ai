@@ -53,6 +53,39 @@ class ReplaySearchTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 search.search(env.engine,'Base20',args)
 
+    def test_weighted_spell_coverage(self):
+        points = [(10.5,10.5,3.),(14.5,10.5,4.),(40.5,40.5,1.)]
+        scores = search.disk_scores(points,3.5)
+        original = 10*50+10
+        choices = search.spell_alternatives(scores,original)
+        self.assertTrue(choices)
+        self.assertEqual(scores[choices[0]],7.)
+        self.assertTrue(all(scores[c]>scores[original] for c in choices))
+        self.assertEqual(search.spell_alternatives(scores,choices[0]),[])
+
+    def test_live_haste_rewrite_preserves_card_and_tick(self):
+        import random
+        env,_ = fixture('Base07')
+        layout=Layout(env,diagnostic_full=True)
+        squad=next(i for i,c in enumerate(env.cards) if c['name']=='Balloon Squad')
+        haste=next(i for i,c in enumerate(env.cards) if c['name']=='Haste')
+        deploy=int(env.cell_mask(squad).nonzero()[0][0])
+        far=max(range(2500),key=lambda c:(c%50-deploy%50)**2+(c//50-deploy//50)**2)
+        actions=((squad,deploy),(1,0),(haste,far))
+        rewrite,changes,mode=search.combat_rewrite(env,layout,actions,random.Random(1),2)
+        result=search.execute(env,actions,rewrite=rewrite)
+        self.assertEqual(mode,'haste')
+        self.assertTrue(result['valid'])
+        self.assertEqual(len(changes),1)
+        self.assertGreater(changes[0]['estimated_after'],changes[0]['estimated_before'])
+        original=list(search.orders(actions,env.cards))
+        actual=list(search.orders(result['actions'],env.cards))
+        self.assertEqual([(i[1],i[2]) for i in original],[(i[1],i[2]) for i in actual])
+        self.assertNotEqual(original[-1][3],actual[-1][3])
+        exact=search.execute(env,search.signature(result['actions']))
+        self.assertEqual(exact['moves'],result['moves'])
+        self.assertEqual(exact['tick'],result['tick'])
+
     def test_infeasible_edit_is_not_accepted(self):
         env,_=fixture('Base07')
         ability=next(i for i,c in enumerate(env.cards) if c['kind']=='hero_ability')
@@ -93,11 +126,12 @@ class ReplaySearchTests(unittest.TestCase):
             (src/'games.json').write_text(json.dumps([row]))
             first=SimpleNamespace(run=root/'source',out=root/'first',seed=401,parents=1,budget=2)
             a=search.search(env.engine,'Base07',first)
-            second=SimpleNamespace(continue_from=root/'first',out=root/'second',seed=402,parents=1,budget=3,finish=True)
+            second=SimpleNamespace(continue_from=root/'first',out=root/'second',seed=402,parents=1,budget=3,finish=True,combat=True)
             b=search.search(env.engine,'Base07',second)
             self.assertEqual(tuple(a['best']),tuple(b['baseline']))
             self.assertEqual(b['previous_trials'],2)
             self.assertEqual(b['total_trials'],5)
+            self.assertEqual(b['combat']['attempts'],2)
             self.assertGreaterEqual(tuple(b['best']),tuple(a['best']))
             from teacher_corpus import lineage
             folder=second.out/'Base07'
