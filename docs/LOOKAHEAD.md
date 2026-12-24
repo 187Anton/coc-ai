@@ -292,3 +292,32 @@ Entscheidung nach dem Benchmark: Wenn selbst privilegierte Kandidaten nicht rege
 6. Base20/Base21 bleiben bis zur abschließenden, getrennten Evaluation vollständig unbenutzt.
 
 Lokaler Teststand: 33 Tests und 6 bisherige Multi2-/Multi3-Tests bestanden in einer lokalen Python-Umgebung. Die Tests verwenden echte vorhandene Layout-/Armeedaten und synthetische Kampf-Fixtures; sie belegen die Kontrolllogik, nicht die tatsächliche Lalo-Leistung oder native Reproduzierbarkeit.
+
+### Koordination und Schutz der Hauptarmee (privilegierter Paarvergleich)
+
+`strength01`: 96 vollständige Angriffe, kein Triple. Alle 96 verlieren die
+Ballons bei verbleibenden Verteidigungen; nur fünf erreichen das Zeitlimit.
+Der alte Warden-Indikator zählt auch Ballons vor dem Warden-Einsatz, nicht
+nur nach seinem Verlust. `balloons_after_warden_loss` trennt diese Fälle.
+
+`training/protection_probe.py` vergleicht dieselben Startparameter ohne
+Elite-Selektion (Generation 0) mit und ohne das Paket `protection`:
+Warden nach mindestens zwei Squads priorisieren (frühestens 2,4 Sekunden
+nach Beginn der Hauptwelle); bei niedriger Gesundheit des Wardens oder
+mehrerer Ballons im geschätzten Schutzradius und bedrohlichen Verteidigungen
+Tome/Freeze vor der nächsten planmäßigen Aktion prüfen. Die Grenze 55 %,
+der Radius 9 und die Bedrohungsreichweite sind heuristisch, keine exakten
+Effektmodelle. Das Paket ist standardmäßig deaktiviert. Es wird hier nur
+mit voller Simulationsinformation auf Trainingsbasen evaluiert.
+
+```bash
+python training/protection_probe.py --batch 12 --seed 301 \
+  --out results/training/strength/protection01
+```
+
+Entscheidung: Sternzahl, Triple-Rate und paarweise Siege vor Zerstörung
+priorisieren. Bei Verbesserung das Paket auf weiteren Trainingsbasen
+bestätigen und erst anschließend Einzelbeiträge trennen bzw. öffentliche
+Beobachtung testen. Ohne Verbesserung die Hauptwelle und Zielpfade
+überarbeiten, nicht blind weitere Schutzschwellen optimieren. Replays werden
+wie im Strength-Benchmark auf identische Endwerte geprüft.

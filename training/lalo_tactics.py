@@ -87,6 +87,19 @@ def staged_count(enemies, age, initial):
     return min(2, initial) if enemies and age < 11 else initial
 
 
+def protection_need(warden, balloons, threats):
+    """Approximate danger signal; no prediction of native ability effects."""
+    if not warden or not balloons or not threats:
+        return None
+    covered = [a for a in balloons if math.dist(point(a), point(warden)) < 9]
+    low = lambda a: a["hp"] <= .55 * max(1, a["max_hp"])
+    if covered and (low(warden) or sum(map(low, covered)) >= max(2, math.ceil(len(covered)/2))):
+        return "tome"
+    if low(warden):
+        return "freeze"
+    return None
+
+
 class Controller:
     def __init__(self, env, layout, params):
         self.env, self.layout, self.p = env, layout, params
@@ -99,6 +112,7 @@ class Controller:
         self.start = self.previous = None
         self.entry = self.plan["duke"]
         self.stage = params["style"] == "selinho"
+        self.protection_events = []
 
     def live(self):
         env = self.env
@@ -173,7 +187,8 @@ class Controller:
             return put("Ice Hound", self.entry)
 
         age = t-self.start
-        loons = [point(a) for a in own if a["data_id"] == 4_000_005]
+        balloon_actors = [a for a in own if a["data_id"] == 4_000_005]
+        loons = [point(a) for a in balloon_actors]
         front = tuple(median(v) for v in zip(*loons)) if loons else self.entry
         moving = [point(a) for a in own if a["data_id"] == 4_000_063]
         if heroes[PRINCE]:
@@ -182,6 +197,30 @@ class Controller:
                     any(math.dist(point(a), x) <= 10 for x in [front, *moving])]
         sent = self.used.get(SQUAD, 0)
         size = staged_count(blockers, age, p["burst"]) if self.stage else p["burst"]
+        # Opt-in experimental policy: support the initial wave before continuing
+        # the burst, and interrupt scheduled actions for urgent protection.
+        if p.get("protection", False):
+            warden = heroes[WARDEN]
+            if age >= 2.4 and sent >= 2 and can(WARDEN):
+                self.protection_events.append([env.battle.tick, "early_warden"])
+                return put(WARDEN, self.entry)
+            if warden and balloon_actors:
+                ward_pos = point(warden)
+                threats = [i for i in targets if self.base.air_threat(i) > 0
+                           and math.dist(center(i), ward_pos) <= self.base.profiles.get(i["id"], {}).get("range", 10)]
+                need = protection_need(warden, balloon_actors, threats)
+                if need == "tome" and can(ability(WARDEN)):
+                    self.protection_events.append([env.battle.tick, "urgent_tome"])
+                    return put(ability(WARDEN))
+                if (need and ready("Freeze", p["freeze_gap"])
+                        and t-self.last.get(ability(WARDEN), -100) >= 7):
+                    # Respect the existing Overgrowth exclusion.
+                    if t-self.last.get("Overgrowth", -100) < 15:
+                        threats = [i for i in threats if math.dist(center(i), self.root) > 5]
+                    if threats:
+                        target = max(threats, key=lambda i: self.base.air_threat(i)/(2+math.dist(center(i), ward_pos)))
+                        self.protection_events.append([env.battle.tick, "urgent_freeze"])
+                        return put("Freeze", center(target))
         if age >= 1.5 and sent < size and can(SQUAD):
             theta = self.base.ring_angle(self.entry)
             offset = (sent - (size-1)/2) * p["spacing"]

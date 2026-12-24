@@ -43,6 +43,7 @@ def snapshot(env, layout, policy):
                 hall_hp_fraction=hall, living_defenses=sum(hp > 0 and layout.defense(b) for b, hp in live),
                 balloons=len(loons), balloon_hp=sum(a["hp"] for a in loons),
                 warden_alive=ward is not None,
+                warden_deployed=policy.used.get(WARDEN, 0) > 0,
                 warden_coverage=(sum(dist(point(a), point(ward)) <= 9 for a in loons)/len(loons)
                                  if ward and loons else None),
                 enemies=len(foes), enemy_heroes=sum(a["data_id"] in HERO_TYPES for a in foes),
@@ -90,6 +91,8 @@ def diagnostic(opening, frames, final, *, end_tick, effects=()):
         flags.append("low_sampled_warden_coverage")
     if any(f["balloons"] and not f.get("warden_alive", True) for f in frames):
         flags.append("balloons_without_living_warden")
+    if any(f["balloons"] and f.get("warden_deployed", False) and not f["warden_alive"] for f in frames):
+        flags.append("balloons_after_warden_loss")
     if any(e["spell"] == "Haste" and e["balloons_alive"] and not e["balloons_in_radius"] for e in effects):
         flags.append("haste_no_balloon_in_estimated_radius_at_cast")
     if any(e["spell"] == "Freeze" and not e["defenses_in_radius"] for e in effects):
@@ -128,7 +131,7 @@ def fight(env, layout, seed, params):
         return dict(info, privileged=True, source="strength_probe", seed=seed, params=params, actions=list(env.actions),
                     moves=moves, rejected=list(env.rejected), entry=policy.entry,
                     diagnostic=diagnostic(opening, frames, final, end_tick=env.battle.end_tick, effects=effects),
-                    frames=frames, elapsed_s=perf_counter()-start)
+                    frames=frames, protection_events=policy.protection_events, elapsed_s=perf_counter()-start)
     finally:
         env.close()
 

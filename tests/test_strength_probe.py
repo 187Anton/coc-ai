@@ -37,3 +37,36 @@ class StrengthTests(unittest.TestCase):
         self.assertIn("balloons_gone_with_defenses_remaining", report["flags"])
         self.assertIn("low_sampled_warden_coverage", report["flags"])
         self.assertEqual(report["peak_balloons"], 8)
+
+
+class ProtectionTests(unittest.TestCase):
+    def test_danger_signal(self):
+        from lalo_tactics import protection_need
+        ward = dict(x=10, y=10, hp=40, max_hp=100)
+        near = dict(x=11, y=11, hp=100, max_hp=100)
+        far = dict(x=30, y=30, hp=100, max_hp=100)
+        self.assertEqual(protection_need(ward, [near], [object()]), 'tome')
+        self.assertEqual(protection_need(ward, [far], [object()]), 'freeze')
+        self.assertIsNone(protection_need(ward, [near], []))
+        self.assertIsNone(protection_need(ward, [], [object()]))
+        healthy = dict(ward, hp=100)
+        self.assertIsNone(protection_need(healthy, [near], [object()]))
+        self.assertEqual(protection_need(healthy, [dict(near, hp=40), dict(near, hp=50)], [object()]), 'tome')
+
+    def test_paired_benchmark(self):
+        import json
+        import protection_probe as paired
+        env, _ = fixture('Base07')
+        with tempfile.TemporaryDirectory() as temp, redirect_stdout(StringIO()):
+            args = SimpleNamespace(out=Path(temp), methods=['itzu'], seed=301, batch=1)
+            result = paired.compare(env.engine, 'Base07', args)['itzu']
+            pair, = json.loads((args.out/'Base07/itzu/pairs.json').read_text())
+            a, b = pair['baseline'], pair['protected']
+            self.assertEqual(a['seed'], b['seed'])
+            self.assertEqual(a['params'], {k:v for k,v in b['params'].items() if k != 'protection'})
+            self.assertEqual(a['protection_events'], [])
+            self.assertGreater(result['protected']['event_counts']['early_warden'], 0)
+            self.assertEqual(result['wins']+result['losses']+result['ties'], 1)
+            self.assertTrue((args.out/'Base07/itzu/protected/best_replay.json').exists())
+            with self.assertRaises(ValueError):
+                paired.compare(env.engine, 'Base20', args)
