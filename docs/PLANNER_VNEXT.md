@@ -888,3 +888,42 @@ konkrete Replay-Intervention. Keine reservierten Basen.
   --engine "$(git -C ../clash-battle-engine rev-parse HEAD)" \
   --top 12 --out results/training/strength/failure_windows01.json
 ```
+
+### failure_windows01 -> adaptive protection, matched-parent intervention
+
+699 unterschiedliche aufgezeichnete Befehlsfolgen (202/148/196/153).
+Alle 48 Elite-Fehler: Ballons weg, Verteidigungen übrig; 41/48 Warden
+spätestens am beobachteten Ballonverlust nicht mehr lebend; 25/48 niedrige
+beobachtete Warden-Abdeckung. Mediane: Warden-Verlustsample Tick 3995
+(~63,9 s), Ballon-Verlustsample Tick 5286 (~84,6 s), dort 70 % und 17
+Restverteidigungen. Nur 7/48 erreichten Zeitlimit. Unterschied der Mediane
+ist nicht der Median individueller Abstände. Beobachtungen keine Ursache.
+
+Intervention `survival_branch.py`: drei unterschiedliche möglichst starke
+Eltern je Basis aus der gespeicherten Elite-Liste, bei denen Warden-Verlust
+vor/bei Ballon-Verlust beobachtet wurde. Eltern unverändert nativ nachspielen
+und Score, Tick und Befehle vergleichen. Sechs Arme: geplantes Tome allein,
+bis zu zwei geplante Freezes allein, zusammen; je HP-Schwelle 85/60 %.
+Nur nach Warden-Absetzen und vor dem beobachteten Verlust ursprünglich
+geplante Karten zurückhalten. Sie werden frühestens ab ihrem ursprünglichen
+Slot verfügbar, nicht zusätzlich erzeugt. Befehlspräfix vor erster
+Entnahme exakt erhalten; alle übrigen Befehle/Positionen/Reihenfolge
+erhalten, höchstens 16 Tick absolute Drift wegen Aktionsgitter. Bei Drift-
+oder legalitätsbedingtem Scheitern Kandidat ungültig statt Überspringen.
+Tome nur bei vorhandenen Ballons im geschätzten Warden-Radius und gegen
+beobachtete Gefahren; Freeze aus aktueller lebender Verteidigung, Winkel,
+Reichweite und Warden/nahen Ballons geometrisch gewichten. Keine Vorhersage
+nativer Schadenszuordnung oder exakter Schutzdauer. Originaler Warden-
+und Ballon-Deployment unverändert. Alle Varianten samt tatsächlichen
+Ereignissen, Restressourcen, Score, groben Überlebenszeitpunkten speichern;
+Besten und alle einzigartigen Triples erneut vollständig nachspielen.
+Adaptiv erzeugte Befehle sind vor der Simulation nicht bekannt; ausgeführte
+Duplikate werden markiert, nicht als unabhängige Strategien interpretiert.
+Ausschließlich Full-Horizon-Trainingsbasen, öffentlicher Controller unverändert.
+
+```bash
+.venv/bin/python training/survival_branch.py \
+  --audit results/training/strength/failure_windows01.json \
+  --bases Base06 Base09 Base13 Base14 --parents 3 \
+  --out results/training/strength/survival01
+```
