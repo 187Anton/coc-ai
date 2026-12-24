@@ -198,7 +198,7 @@ class Controller:
             return put(DUKE, self.plan["duke"])
         if t < 3 and can(ability(DUKE)):
             return put(ability(DUKE))
-        if can("Earthquake") and t >= 1.3:
+        if can("Earthquake") and t >= p.get("quake_time", 1.3):
             return put("Earthquake", self.plan["quake"])
         if can(QUEEN) and t >= p["queen_time"]:
             return put(QUEEN, self.plan["queen"])

@@ -53,6 +53,8 @@ def snapshot(env, layout, policy):
                 troop_cards_left=sum(remaining[c["kind"], c["source"]] for c in env.cards if c["kind"] in TROOP_KINDS),
                 spell_cards_left=sum(remaining[c["kind"], c["source"]] for c in env.cards if c["kind"] == "spell"),
                 live_heroes=[name for name in env.heroes if any(a["data_id"] == env._hero_type(name) for a in own)],
+                opening_hero_hp=sum(a["hp"]/max(1,a["max_hp"]) for a in own
+                                    if a["data_id"] in {env._hero_type(h) for h in ("Dragon Duke", "Archer Queen")}),
                 main_started=policy.start is not None)
 
 
@@ -104,6 +106,24 @@ def diagnostic(opening, frames, final, *, end_tick, effects=()):
                 peak_balloons=max((f["balloons"] for f in frames), default=0),
                 sampled_warden_coverage=mean(coverage) if coverage else None,
                 cast_coverage=list(effects))
+
+
+def opening_probe(env, layout, params):
+    """Same private policy/engine as fight; stop before its first Hound action."""
+    policy = DiagnosticController(env, layout, params)
+    try:
+        env.reset()
+        while not env.done:
+            action = policy.choose()
+            if policy.start is not None:
+                if env.cards[action[0]]["name"] != "Ice Hound":
+                    raise RuntimeError("Unexpected main-phase transition")
+                return dict(opening=snapshot(env, layout, policy), rejected=list(env.rejected),
+                            prefix=list(env.actions))
+            env.step(action)
+        return dict(opening=None, rejected=list(env.rejected), prefix=list(env.actions))
+    finally:
+        env.close()
 
 
 def fight(env, layout, seed, params):

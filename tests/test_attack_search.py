@@ -47,6 +47,21 @@ class SearchTests(unittest.TestCase):
             self.assertGreaterEqual((moves[squads[2]][0]-moves[squads[1]][0])*.016, gap)
             self.assertEqual(row['rejected'], [])
 
+    def test_opening_probe_matches_full_replay(self):
+        env, _ = fixture('Base07')
+        layout = Layout(env, diagnostic_full=True)
+        args = SimpleNamespace(seed=301, batch=1)
+        p = search.m.candidates('selinho', len(layout.openings), args, 0, [])[0][1]
+        p = dict(p, quake_time=5.5, queen_time=3., aim=4.)
+        probe = strength.opening_probe(env, layout, p)
+        row = strength.fight(env, layout, 501, p)
+        self.assertEqual(probe['opening'], row['diagnostic']['opening'])
+        self.assertEqual(probe['prefix'], row['actions'][:len(probe['prefix'])])
+        self.assertFalse(any(env.cards[a[0]]['name'] == 'Ice Hound' for a in probe['prefix']))
+        quakes = [a for a in row['moves'] if a[1] == 'Earthquake']
+        self.assertTrue(quakes)
+        self.assertGreaterEqual(quakes[0][0]*.016, 5.5)
+
     def test_search_phases_and_replay(self):
         env, _ = fixture('Base07')
         # Keep the integration fixture small while exercising the entire search.
@@ -54,6 +69,7 @@ class SearchTests(unittest.TestCase):
         def small_layout(*args, **kwargs):
             layout = original(*args, **kwargs)
             layout.edges = layout.edges[:3]
+            layout.openings = layout.openings[:3]
             return layout
         with tempfile.TemporaryDirectory() as temp, redirect_stdout(StringIO()), patch.object(search, 'Layout', small_layout):
             args = SimpleNamespace(out=Path(temp), seed=301, batch=1, entry_elites=1,
@@ -74,6 +90,14 @@ class SearchTests(unittest.TestCase):
             self.assertEqual(set(result['wave_pairs']), {'wave_0.55','wave_1.1'})
             self.assertTrue(all(sum(v.values()) == 2 for v in result['wave_pairs'].values()))
             self.assertTrue((wave_args.out/'Base07/wave_pairs.json').exists())
+            opening_args = SimpleNamespace(out=Path(temp)/'opening', seed=601,
+                                           opening_from=args.out, opening_keep=2)
+            result = search.search(env.engine, 'Base07', opening_args)
+            info = result['opening_search']
+            self.assertEqual(info['selected'], 4)
+            self.assertGreater(info['probes'], info['selected'])
+            self.assertGreater(info['full_candidates'], 0)
+            self.assertTrue((opening_args.out/'Base07/opening_probes.json').exists())
             with self.assertRaises(ValueError):
                 search.search(env.engine, 'Base20', args)
 

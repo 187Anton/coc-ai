@@ -31,6 +31,8 @@ def key(params):
     for flag in ('route', 'protection', 'reinforce', 'wave_gap'):
         if not p.get(flag):
             p.pop(flag, None)
+    if p.get('quake_time') == 1.3:
+        p.pop('quake_time')
     if p.get('formation') == 'line':
         p.pop('formation')
     if 'entry_slot' in p:
@@ -55,7 +57,7 @@ def elites(rows, count, diversity):
 
 def opening_family(row):
     p = row['params']
-    return p['opening'], p['style'], p['queen_time'], p['aim'], p['delay']
+    return p['opening'], p['style'], p['queen_time'], p['aim'], p['delay'], p.get('quake_time',1.3)
 
 
 def opening_rank(row):
@@ -105,6 +107,95 @@ def refine_candidates(rows, count, rng, openings, edges, seen):
             raise RuntimeError('No new refinement candidate found')
 
 
+def opening_profiles():
+    """Explore alternative deployment/aim/quake timings; keep original as one."""
+    return [
+        {},
+        dict(queen_time=1.5, aim=.75),
+        dict(queen_time=3., aim=4.),
+        dict(quake_time=5.5),
+        dict(queen_time=3., aim=4., quake_time=7.),
+    ]
+
+
+def select_openings(probes, count):
+    """Round-robin several measured objectives, with distinct opening lines."""
+    usable = [r for r in probes if r['opening'] is not None and not r['rejected']]
+    def hall(f):
+        return f['hall_hp_fraction'] if f['hall_hp_fraction'] is not None else 1.
+    objectives = [
+        lambda f: (-f['air_threat_remaining'], -f['enemy_heroes'], -hall(f), f['opening_hero_hp']),
+        lambda f: (-hall(f), -f['air_threat_remaining'], -f['enemy_heroes'], f['opening_hero_hp']),
+        lambda f: (f['opening_hero_hp'], -f['enemy_heroes'], -f['air_threat_remaining'], -hall(f)),
+    ]
+    tables = [sorted(usable, key=lambda r: objective(r['opening']), reverse=True) for objective in objectives]
+    picked, seen = [], set()
+    for i in range(len(usable)):
+        for table in tables:
+            r = table[i]
+            line = r['params']['opening']
+            if line in seen:
+                continue
+            seen.add(line)
+            picked.append(r)
+            if len(picked) >= count:
+                return picked
+    return picked
+
+
+def opening_branch(env, layout, previous, keep, run, rows, folder):
+    """Probe all lines cheaply; evaluate only selected prefixes as full attacks."""
+    parents = [max((r for r in previous if not r['rejected'] and
+                    r['params']['style']==style and not r['params'].get('wave_gap')),
+                   key=m.rank, default=None) for style in ('itzu','selinho')]
+    parents = [r for r in parents if r is not None]
+    if not parents:
+        raise ValueError('No valid opening templates')
+    run('opening_baseline', [r['params'] for r in parents])
+    baseline = {key(r['params']):r for r in rows}
+    for parent in parents:
+        actual = baseline[key(parent['params'])]
+        if any(actual[k] != parent[k] for k in ('stars','destruction','tick','moves','rejected')):
+            raise RuntimeError(f'Opening baseline mismatch {parent["seed"]}')
+    all_probes, selected, candidates, expected = [], [], [], {}
+    for parent in parents:
+        probes, seen = [], set()
+        for i in range(len(layout.openings)):
+            for change in opening_profiles():
+                p = dict(parent['params'], opening=i, **change)
+                if key(p) in seen:
+                    continue
+                seen.add(key(p))
+                r = strength.opening_probe(env, layout, p)
+                probes.append(dict(r, params=p, template_seed=parent['seed']))
+        all_probes.extend(probes)
+        chosen = select_openings(probes, keep)
+        selected.extend(chosen)
+        for probe in chosen:
+            p = probe['params']
+            # Maintain the previous entry as an option; also recompute route
+            # from the real surviving defenses of the new opening.
+            pinned = dict(p, entry_slot=layout.edges.index(tuple(parent['entry'])))
+            adaptive = dict(p, entry=0, route=False)
+            adaptive.pop('entry_slot',None)
+            route = dict(adaptive, route=True)
+            for variant in (pinned, adaptive, route):
+                candidates.append(variant)
+                expected[key(variant)] = probe
+    m.write_json(folder/'opening_probes.json', all_probes)
+    m.write_json(folder/'opening_selected.json', selected)
+    run('opening_full', candidates)
+    for row in rows:
+        if row['phase'] != 'opening_full':
+            continue
+        r = expected[key(row['params'])]
+        if (row['diagnostic']['opening'] != r['opening'] or
+                row['actions'][:len(r['prefix'])] != r['prefix']):
+            raise RuntimeError('Full replay disagrees with measured opening prefix')
+    return dict(probes=len(all_probes), selected=len(selected), full_candidates=sum(r['phase']=='opening_full' for r in rows),
+                valid_probes=sum(r['opening'] is not None and not r['rejected'] for r in all_probes))
+
+
 def summary(rows):
     best = max(rows, key=m.rank)
     return dict(m.summary(rows), mean_stars=sum(r['stars'] for r in rows)/len(rows),
@@ -141,7 +232,14 @@ def search(engine, name, args):
 
     wave_from = getattr(args, 'wave_from', None)
     pairs = {}
-    if wave_from:
+    opening_result = None
+    opening_from = getattr(args, 'opening_from', None)
+    if opening_from:
+        previous = json.loads((opening_from/name/'games.json').read_text())
+        if not previous or any(r.get('source') != 'attack_search' or r.get('privileged') is not True for r in previous):
+            raise ValueError('Require private attack_search candidates')
+        opening_result = opening_branch(env, layout, previous, args.opening_keep, run, rows, folder)
+    elif wave_from:
         previous = json.loads((wave_from/name/'games.json').read_text())
         if not previous or any(r.get('source') != 'attack_search' or r.get('privileged') is not True
                                for r in previous):
@@ -199,7 +297,10 @@ def search(engine, name, args):
             run('refine_'+str(args.refine-remaining), params)
             remaining -= batch
 
-    best = max(rows, key=m.rank)
+    valid_rows = [r for r in rows if not r['rejected']]
+    if not valid_rows:
+        raise RuntimeError('No valid full attack candidate')
+    best = max(valid_rows, key=m.rank)
     m.save_best(folder, env, best)
     verified, signatures = [], set()
     for row in sorted(rows, key=m.rank, reverse=True):
@@ -215,6 +316,8 @@ def search(engine, name, args):
         verified.append(row['seed'])
     result = dict(phases=phases, overall=summary(rows), verified_triple_seeds=verified,
                   verified_distinct_triples=len(verified), best_params=best['params'])
+    if opening_result is not None:
+        result['opening_search'] = opening_result
     if pairs:
         result['wave_pairs'] = {phase: {k:sum(r['outcome']==k for r in entries) for k in ('win','loss','tie','invalid')}
                                 for phase,entries in pairs.items()}
@@ -232,15 +335,19 @@ def main():
     parser.add_argument('--formation-elites', type=int, default=4)
     parser.add_argument('--refine', type=int, default=48)
     parser.add_argument('--seed', type=int, default=301)
-    parser.add_argument('--wave-from', type=Path, help='Retest diverse existing plans with coordinated wave cadence')
+    expansion = parser.add_mutually_exclusive_group()
+    expansion.add_argument('--wave-from', type=Path, help='Retest diverse existing plans with coordinated wave cadence')
+    expansion.add_argument('--opening-from', type=Path, help='Probe all opening lines and test promising prefixes')
+    parser.add_argument('--opening-keep', type=int, default=6)
     parser.add_argument('--wave-parents', type=int, default=12)
     args = parser.parse_args()
     if min(args.batch, args.entry_elites, args.formation_elites) < 1 or args.refine < 0 or len(set(args.bases)) != len(args.bases):
         parser.error('Positive search budgets, nonnegative refine and unique bases required')
-    if args.wave_parents < 1:
+    if args.wave_parents < 1 or args.opening_keep < 1:
         parser.error('Positive wave parent count required')
-    if args.wave_from:
-        manifest = json.loads((args.wave_from/'summary.json').read_text())
+    source_run = args.wave_from or args.opening_from
+    if source_run:
+        manifest = json.loads((source_run/'summary.json').read_text())
         current_engine = revision(ENGINE_DIR)
         if (not current_engine or manifest.get('engine') != current_engine or manifest.get('status') != 'completed'
                 or manifest.get('privileged') is not True or manifest.get('split') != 'training'

@@ -583,3 +583,45 @@ mit den neuen Varianten anschließend in die Replay-Suche einfließen.
 werden getrennt ausgewiesen. Keine Änderung der öffentlichen Planung,
 keine Test-/Validierungsbasen. Die lokale Fixture prüft Reihenfolge und
 gültige Befehle, ist jedoch kein Nachweis besserer Angriffsstärke.
+
+### Systematische Suche nach starken Eröffnungen
+
+`search04`: alle 108 vollständigen Abläufe gültig, keine Triples.
+Gegen dieselben 36 Ausgangspläne gewinnen die koordinierten Varianten
+12/72, verlieren 58/72 und sind in zwei Fällen gleichauf. Mittelwert
+der Zerstörung: Baseline 70,97 %, 0,55 s 66,72 %, 1,1 s 66,97 %.
+Die koordinierte Ballonwelle bleibt ausschließlich eine optionale
+Suchvariante; nicht in öffentliche Planung übernehmen. Die Kombination
+aus Kadenz, Formation und Priorisierung wurde geprüft, nicht die
+isolierten Einzelursachen.
+
+`attack_search.py --opening-from` übernimmt je Taktik den besten gültigen
+vollständigen Ausgangsangriff und bestätigt ihn erneut. Für die Eröffnung
+prüft es alle vorhandenen Linien mit bis zu fünf Timing-Profilen
+(ursprünglich, früher Königinnen-Einsatz, längerer Zielkorridor,
+spätere Erdbeben bei 5,5 bzw. 7 s). Das sind bewusst Suchparameter, keine
+bereits optimierten Zeiten. Jeder Kurzlauf verwendet exakt den
+privilegierten Controller des vollständigen Angriffs und endet unmittelbar
+vor dem ersten Eishund-Einsatz. Es fließen drei unterschiedliche
+Rangfolgen in die Auswahl ein: verbleibende Luftbedrohung, Rathaus-HP
+und überlebende eigene Eröffnungshelden (einschließlich HP). Die
+Rangfolgen berücksichtigen zusätzlich gegnerische Helden und weitere
+gemessene Zustandsmerkmale. Je Taktik werden unterschiedliche Linien
+ausgewählt; jede wird mit dem früheren Einstieg und zwei reaktiven
+geometrischen Einstiegsheuristiken vollständig simuliert. Nur
+tatsächliche vollständige Ergebnisse bestimmen die beste Strategie.
+Die Eröffnung und der Befehlspräfix müssen exakt zur Kurzsimulation
+passen. Die native Engine muss die Wirksamkeit noch bestätigen.
+
+```bash
+python training/attack_search.py --opening-from results/training/strength/search03 \
+  --bases Base08 Base11 Base15 --opening-keep 6 --seed 601 \
+  --out results/training/strength/search05
+```
+
+Je Basis bis zu 240 Kurzläufe (24 Linien × 5 Profile × 2 Taktiken)
+und 38 vollständige Angriffe (zwei Baselines und 36 neue Kombinationen);
+identische Parameter werden übersprungen.
+Die ursprüngliche Ballonsteuerung bleibt unverändert, auch die
+Erdbebenzeit ohne ausdrücklichen Suchparameter. Nur Trainingsbasen,
+keine Nutzung dieser privilegierten Auswertung zur öffentlichen Planung.
