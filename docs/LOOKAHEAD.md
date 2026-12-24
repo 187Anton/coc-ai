@@ -116,6 +116,23 @@ Die robuste Auswahl maximiert zuerst die schlechteste Sternzahl unter den Szenar
 
 `best_public` und `best_robust` sind die IDs der jeweiligen Kandidaten in `candidates`. Prüfe, wie oft sich die Auswahl unterscheidet und ob sich die tatsächlich bisher erreichte Sternzahl verbessert. Wenn die Clanburg-Szenarien die Transferlücke nicht erklären, müssen wir die Interaktionen mit verborgenen Hindernissen gesondert untersuchen. Nicht einfach die Auswahlgewichte an den bekannten vollständigen Ergebnissen optimieren.
 
+## Private Ablationsdiagnose (keine Planung)
+
+`stress01` wählte auf Base07 mit der robusten Auswahl einen tatsächlich um 6 Prozentpunkte besseren Zweisterne-Angriff. Auf Base10 blieb dieselbe Auswahl bei 2 Sternen/59 %, obwohl zwei Kandidaten in sämtlichen drei Clanburg-Hypothesen drei Sterne prognostizierten. Deshalb genügt allein die Variation des Clanburginhalts nicht.
+
+`ablate_plans.py` untersucht die bereits aufgezeichneten Befehlsfolgen in allen acht Kombinationen der drei Faktoren: vorhandene Fallen, vorhandene versteckte Teslas und tatsächlicher statt öffentlicher Clanburgbesetzung. Es verändert nur Kopien des vorhandenen vollständigen Simulations-Setups; native IDs der verbleibenden Objekte, sonstige Verteidigungseinstellungen und Replay-Seed-Felder bleiben gleich. Die öffentliche Prognose wird als neunter Vergleich erfasst. Der Hash des vollständigen Setups sowie die Wiederholung des unveränderten vollständigen Kampfes müssen mit der gespeicherten Auswertung übereinstimmen, andernfalls bricht die Diagnose ab.
+
+```bash
+.venv/bin/python training/ablate_plans.py \
+  --runs results/training/lookahead/comparison03 \
+  --methods lookahead_v2 \
+  --out results/training/lookahead/ablation01.json
+```
+
+`no_traps` und `no_teslas` entfernen die jeweilige Gruppe; `default_castle` ersetzt nur die Besetzung durch den öffentlichen Standard (nicht die Clanburg selbst). Kombinationen sind mit `__` verbunden. `hall_hp_fraction` zeigt die verbleibende Rathausgesundheit, soweit der Engine-Frame die Information liefert. Positive Delta-Werte bedeuten mehr Sterne bzw. Zerstörung nach Entfernen des Faktors (bei Clanburg: nach Ersetzen). Für jeden Faktor werden vier kontrollierte Paare mit den übrigen Faktoren konstant ausgewertet. Wechselwirkungen können stark und nichtadditiv sein; entfernte Gebäude ändern zudem den Nenner der Zerstörungsquote. Den Vergleich `no_traps__no_teslas__default_castle` gegen `public` nutzen, um weitere Unterschiede wie native IDs und generierte Einstellungen zu erkennen, nicht um diese jeweils einzeln zu identifizieren.
+
+Die abgeleiteten Ergebnisse sind ausdrücklich **private Auswertungslabels**. Keine tatsächliche Fallenposition, tatsächliche Besetzung oder auf diesen Labels basierende Kandidatenwahl wird in die Planung übernommen. Die nächsten Modellierungsmaßnahmen hängen von den gemessenen Effekten ab.
+
 ## Abgrenzung und offene Aufgaben
 
 1. Native Reproduzierbarkeit und Laufzeit messen, insbesondere spät im Kampf und mit repräsentativem Befehlspräfix.

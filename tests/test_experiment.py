@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "training"))
 import compare_plans
 import audit_plans
 import stress_plans
+import ablate_plans
 import engine_probe
 import lookahead
 from lalo_env import PLACE_TICKS
@@ -89,6 +90,11 @@ class ExperimentTests(unittest.TestCase):
             self.assertEqual(len(set(stress["hypothesis_hashes"].values())), 3)
             self.assertGreaterEqual(len(stress["candidates"]), 1)
             self.assertIn("actual", stress["candidates"][stress["best_robust"]])
+            ablation = ablate_plans.diagnose(env.engine, [args.out], "Base10", ["lookahead_v2"])
+            self.assertTrue(ablation["private_evaluation"])
+            self.assertEqual(len(ablation["candidates"]), 1)
+            self.assertEqual(len(ablation["candidates"][0]["outcomes"]), 9)
+            self.assertEqual(len(ablation["candidates"][0]["contrasts"]["traps"]["pairs"]), 4)
             # The audit must refuse a changed public hypothesis, rather than silently
             # attribute a new layout's result to the old plan.
             from unittest.mock import patch
@@ -103,6 +109,21 @@ class ExperimentTests(unittest.TestCase):
                   "mixed": {"stars": 2, "destruction": 70, "skipped": 0}}
         self.assertGreater(stress_plans.public_rank(high), stress_plans.public_rank(stable))
         self.assertGreater(stress_plans.robust_rank(stable), stress_plans.robust_rank(high))
+
+    def test_ablation_preserves_unmodified_native_rows_and_seed(self):
+        env, _ = fixture("Base07")
+        with redirect_stdout(StringIO()):
+            public = lookahead.public_setup(env.engine, "Base07")
+        full = env.setup
+        before = engine_probe.digest(full["document"])
+        variant = ablate_plans.variant(full, public, traps=False, teslas=False, castle=True)
+        self.assertEqual(variant["document"]["level"]["traps"], [])
+        self.assertEqual(variant["document"]["level"]["v2rseed"], full["document"]["level"]["v2rseed"])
+        self.assertEqual(variant["document"]["defender"], full["document"]["defender"])
+        original_rows = {r["id"]:r for r in full["document"]["level"]["buildings"]}
+        for row in variant["document"]["level"]["buildings"]:
+            self.assertEqual(row, original_rows[row["id"]])
+        self.assertEqual(engine_probe.digest(full["document"]), before)
 
     def test_delta(self):
         with tempfile.TemporaryDirectory() as temp:
