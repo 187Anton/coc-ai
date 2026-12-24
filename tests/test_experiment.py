@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "training"))
 import compare_plans
+import audit_plans
 import engine_probe
 import lookahead
 from lalo_env import PLACE_TICKS
@@ -73,6 +74,18 @@ class ExperimentTests(unittest.TestCase):
             self.assertEqual(len(rows[-1]["actors"]) > 0, True)
             self.assertEqual(rows[0]["actors"], {})
             self.assertTrue(any("command" in row for row in rows))
+            audit = audit_plans.audit(env.engine, args.out, "Base10", args.methods)
+            self.assertEqual(audit["lookahead"]["games"], 1)
+            entry = audit["lookahead"]["rows"][0]
+            self.assertEqual(entry["predicted"], entry["actual"])
+            self.assertEqual(entry["search"]["decisions"], 2)
+            self.assertEqual(entry["public_skipped"], 0)
+            # The audit must refuse a changed public hypothesis, rather than silently
+            # attribute a new layout's result to the old plan.
+            from unittest.mock import patch
+            with patch.object(audit_plans, "digest", return_value="different"):
+                with self.assertRaisesRegex(ValueError, "public layout/document changed"):
+                    audit_plans.audit(env.engine, args.out, "Base10", args.methods)
 
     def test_delta(self):
         with tempfile.TemporaryDirectory() as temp:

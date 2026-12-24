@@ -66,6 +66,19 @@ Der längere Versuch nutzt denselben einfachen Kontrollangriff, nicht einen repr
 
 Falls das Netz fehlt, zunächst `--methods itzu selinho lookahead` nutzen. Für belastbarere Ergebnisse erst nach dem Smoke-Test die Batchgröße erhöhen. Die Vergleichsbasen Base07 und Base10 waren Trainingsbasen; bessere Ergebnisse sind kein Generalisierungsnachweis. Beobachtungsmodell, Suchbudget und Laufzeit unterscheiden sich zwischen den Verfahren. Ausgewiesen werden deshalb auch Planungszeit und ausgelassene Befehle, nicht nur Sterne und Zerstörung.
 
+## Gespeicherte Angriffe diagnostizieren
+
+Wenn Lookahead schlechter abschneidet als die Basisstrategien, nicht blind das Suchbudget erhöhen. `audit_plans.py` spielt die bereits festgeschriebenen Befehle auf der ursprünglichen öffentlichen Layout-Hypothese erneut ab und vergleicht das Ergebnis mit den vorhandenen vollständigen Auswertungskämpfen. Es findet dabei weder eine neue Suche noch Training statt. Der Audit prüft den Dokument-Hash, den Engine-Commit und das gespeicherte Endergebnis der Trajektorie. Nicht eingecheckte Engine-Änderungen sind damit nicht vollständig absicherbar.
+
+```bash
+.venv/bin/python training/audit_plans.py \
+  --run results/training/lookahead/comparison02 \
+  --methods itzu lookahead \
+  --out results/training/lookahead/audit02.json
+```
+
+`predicted` ist das Endergebnis auf der öffentlichen Hypothese, `actual` das bisher gespeicherte vollständige Auswertungsergebnis. Unterschiedliche Gebäudemengen können auch die Prozentwerte beeinflussen. `star_delta` ist daher besonders wichtig. `all_scores_equal`, `baseline_selected` und `tied_winner` beschreiben die protokollierten Suchentscheidungen; identische Punktwerte bedeuten nicht automatisch identische Kampfzustände. `last_commit_tick` zeigt, bis wann tatsächlich vorausschauend entschieden wurde. Der Audit bewertet nur vorhandene Angriffe, ohne geheime Layoutinformationen an den Planer zurückzugeben.
+
 ## Abgrenzung und offene Aufgaben
 
 1. Native Reproduzierbarkeit und Laufzeit messen, insbesondere spät im Kampf und mit repräsentativem Befehlspräfix.
