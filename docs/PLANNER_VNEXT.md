@@ -652,3 +652,45 @@ für alle Basen. Maximal 30 Kandidaten je Paar plus Eltern-/Elite-Replays.
   --bases Base15 Base11 --pairs 1 --verify 6 --workers 2 \
   --out results/training/strength/block01
 ```
+
+### block01: frühe Hauptwelle als konkreter Engpass
+
+33 gültige Blockvarianten, keine neuen globalen Bestwerte (94/89 %).
+Native Präfixzustände und tatsächliche Einstiege identisch. Base15
+(94 vs. 65 %): nach 6 s 6 vs. 2 eingesetzte Squad-Karten, nach 12 s
+8 vs. 2 (31 vs. 3 lebende Ballons), nach 26 s 15 vs. 8 Karten.
+Blockreparatur 0–12 s +7, 12–26 s bis +11 Prozentpunkte, Rücktransfer
+in den starken Angriff durchschnittlich -25 bzw. -13,33. Base11
+(88 vs. 64 %): nach 12 s 13 vs. 10 Karten und 53 vs. 40 Ballons;
+nach 20 s Warden-Abdeckung 40,7 vs. 12,5 %, nach 26 s 43,6 vs. 11,4 %.
+Reparatur 0–12 s bis +9, Rücktransfer durchschnittlich -20. Diese
+Befunde isolieren empfindliche frühe Blöcke, nicht eine eindeutige
+einzelne Ursache (Truppenzahl, Platzierung und Reihenfolge interagieren).
+
+Konkreter Controller-Test, keine neue allgemeine Mutationssuche:
+2×2-Faktorial mit bisherigem Profil als exakt reproduzierter Kontrolle,
+Mindestnachschub (opt-in), Kohäsion (opt-in) und beides. Zielkurve
+6 Squad-Karten nach 6 s, 12 nach 12 s, 16 nach 24 s, soweit
+verfügbar; Schutz/Poison/Unterstützung behalten Priorität, also
+kein garantierter harter Countdown. Verkürzte Nachschubintervalle
+bei Rückstand, begrenzte initiale Blockersperre. Kohäsion:
+initiale laterale Verschiebung auf ±3 begrenzen und Reserve an
+tatsächlich Warden-nahe Ballongruppe anschließen (bzw. Warden,
+wenn keine gedeckte Gruppe). Keine Engine-Bewegung überschreiben,
+kein garantierter Aura-Radius. Öffentlicher Standard unverändert.
+
+Bis zu vier identische Makro-Kontexte je Basis, gleiche vorherige
+Eröffnungsbefehle und ursprünglicher Einstiegsparameter für alle
+Arme. Control muss alte Befehle und Score exakt reproduzieren.
+Jeder gültige Angriff komplett live und erneut kanonisch geprüft.
+Bericht gepaarte Siege/Niederlagen/Delta, Squad-Karten nach 6/12 s,
+Ballons und Warden-Abdeckung nach 20/26 s; alte Elite bleibt erhalten.
+Keine Testbasen. Kein Beweis über Generalisierung, keine gemeinsame
+Vermischung mit alten Early-Stop-Scores.
+
+```bash
+.venv/bin/python training/wave_experiment.py \
+  --run results/training/strength/macro01 \
+  --bases Base15 Base11 --pairs 4 --workers 2 \
+  --out results/training/strength/wave01
+```

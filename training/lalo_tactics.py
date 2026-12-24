@@ -132,6 +132,28 @@ def staged_count(enemies, age, initial):
     return min(2, initial) if enemies and age < 11 else initial
 
 
+def wave_floor(age):
+    """Experimental deadline for committed squad cards, not individual balloons."""
+    if age < 1.5:
+        return 0
+    if age < 6:
+        return min(6, 2+math.floor((age-1.5)*4/4.5))
+    if age < 12:
+        return min(12, 6+math.floor(age-6))
+    return min(16, 12+math.floor((age-12)/3))
+
+
+def cohesive_reinforcement(warden, loons, fallback):
+    """Use the actually covered cluster, rather than a detached global front."""
+    if not warden:
+        return fallback
+    ward=point(warden)
+    covered=[pos for pos in loons if math.dist(pos,ward)<=9]
+    if not covered:
+        return ward
+    return tuple(median(v) for v in zip(*covered))
+
+
 def protection_need(warden, balloons, threats):
     """Approximate danger signal; no prediction of native ability effects."""
     if not warden or not balloons or not threats:
@@ -250,6 +272,12 @@ class Controller:
         size = staged_count(blockers, age, p["burst"]) if self.stage else p["burst"]
         concentrated = p.get("formation") == "concentrated"
         wave_gap = p.get("wave_gap", 0)
+        floor = wave_floor(age) if p.get("mass_floor") else 0
+        # The blocker rule may still delay a few troops, but cannot suppress
+        # the initial wave for the entire danger window.
+        size = max(size,min(p["burst"],floor))
+        behind = sent < floor
+        effective_gap = min(wave_gap,.55) if behind and wave_gap else wave_gap
         # Experimental cadence: the first two squads establish the actual
         # balloon wave. Warden follows them, never the opening heroes.
         if wave_gap and sent >= 2 and loons and can(WARDEN):
@@ -260,6 +288,8 @@ class Controller:
             offset = (sent - (size-1)/2) * p["spacing"]
             if concentrated or wave_gap:
                 offset = ((sent+1)//2) * (1 if sent % 2 else -1) * p["spacing"]
+            if p.get("cohesive_wave"):
+                offset=max(-3.,min(3.,offset))
             return put(SQUAD, (self.entry[0]-math.sin(theta)*offset, self.entry[1]+math.cos(theta)*offset))
 
         if wave_gap and age >= 1.5 and sent < min(2, size) and can(SQUAD):
@@ -330,9 +360,11 @@ class Controller:
 
         # Do not let the remaining initial squads monopolize the action slot:
         # due support, poison and protective casts above can interrupt the wave.
-        if wave_gap and age >= 1.5 and sent < size and ready(SQUAD, wave_gap):
+        if wave_gap and age >= 1.5 and sent < size and ready(SQUAD, effective_gap):
             return initial_squad()
-        if sent >= p["burst"] and ready(SQUAD, p["interval"]) and age >= 6:
+        if sent >= p["burst"] and ready(SQUAD, min(p["interval"],.55) if behind else p["interval"]) and age >= 6:
+            if p.get("cohesive_wave") and warden and loons:
+                return put(SQUAD, cohesive_reinforcement(warden,loons,front))
             if p.get("reinforce") and loons:
                 # Reinforce the live group from the nearest legal deployment cell.
                 return put(SQUAD, front)
