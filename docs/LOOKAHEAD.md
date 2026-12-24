@@ -177,6 +177,25 @@ Der Controller bekommt eine separate Sicht mit dem öffentlichen Ausgangslayout,
 
 Drei vollständige Kämpfe je Paar, insgesamt 36 für zwei Basen, zwei Methoden und drei Startparameter. `star_delta` und `destruction_delta` vergleichen ausschließlich reactive gegen blind. `reactive_wins`/ `reactive_losses` priorisieren Sterne vor Zerstörung. Die Zeit `planning_s` misst Beobachtungsprojektion und Entscheidungslogik, nicht den Simulator oder spätere Bildverarbeitung. Der Test quantifiziert den Feedbacknutzen auf beiden Entwicklungsbasen; unabhängige Validierung und Beobachtung gegnerischer Einheiten stehen weiterhin aus.
 
+## Experiment: phasenspezifisches Beobachtungs-Feedback
+
+`observe02` ergab auf zwölf gepaarten Angriffen drei Verbesserungen, acht Verschlechterungen und einen Gleichstand (Sterne vor Zerstörung). Blind: 19 Sterne, 72,42 % im Mittel; reaktiv: 17 Sterne, 69,83 %. Die Rechenzeit für Beobachtungsprojektion und Entscheidungslogik betrug ca. 0,35–0,56 s pro vollständigem reaktivem Angriff, ohne Simulations- und Bildverarbeitungszeit. Das Feedback allein verbessert diese Regelstrategie nicht zuverlässig. Die Ursache ist noch offen.
+
+Mit `--phase-handoffs` ergänzt `observe_plans.py` zwei kontrollierte Übergänge in die bereits bestehende reaktive Regelstrategie:
+
+- `entry`: öffentlichen Befehlspräfix bis unmittelbar vor der in der öffentlichen Prognose gewählten Hauptangriffsentscheidung übernehmen, ab diesem Zeitpunkt reaktiv entscheiden.
+- `late`: denselben öffentlichen Befehlspräfix bis zur ersten Entscheidung mindestens 20 s nach geplantem Hauptangriffsbeginn übernehmen, dann reaktiv entscheiden.
+
+Beide Übergänge starten auf der vollständigen Basis mit unverändertem Befehlspräfix, übernommenem öffentlichen Policy-Gedächtnis und aktueller öffentlicher Beobachtung. Es wird kein nativer Kampfzustand kopiert. Die vorherige Queen-Position aus der Prognose wird zurückgesetzt, um falsche Bewegungsrichtungen durch unterschiedliche Zustände zu vermeiden. Die Phasengrenzen sind vorab festgelegt und beziehen sich auf die Prognose, nicht auf das tatsächliche Ergebnis. Ist ein öffentlicher Präfix nicht ausführbar, endet der Kampf frühzeitig oder wurde die öffentliche Befehlsfolge abgelehnt, wird das betreffende Paar ausgeschlossen und separat gezählt. Dadurch können sich die Stichproben der beiden Phasen unterscheiden. `first_difference` erfasst erstmals die erste abweichende angeforderte Nicht-Warte-Aktion einschließlich Zeitpunkt und Kartenname.
+
+```bash
+.venv/bin/python training/observe_plans.py \
+  --methods itzu selinho --batch 3 --seed 41 --phase-handoffs \
+  --out results/training/lookahead/observe03.json
+```
+
+Maximal 60 vollständige Simulationen. Vergleiche `handoffs.entry` und `handoffs.late` jeweils gegen denselben blinden Referenzangriff. Kein Training; weder neue Regeln noch Änderungen am Engine-Kampfmodell. Der Vergleich dient der Diagnose auf Entwicklungsbasen und ist noch keine unabhängige Validierung einer Phasenstrategie.
+
 ## Abgrenzung und offene Aufgaben
 
 1. Native Reproduzierbarkeit und Laufzeit messen, insbesondere spät im Kampf und mit repräsentativem Befehlspräfix.
@@ -186,4 +205,4 @@ Drei vollständige Kämpfe je Paar, insgesamt 36 für zwei Basen, zwei Methoden 
 5. Erst danach Bildschirm-/Video-Provider, Zustandsschätzung und echte rollierende Anpassung an beobachtete Abweichungen bauen. Ein World Model ist erst bei einem nachgewiesenen Geschwindigkeitsproblem sinnvoll.
 6. Base20/Base21 bleiben bis zur abschließenden, getrennten Evaluation vollständig unbenutzt.
 
-Lokaler Teststand: 24 Tests und 6 bisherige Multi2-/Multi3-Tests bestanden in einer lokalen Python-Umgebung. Die Tests verwenden echte vorhandene Layout-/Armeedaten und synthetische Kampf-Fixtures; sie belegen die Kontrolllogik, nicht die tatsächliche Lalo-Leistung oder native Reproduzierbarkeit.
+Lokaler Teststand: 25 Tests und 6 bisherige Multi2-/Multi3-Tests bestanden in einer lokalen Python-Umgebung. Die Tests verwenden echte vorhandene Layout-/Armeedaten und synthetische Kampf-Fixtures; sie belegen die Kontrolllogik, nicht die tatsächliche Lalo-Leistung oder native Reproduzierbarkeit.

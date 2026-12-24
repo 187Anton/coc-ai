@@ -12,7 +12,7 @@ import lookahead
 from base_map import center
 from game_state import ArmyState, BuildingState, GameState, UnitState
 from lalo_env import LaloEnv
-from observe_plans import PublicView, compare
+from observe_plans import PublicView, compare, first_difference, reactive
 from test_multi3 import fixture
 
 
@@ -51,12 +51,40 @@ class ObservationTests(unittest.TestCase):
         actual, _ = fixture("Base10")
         with redirect_stdout(StringIO()):
             result = compare(actual.engine, "Base10",
-                             SimpleNamespace(methods=["itzu"], seed=41, batch=1))
+                             SimpleNamespace(methods=["itzu"], seed=41, batch=1, phase_handoffs=True))
         row, = result["rows"]
         self.assertEqual(result["summary"]["pairs"], 1)
         self.assertTrue(row["public_actions"])
         self.assertEqual(row["public_actions"], row["reactive_actions"])
         self.assertEqual(row["blind"], row["reactive"])
+        self.assertIsNone(row["first_difference"])
+        for phase in ("entry", "late"):
+            h = row["handoffs"][phase]
+            self.assertNotIn("ineligible", h)
+            self.assertEqual(h["actions"][:h["prefix_steps"]], row["public_actions"][:h["prefix_steps"]])
+            self.assertEqual(h["actions"], row["public_actions"])
+            self.assertEqual(result["summary"]["handoffs"][phase]["eligible"], 1)
+        self.assertLess(row["handoffs"]["entry"]["handoff_tick"], row["handoffs"]["late"]["handoff_tick"])
+
+    def test_difference_and_handoff_rejects_unavailable_prefix(self):
+        self.assertEqual(first_difference([[8, "Hero", 1]], [[9, "Hero", 1]])["index"], 0)
+        self.assertIsNone(first_difference([], []))
+        actual, _ = fixture("Base07")
+        from lalo_tactics import Layout
+        import multi3 as m
+        with redirect_stdout(StringIO()):
+            public = LaloEnv(actual.engine, lookahead.public_setup(actual.engine, "Base07"))
+        layout = Layout(public)
+        _, params = m.candidates("itzu", len(layout.openings),
+                                 SimpleNamespace(seed=41, batch=1), 0, [])[0]
+        with self.assertRaisesRegex(ValueError, "Only public simulation"):
+            reactive(actual, public, layout, params, capture=True)
+        ability = next(i for i, c in enumerate(public.cards) if c["kind"] == "hero_ability")
+        result = reactive(actual, public, layout, params, handoff=dict(steps=1, tick=6, memory={}),
+                          prefix=[(ability, 0)])
+        self.assertEqual(result["ineligible"], "unavailable_prefix_action")
+        self.assertIsNone(actual.battle)
+
 
 
 if __name__ == "__main__":

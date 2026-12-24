@@ -86,30 +86,90 @@ class PublicView:
         return self.deploy_cells if self.cards[card]["kind"] in TROOP_KINDS else np.ones(CELLS, dtype=bool)
 
 
-def reactive(actual, public, layout, params):
-    """Run controller with only projected observations; actual is execution only."""
+def policy_memory(policy):
+    """Only policy bookkeeping, without references to views, layouts or engines."""
+    return deepcopy({k: v for k, v in vars(policy).items() if k not in ("env", "layout", "base")})
+
+
+def first_difference(left, right):
+    """First differing requested non-wait command (including its timing)."""
+    for i in range(max(len(left), len(right))):
+        a = left[i] if i < len(left) else None
+        b = right[i] if i < len(right) else None
+        if a != b:
+            return dict(index=i, public=a, reactive=b)
+    return None
+
+
+def reactive(actual, public, layout, params, *, capture=False, handoff=None, prefix=()):
+    """Run controller with only projected observations; actual is execution only.
+
+    Optional handoff replays the *public* prefix and restores its policy memory.
+    Never restore a simulator state. A skipped/rejected prefix is ineligible.
+    """
     if actual.cards != public.cards:
         raise ValueError("Different action space")
+    if capture and handoff is not None:
+        raise ValueError("Cannot capture a handoff while replaying one")
+    if capture and actual is not public:
+        raise ValueError("Only public simulation may produce handoff memory")
     view = PublicView(public)
     policy = m.Controller(view, layout, deepcopy(params))
-    actions, skipped = [], []
+    actions, skipped, commands = [], [], []
+    checkpoints = {}
     planning_s = 0.
     try:
         actual.reset()
         provider = EngineStateProvider(actual.battle)
+        if handoff is not None:
+            prefix = prefix[:handoff["steps"]]
+            if len(prefix) != handoff["steps"]:
+                raise ValueError("Missing public prefix")
+            for action in prefix:
+                if actual.done:
+                    return dict(ineligible="battle_finished_before_handoff")
+                card, cell = map(int, action)
+                # Process observations so the provider's tracking history stays continuous.
+                provider.observe()
+                if not actual.card_mask()[card] or not actual.cell_mask(card)[cell]:
+                    return dict(ineligible="unavailable_prefix_action", tick=actual.battle.tick)
+                if actual.cards[card]["kind"] != "wait":
+                    commands.append([actual.battle.tick, actual.cards[card]["name"], cell])
+                actual.step((card, cell))
+                actions.append((card, cell))
+                if actual.rejected:
+                    return dict(ineligible="rejected_prefix_action", tick=actual.battle.tick)
+            if actual.done:
+                return dict(ineligible="battle_finished_before_handoff")
+            if actual.battle.tick != handoff["tick"]:
+                raise RuntimeError("Handoff prefix timing diverged")
+            vars(policy).update(deepcopy(handoff["memory"]))
+            # Past position belongs to the public hypothesis, not this battle.
+            # Do not infer motion across the switch.
+            policy.previous = None
         while not actual.done:
             start = perf_counter()
             view.update(provider.observe())
+            tick = actual.battle.tick
+            if capture and policy.start is not None and "late" not in checkpoints:
+                if tick * .016 >= policy.start + 20:
+                    checkpoints["late"] = dict(steps=len(actions), tick=tick,
+                                               memory=policy_memory(policy))
+            before = policy_memory(policy) if capture and policy.start is None else None
             card, cell = map(int, policy.choose())
+            if before is not None and policy.start is not None:
+                checkpoints["entry"] = dict(steps=len(actions), tick=tick, memory=before)
             planning_s += perf_counter() - start
             actions.append((card, cell))
+            if actual.cards[card]["kind"] != "wait":
+                commands.append([tick, actual.cards[card]["name"], cell])
             unavailable = not actual.card_mask()[card] or not actual.cell_mask(card)[cell]
             if unavailable:
-                skipped.append([actual.battle.tick, card, cell])
+                skipped.append([tick, card, cell])
                 card, cell = 0, 0
             _, _, _, info = actual.step((card, cell), skipped_placement=unavailable)
         return dict(info, planned=actions, rejected=list(actual.rejected), skipped=skipped,
-                    planning_s=planning_s)
+                    planning_s=planning_s, commands=commands, checkpoints=checkpoints)
     finally:
         actual.close()
 
@@ -127,7 +187,7 @@ def compare(engine, name, args):
     rows = []
     for style in args.methods:
         for seed, params in m.candidates(style, len(layout.openings), args, 0, []):
-            prediction = reactive(public, public, layout, params)
+            prediction = reactive(public, public, layout, params, capture=getattr(args, "phase_handoffs", False))
             blind = lookahead.evaluate(actual, prediction["planned"])
             live = reactive(actual, public, layout, params)
             row = dict(method=style, seed=seed, params=params,
@@ -135,16 +195,54 @@ def compare(engine, name, args):
                        star_delta=live["stars"]-blind["stars"],
                        destruction_delta=live["destruction"]-blind["destruction"],
                        planning_s=live["planning_s"], public_actions=prediction["planned"],
-                       reactive_actions=live["planned"])
+                       reactive_actions=live["planned"],
+                       first_difference=first_difference(prediction["commands"], live["commands"]))
+            if getattr(args, "phase_handoffs", False):
+                row["handoffs"] = {}
+                for phase in ("entry", "late"):
+                    point = prediction["checkpoints"].get(phase)
+                    if point is None:
+                        row["handoffs"][phase] = dict(ineligible="no_public_checkpoint")
+                        continue
+                    if prediction["skipped"] and any(s[0] < point["tick"] for s in prediction["skipped"]):
+                        row["handoffs"][phase] = dict(ineligible="public_prefix_skipped")
+                        continue
+                    # Rejected commands have no timestamps in the older environment;
+                    # conservatively exclude the public plan rather than copy bad memory.
+                    if prediction["rejected"]:
+                        row["handoffs"][phase] = dict(ineligible="public_plan_rejected")
+                        continue
+                    hybrid = reactive(actual, public, layout, params, handoff=point,
+                                      prefix=prediction["planned"])
+                    if "ineligible" in hybrid:
+                        row["handoffs"][phase] = hybrid
+                    else:
+                        row["handoffs"][phase] = dict(**metrics(hybrid), handoff_tick=point["tick"],
+                            prefix_steps=point["steps"], star_delta=hybrid["stars"]-blind["stars"],
+                            destruction_delta=hybrid["destruction"]-blind["destruction"],
+                            actions=hybrid["planned"])
+                print(name, style, seed, "handoffs",
+                      {k: {a: b for a, b in v.items() if a != "actions"} for k, v in row["handoffs"].items()},
+                      flush=True)
             rows.append(row)
             print(name, style, seed, {k: row[k] for k in ("predicted", "blind", "reactive",
-                                                         "star_delta", "destruction_delta", "planning_s")}, flush=True)
+                                                         "star_delta", "destruction_delta", "planning_s", "first_difference")}, flush=True)
     summary = dict(pairs=len(rows), mean_star_delta=mean(r["star_delta"] for r in rows),
                    mean_destruction_delta=mean(r["destruction_delta"] for r in rows),
                    reactive_wins=sum((r["star_delta"], r["destruction_delta"]) > (0, 0) for r in rows),
                    reactive_losses=sum((r["star_delta"], r["destruction_delta"]) < (0, 0) for r in rows),
                    blind_two_plus=sum(r["blind"]["stars"] >= 2 for r in rows),
                    reactive_two_plus=sum(r["reactive"]["stars"] >= 2 for r in rows))
+    if getattr(args, "phase_handoffs", False):
+        summary["handoffs"] = {}
+        for phase in ("entry", "late"):
+            eligible = [r["handoffs"][phase] for r in rows if "ineligible" not in r["handoffs"][phase]]
+            deltas = [(r["star_delta"], r["destruction_delta"]) for r in eligible]
+            summary["handoffs"][phase] = dict(
+                eligible=len(eligible), excluded=len(rows)-len(eligible),
+                mean_star_delta=mean(d[0] for d in deltas) if deltas else None,
+                mean_destruction_delta=mean(d[1] for d in deltas) if deltas else None,
+                wins=sum(d > (0, 0) for d in deltas), losses=sum(d < (0, 0) for d in deltas))
     print(name, "summary", summary, flush=True)
     return dict(rows=rows, summary=summary)
 
@@ -156,12 +254,13 @@ def main():
     parser.add_argument("--methods", nargs="+", choices=("itzu", "selinho"), default=["itzu"])
     parser.add_argument("--batch", type=int, default=3)
     parser.add_argument("--seed", type=int, default=41)
+    parser.add_argument("--phase-handoffs", action="store_true")
     args = parser.parse_args()
     if args.batch < 1 or len(set(args.methods)) != len(args.methods) or len(set(args.bases)) != len(args.bases):
         parser.error("Require positive batch and unique methods/bases")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     result = dict(status="running", engine=revision(ENGINE_DIR), project=revision(m.REPO),
-                  methods=args.methods, seed=args.seed, batch=args.batch, bases={})
+                  methods=args.methods, seed=args.seed, batch=args.batch, phase_handoffs=args.phase_handoffs, bases={})
     with args.out.open("x") as file:
         import json
         json.dump(result, file)
