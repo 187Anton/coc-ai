@@ -110,6 +110,9 @@ def execute(env, actions, *, rewrite=None, trace=None, observer=None):
         if trace is not None:
             trace['executed_actions'] = list(env.actions)
             trace['observed_score'] = {k: env.battle.state[k] for k in ('stars','destruction','tick')}
+            trace['termination'] = dict(env_done=env.done,
+                                        battle_finished=env.battle.finished(),
+                                        configured_end_tick=env.battle.end_tick)
         env.close()
 
 

@@ -1,6 +1,8 @@
 """Private iterative elite refinement: native score, compatible edit reuse, fixed quotas."""
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from copy import copy
 import gzip
 import json
 from pathlib import Path
@@ -13,7 +15,9 @@ import replay_search as r
 import strategic_search as s
 from engine_probe import digest, revision
 from candidate_benchmark import apparent_success
-from replay_benchmark import score
+from replay_benchmark import document, score
+from clash_sim import SimulationError
+from localization import MessageError
 
 CATEGORIES=('combine','residual','timing','wave','local')
 
@@ -158,7 +162,103 @@ def initial_data(env,source,strategic):
     return archive,patches,known
 
 
-def search(native,env,source,strategic,folder,args,prior):
+def shortlist(jobs, idx, count):
+    ranked=sorted((x for x in jobs if x['parent']==idx and apparent_success(x.get('batch',{}))),
+                  key=lambda x:score(x['batch'],True)[:2],reverse=True)
+    chosen=ranked[:max(1,count//2)]
+    for cat in CATEGORIES:
+        if len(chosen)>=count:
+            break
+        first=next((x for x in ranked if x['category']==cat and x not in chosen),None)
+        if first is not None:
+            chosen.append(first)
+    chosen.extend(x for x in ranked if x not in chosen and len(chosen)<count)
+    return chosen
+
+
+def evaluate_live(env,row,parent):
+    trace={}
+    live=r.execute(copy(env),row['actions'],trace=trace)
+    row['live']=live
+    row['execution_trace']=trace
+    row['live_verified']=bool(live['valid'])
+    row['executed_all']=p.effective(row['actions'],env.cards)==p.effective(trace['executed_actions'],env.cards)
+    row['score_equal']=None
+    if live['valid']:
+        row['delta']={k:live[k]-parent[k] for k in ('stars','destruction','tick')}
+        if apparent_success(row.get('batch',{})):
+            row['score_equal']=score(live)[:2]==score(row['batch'],True)[:2]
+
+
+def diagnose_mismatch(native,env,row):
+    live=row['live']
+    repeat=r.execute(copy(env),row['actions'])
+    audit=dict(id=row['id'],category=row['category'],mutation=row['mutation'],
+               batch=score(row['batch'],True),live=score(live),
+               executed_all=row['executed_all'],requested_count=len(command_key(env,row)),
+               executed_count=len(command_key(env,live)),
+               repeat=score(repeat) if repeat.get('valid') else repeat,
+               repeat_matches=repeat==live,termination=row['execution_trace'].get('termination'),probes={})
+    # Two distinct probes isolate a live-truncated command suffix from a
+    # different endpoint. Neither is used as an elite score.
+    if audit['repeat_matches']:
+        probes=[('executed_natural',live['actions'],None),
+                ('executed_exact_endpoint',live['actions'],live['tick'])]
+        if not audit['executed_all']:
+            probes.append(('requested_natural',row['actions'],None))
+        for label,actions,endpoint in probes:
+            try:
+                reply=native.pool.run(document(env,actions,endpoint))
+                audit['probes'][label]=dict(score=score(reply,True),status=reply.get('status'),
+                                            pending=reply.get('pendingCommands'))
+            except (SimulationError,MessageError) as exc:
+                audit['probes'][label]=dict(error=str(exc))
+    return audit
+
+
+def evaluate_round(native,env,jobs,parents,args,screening,log):
+    """Batch is only a shortlist. A parity failure disables it for this run."""
+    batch_s=0.
+    before=screening['enabled']
+    if before:
+        t=clock()
+        s.batch_candidates(native,env,jobs)
+        batch_s=clock()-t
+        r.m.write_json(log,jobs)
+    t=clock()
+    if before:
+        for idx,parent in enumerate(parents):
+            for row in shortlist(jobs,idx,args.verify):
+                evaluate_live(env,row,parent)
+                if row['score_equal'] is False:
+                    # Persist the counterexample before doing any more work.
+                    r.m.write_json(log,jobs)
+                    audit=diagnose_mismatch(native,env,row)
+                    row['parity_audit']=audit
+                    r.m.write_json(log,jobs)
+                    if not audit['repeat_matches']:
+                        raise RuntimeError('Live replay is non-deterministic; no elite admission')
+                    screening['enabled']=False
+                    screening['failure']=audit
+                    print('Batch screening disabled; full live fallback:',json.dumps(audit),flush=True)
+                    break
+            if not screening['enabled']:
+                break
+    if not screening['enabled']:
+        # Run *all* remaining jobs, including those batch would have rejected.
+        # Previously completed live results are reused. The batch score never
+        # decides the winner or legality once screening has been disabled.
+        pending=[row for row in jobs if 'live' not in row]
+        def run(row):
+            evaluate_live(env,row,parents[row['parent']])
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            list(pool.map(run,pending))
+    r.m.write_json(log,jobs)
+    return batch_s,clock()-t,('batch' if screening['enabled'] else
+                            'fallback_live' if before else 'live_only')
+
+
+def search(native,env,source,strategic,folder,args,prior,screening):
     archive,patches,seen=initial_data(env,source,strategic)
     seen.update(p.effective(a,env.cards) for a in prior)
     initial=max(archive,key=r.finish_rank)
@@ -211,47 +311,28 @@ def search(native,env,source,strategic,folder,args,prior):
                 active=remaining
             parent_stats[-1]['counts']=dict(counts)
         r.m.write_json(folder/f'round{generation}_parents.json',parent_stats)
-        t=clock()
-        s.batch_candidates(native,env,jobs)
-        batch_s=clock()-t
-        r.m.write_json(folder/f'round{generation}_candidates.json',jobs)
-        # Verify the best candidates per parent, reserving slots for distinct
-        # operators and retaining the strongest globally screened alternatives.
-        t=clock()
-        for idx,parent in enumerate(parents):
-            ranked=sorted((x for x in jobs if x['parent']==idx and apparent_success(x.get('batch',{}))),
-                          key=lambda x:score(x['batch'],True)[:2],reverse=True)
-            chosen=ranked[:max(1,args.verify//2)]
-            for cat in CATEGORIES:
-                if len(chosen)>=args.verify:
-                    break
-                first=next((x for x in ranked if x['category']==cat and x not in chosen),None)
-                if first is not None:
-                    chosen.append(first)
-            chosen.extend(x for x in ranked if x not in chosen and len(chosen)<args.verify)
-            for row in chosen:
-                live=r.execute(env,row['actions'])
-                row['live']=live
-                if not live['valid']:
-                    continue
-                row['score_equal']=score(live)[:2]==score(row['batch'],True)[:2]
-                row['delta']={k:live[k]-parent[k] for k in ('stars','destruction','tick')}
-                if not row['score_equal']:
-                    r.m.write_json(folder/f'round{generation}_candidates.json',jobs)
-                    raise RuntimeError('Batch/live score difference')
-                seen.add(command_key(env,live))
-                archive.append(dict(live,privileged=True,candidate_id=row['id']))
-                if pair_score(live)>=pair_score(parent):
-                    patches.append((command_key(env,parent),command_key(env,row),row['id']))
-        r.m.write_json(folder/f'round{generation}_candidates.json',jobs)
+        batch_s,verification_s,evaluation_mode=evaluate_round(
+            native,env,jobs,parents,args,screening,folder/f'round{generation}_candidates.json')
+        # Admit only complete valid live results; batch parity is mandatory
+        # only while batch screening remains enabled for this round.
+        valid=[x for x in jobs if x.get('live_verified') and
+               (evaluation_mode!='batch' or x.get('score_equal') is True)]
+        for row in valid:
+            parent=parents[row['parent']]
+            live=row['live']
+            seen.add(command_key(env,live))
+            archive.append(dict(live,privileged=True,candidate_id=row['id']))
+            if pair_score(live)>=pair_score(parent):
+                patches.append((command_key(env,parent),command_key(env,live),row['id']))
         best=max(archive,key=r.finish_rank)
-        valid=[x for x in jobs if x.get('score_equal')]
         result=dict(round=generation,parents=[x['candidate_id'] for x in parents],
                     proposals=len(jobs),verified=sum('live'in x for x in jobs),valid=len(valid),
                     improvements=sum((x['delta']['stars'],x['delta']['destruction'])>(0,0) for x in valid),
                     triples=sum(x['live']['stars']==3 for x in valid),
+                    batch_mismatches=sum(x.get('score_equal') is False for x in jobs),
+                    evaluation_mode=evaluation_mode,
                     counts=dict(Counter(x['category'] for x in jobs)),best=score(best),best_id=best['candidate_id'],
-                    batch_s=batch_s,verification_s=clock()-t)
+                    batch_s=batch_s,verification_s=verification_s)
         history.append(result)
         print(folder.name,json.dumps(result),flush=True)
         r.m.write_json(folder/'rounds.json',history)
@@ -273,6 +354,7 @@ def main():
     parser.add_argument('--verify',type=int,default=8)
     parser.add_argument('--workers',type=int,default=2)
     parser.add_argument('--seed',type=int,default=811)
+    parser.add_argument('--live-only',action='store_true',help='Skip batch screening; evaluate every proposal live')
     args=parser.parse_args()
     if min(args.rounds,args.width,args.per_category,args.verify,args.workers)<1 or len(set(args.bases))!=len(args.bases):
         parser.error('Positive budgets and distinct bases required')
@@ -286,6 +368,8 @@ def main():
     report=dict(status='running',privileged=True,split='training',engine=engine,project=revision(r.m.REPO),
                 source_run=str(args.run),seed=args.seed,width=args.width,rounds=args.rounds,
                 per_category=args.per_category,verify=args.verify,workers=args.workers,bases={})
+    screening=dict(enabled=not args.live_only)
+    report['screening']=screening
     try:
         r.m.torch.set_num_threads(1)
         with r.m.Engine(args.workers) as native:
@@ -303,7 +387,7 @@ def main():
                     raise ValueError('Strategic setup mismatch')
                 r.m.write_json(folder/'setup.json',private)
                 _,prior=s.historical_rows(source,name)
-                report['bases'][name]=search(native,env,args.run/name,strategic/name,folder,args,prior)
+                report['bases'][name]=search(native,env,args.run/name,strategic/name,folder,args,prior,screening)
                 r.m.write_json(args.out/'summary.json',report)
         report['status']='completed'
     except BaseException as exc:

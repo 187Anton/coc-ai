@@ -526,3 +526,29 @@ keine Aussage über die Leistung auf unbekannten Basen.
   --per-category 6 --verify 8 --workers 2 \
   --out results/training/strength/elite01
 ```
+
+### elite01: Batch/Live-Paritätsfehler und sicherer Rückfall
+
+Erster Lauf brach bei einem gültigen Live-Kandidaten mit abweichenden
+Sternen/Prozent gegenüber dem Batch ab. Die konkrete Ursache ist ohne
+die gespeicherte Kandidatenzeile bzw. die native Wiederholung offen.
+Mögliche Unterschiede sind u. a. das durch LaloEnv vorgegebene
+Angriffsende und ein nicht vollständig ausgeführter Befehls-Suffix;
+keine dieser Ursachen wird allein aus der Fehlermeldung abgeleitet.
+
+Elite-Suche: Beim ersten Score-Paritätsfehler wird die originale
+Kandidatenzeile sofort persistiert; vollständiger Live-Replay erneut
+ausgeführt. Bei abweichendem Wiederholungsergebnis weiterhin Abbruch.
+Bei identischem Replay: Native Einzelproben mit tatsächlich
+ausgeführten Befehlen bei natürlichem und Live-Endtick (nur Diagnose).
+Batch-Vorauswahl danach für den gesamten übrigen Run deaktiviert,
+betroffene Runde vollständig live ausgewertet (auch zuvor nicht
+ausgewählte bzw. im Batch abgelehnte Kandidaten). Bereits geprüfte
+Live-Kandidaten nicht erneut simulieren. Alle folgenden Runden/Basen
+ausschließlich live, parallel nach vorhandener Worker-Zahl.
+Archivwertung ausschließlich nach gültigem Live-Ergebnis;
+Batch-Abweichung wird explizit gespeichert und nie als Parität
+umetikettiert. Ausgabe unterscheidet batch/fallback_live/live_only und
+zählt tatsächliche Verifikationen und Score-Abweichungen.
+Vorschlagsbudget unverändert; Live-Rechenaufwand kann steigen.
+Option `--live-only` für einen von Anfang an reinen Live-Lauf.

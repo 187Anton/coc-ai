@@ -1,4 +1,7 @@
 import random
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from collections import Counter
@@ -58,6 +61,69 @@ class EliteTests(unittest.TestCase):
             if mutation['kind']=='split':
                 self.assertEqual(after[3],cmds[3])
 
+
+    def test_batch_mismatch_evaluates_all_and_disables_future_screening(self):
+        env=self.env
+        parents=[dict(stars=2,destruction=88,tick=1000)]
+        args=SimpleNamespace(verify=1,workers=2)
+        screening=dict(enabled=True)
+        jobs=[dict(id=str(i),parent=0,category='local') for i in range(3)]
+        calls=[]
+        def batch(native,env,rows):
+            rows[0]['batch']=dict(stars=3,destruction=100,finalTick=1000,status=0,pendingCommands=0)
+            rows[1]['batch']=dict(stars=2,destruction=90,finalTick=1000,status=0,pendingCommands=0)
+            rows[2]['compile_error']='static placement mask'
+        def live(env,row,parent):
+            calls.append(row['id'])
+            row.update(live=dict(valid=True,stars=2,destruction=93,tick=1000),
+                       live_verified=True,score_equal=False if row['id']=='0' else None)
+        with tempfile.TemporaryDirectory() as d, \
+                patch.object(e.s,'batch_candidates',batch), \
+                patch.object(e,'evaluate_live',live), \
+                patch.object(e,'diagnose_mismatch',return_value=dict(repeat_matches=True)):
+            _,_,mode=e.evaluate_round(None,env,jobs,parents,args,screening,Path(d)/'first.json')
+            self.assertEqual(mode,'fallback_live')
+            self.assertFalse(screening['enabled'])
+            self.assertEqual(Counter(calls),{'0':1,'1':1,'2':1})
+            self.assertTrue(all(j['live_verified'] for j in jobs))
+            self.assertFalse(jobs[0]['score_equal'])
+            with patch.object(e.s,'batch_candidates',side_effect=AssertionError('batch disabled')):
+                next_jobs=[dict(id='new',parent=0,category='local')]
+                _,_,mode=e.evaluate_round(None,env,next_jobs,parents,args,screening,Path(d)/'next.json')
+            self.assertEqual(mode,'live_only')
+            self.assertEqual(calls.count('new'),1)
+
+    def test_nondeterministic_live_replay_still_aborts(self):
+        env=self.env
+        args=SimpleNamespace(verify=1,workers=1)
+        screening=dict(enabled=True)
+        jobs=[dict(id='bad',parent=0,category='local')]
+        parent=dict(stars=2,destruction=88,tick=1000)
+        def batch(native,env,rows):
+            rows[0]['batch']=dict(stars=3,destruction=100,finalTick=1000,status=0,pendingCommands=0)
+        def live(env,row,parent):
+            row.update(live=dict(valid=True,stars=2,destruction=93,tick=1000),
+                       live_verified=True,score_equal=False)
+        with tempfile.TemporaryDirectory() as d, \
+                patch.object(e.s,'batch_candidates',batch), \
+                patch.object(e,'evaluate_live',live), \
+                patch.object(e,'diagnose_mismatch',return_value=dict(repeat_matches=False)):
+            with self.assertRaisesRegex(RuntimeError,'non-deterministic'):
+                e.evaluate_round(None,env,jobs,[parent],args,screening,Path(d)/'bad.json')
+
+    def test_evaluate_live_records_mismatch_and_execution_counts(self):
+        env=self.env
+        actions=[(13,100)]
+        row=dict(actions=actions,batch=dict(stars=3,destruction=100,finalTick=900,status=0,pendingCommands=0))
+        def execute(env,actions,trace):
+            trace['executed_actions']=actions
+            return dict(valid=True,stars=2,destruction=93,tick=1000,actions=actions)
+        with patch.object(e.r,'execute',execute):
+            e.evaluate_live(env,row,dict(stars=2,destruction=88,tick=1000))
+        self.assertTrue(row['live_verified'])
+        self.assertTrue(row['executed_all'])
+        self.assertFalse(row['score_equal'])
+        self.assertEqual(row['delta']['destruction'],5)
 
 if __name__=='__main__':
     unittest.main()
