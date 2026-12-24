@@ -424,3 +424,59 @@ Test-/Validierungsbasen. Neue geometrische Konzepte sind zunächst
 explorativ und sollen durch native Resultate verbessert werden;
 vollständige Flugweg-/Targetwechsel-Telemetrie bleibt ein eigener
 anschließender Entwicklungsschritt.
+
+### strategic01: Ergebnis und gemessene Routensuche
+
+288 vollständige Explorationsangriffe (144 gekoppelt, 144
+unabhängig). Paarweise Sterne-vor-Prozent: 86 gekoppelte Siege,
+55 unabhängige Siege, 3 gleich. Mittlere Zerstörung 64,29 % vs.
+62,40 %. Kein Triple aus der Exploration. Beste gekoppelte Resultate
+76/83/83, unabhängige 76/80/65. Dennoch 6 erneut bestätigte Triple-
+Varianten auf Base08 im Refinement, 3 grobe Familien (keine drei
+unabhängigen Ursprungsstrategien nachgewiesen). Base11 bleibt 86 %,
+Base15 verbessert sich von 86 auf 88 %. Alle 144 ausgewählten
+Batch-Kandidaten live gültig und Score-paritätisch; kein allgemeiner
+Beweis dynamischer Legalität. Die rein geometrische Exploration war
+kein Gewinn an Angriffsstärke. Keine weitere breite Suchbudgeterhöhung
+ohne bessere Vorschlagsinformation.
+
+```bash
+.venv/bin/python training/route_refine.py \
+  --run results/training/strength/strategic01 \
+  --bases Base11 Base15 \
+  --parents 3 --per-category 6 --verify 2 --workers 2 \
+  --out results/training/strength/route01
+```
+
+Routentelemetrie aus unveränderten, exakt replay-geprüften Eltern:
+native Actor-IDs, Positionen, HP, Ziel-ID an allen Befehlsgrenzen und
+ca. alle 0,5–1,0 s darüber hinaus; Zusammenhangskomponenten von Ballons
+(Radius 4), beobachtete Zielwechsel, Splits/Merges gemeinsamer IDs,
+Deckung Warden (geometrische Radius-9-Näherung), positive HP-Abnahmen
+unter weiter sichtbaren Ballons sowie separat verschwundene IDs
+(nicht als sicher getötet ausgeben). Tatsächlich zerstörte Gebäude
+über beobachtete Zustandswechsel; keine Zuordnung von Trefferursachen
+ohne native Belege. Komprimierte Frames und Telemetrie pro Elternangriff.
+
+Erste Verwendung dieser Daten: Vorschläge für Frost/Eile/Overgrowth,
+Warden-Fähigkeitszeitpunkt über benachbarte Zauberslots (explizites
+Tauschen zweier Befehle), Reserve/Cleanup, Queen/Duke/Earthquake sowie
+koordinierte Paaränderungen über Phasengrenzen. Orientierung und
+statische Luft-DPS als Vorschlagsgewicht, nicht native Schadensprognose.
+Einblick in die Zukunft des unveränderten Elternreplays ist nur für
+den privaten Lehrer zulässig; keine Behauptung, dass dieselbe Zukunft
+nach Änderung eintritt. Beide Arme prüfen gleich viele unterschiedliche
+Vorschläge je Elternteil/Kategorie (kleinste verfügbare Zahl), gleiche
+lokale Positionsgrenze ±6, gleiche Warden-Tauschslots; keine künstliche
+Auffüllung. Control variiert lokale Positionen ohne Flugwegdaten,
+guided nutzt native Elternbeobachtungen. Batch für Vorauswahl,
+ausschließlich live gültige und Score-paritätische Varianten im
+Archiv. Verifikation der besten bis zu zwei pro Kategorie/Eltern/Arm;
+tatsächliche Quoten, Verbesserungen, beste Sterne/Schaden dokumentiert.
+Kein Training und keine Validierungs-/Testbasen.
+
+Arme dürfen denselben effektiven Kandidaten enthalten (beide erhalten
+dieselbe Bewertung); bei identischem Setup wird er jedoch nur einmal
+pro Batch bzw. Live-Verifikation simuliert. Wiederverwendung ist an
+den betreffenden Zeilen explizit dokumentiert. Die Batch-Mittelwerte
+sind unverifizierte Screening-Ergebnisse, keine bestätigten Treffer.
