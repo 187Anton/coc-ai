@@ -155,12 +155,16 @@ class EngineStateProvider:
 
     Public mode filters before building output. No traps, hidden buildings,
     enemy/ambiguous actors, generated modes, native IDs or exact target/HP.
-    Even revealed Teslas remain excluded pending a verified reveal signal.
+    Optional visible_combat accepts viewer-rendered actor evidence and Tesla
+    firing pulses; without evidence it fails closed. Native visibility in the
+    real game is not provided by the worker.
     Private mode is for labels and diagnostics only. IDs are local to a battle.
     """
-    def __init__(self, battle, profiles=None, *, privileged=False):
+    def __init__(self, battle, profiles=None, *, privileged=False, visible_combat=False):
         self._battle = battle
         self._private = privileged
+        self._visible_combat = visible_combat
+        self._revealed = {}
         scene = battle.setup["scene"]
         if profiles is None:
             if __package__:
@@ -201,9 +205,30 @@ class EngineStateProvider:
             buildings.append(b)
             if hp == 0 and b.id in old_buildings and old_buildings[b.id].hp != 0 and old_buildings[b.id].hp_fraction is not None:
                 events.append(BattleEvent(tick, "destroyed", b.id))
+        if self._visible_combat and not self._private:
+            for native, x, y in raw.get("viewer_tesla_beams", ()):
+                if not (0 <= x < 50 and 0 <= y < 50):
+                    continue
+                if native not in self._revealed:
+                    # Use ONLY the rendered beam origin; IDs are allocated at reveal.
+                    self._revealed[native] = BuildingState(id=len(self._items)+len(self._revealed)+1,
+                        name="Hidden Tesla", x=x, y=y, visible=True)
+            for native, item in self._revealed.items():
+                if item.id not in old_buildings:
+                    events.append(BattleEvent(tick, "revealed", item.id))
+                _, hp, maximum = raw.get("buildings", {}).get(native, (None, None, None))
+                b = BuildingState(id=item.id, name=item.name, x=item.x, y=item.y,
+                                  visible=True, **_health(hp, maximum, False))
+                # After reveal, retain an observed destruction even if row disappears.
+                if hp is None and b.id in old_buildings and old_buildings[b.id].hp == 0:
+                    b = old_buildings[b.id]
+                buildings.append(b)
+        visible_actors = set(raw.get("viewer_actor_ids", ())) if self._visible_combat else set()
         for actor in raw.get("actors", ()):
             team = actor.get("team")
-            if not self._private and team != 0:
+            display_visible = team == 0 or (team == 1 and actor["id"] in visible_actors
+                                              and actor.get("visible") is not False)
+            if not self._private and not display_visible:
                 continue
             identity = actor["id"]
             x, y = actor["x"], actor["y"]
@@ -224,7 +249,7 @@ class EngineStateProvider:
             hp, maximum = actor.get("hp"), actor.get("max_hp")
             # replay_worker.c prints buildings in HP, actors in hundredths of HP.
             units.append(cls(identity, actor["data_id"], team, x, y,
-                             target_id=target, vx=vx, vy=vy, visible=True if team == 0 else None,
+                             target_id=target, vx=vx, vy=vy, visible=True if display_visible else None,
                              **_health(hp / 100 if hp is not None and hp >= 0 else None,
                                        maximum / 100 if maximum and maximum > 0 else None,
                                        self._private)))

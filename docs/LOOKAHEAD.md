@@ -242,6 +242,46 @@ Die nächste Diagnose trennt **Kandidatenerzeugung von Kandidatenwahl**. `observ
 
 48 Kandidaten auf den beiden Entwicklungsbasen, 144 Simulationen (öffentlich, blind, reaktiv). Keine weitere Parameterauswahl auf den Validierungsbasen, keine Änderung der Regeln, kein Lernen. Die neuen Startparameter werden ausschließlich aus dem vorhandenen Makro-Suchraum gezogen. Findet die Stichprobe starke tatsächliche Angriffe, während die öffentliche Auswahl schwach bleibt, ist die Kandidatenwahl ein konkreter Ansatzpunkt. Bleiben auch die besten tatsächlichen Kandidaten schwach, lohnt es sich, den Aktions-/Strategieraum vor weiterer Arbeit an der Bewertung zu erweitern. Ein fehlender Triple in 48 Kandidaten beweist nicht, dass die Regeln grundsätzlich keine Triple ermöglichen. Die frühere Auswertung mit vollständiger Engine-Information in Multi3 ist ein anderes Beobachtungsmodell; nicht als direkt vergleichbaren öffentlichen Steuerungsbenchmark interpretieren.
 
+## Portfolio01: Angriffsqualität vor Unsicherheitsmodellierung
+
+| Entwicklungsbasis | Öffentlich gewählter Plan prognostiziert | Blind / reaktiv tatsächlich | Beste Kandidaten blind / reaktiv |
+|---|---:|---:|---:|
+| Base07 (24 Parameterkandidaten) | 3 / 100 % | 1 / 73 %; 1 / 70 % | 2 / 79 %; 2 / 82 % |
+| Base10 (24 Parameterkandidaten) | 2 / 84 % | 2 / 73 %; 2 / 66 % | 2 / 73 %; 2 / 70 % |
+
+In 48 Kandidaten keine Triple auf der vollständigen Basis (96 blinde/reaktive Ausführungen); eine öffentliche Triple-Prognose. Base07 hat einen Auswahlfehler von einem Stern, Base10 keinen Sternverlust gegenüber dem jeweils besten Kandidaten. Der wichtigste nächste Hebel ist deshalb die Erzeugung stärkerer Kandidaten, nicht weitere Unsicherheitsszenarien. Diese Stichprobe ist kein Beweis einer absoluten Leistungsgrenze.
+
+### Fehlende öffentliche Kampfinformation beheben
+
+Der ursprüngliche Provider liefert nur eigene Einheiten und der Adapter filtert Gegner erneut. Dadurch sind `blockers`, die gegnerabhängige Staffelung und die gegnerabhängigen Poison-Regeln in den bisherigen öffentlichen Beobachtungen deaktiviert. Dies gilt auch für Selinho-Varianten. Ein direkter Policy-Test reproduziert den Unterschied: mit zwei bereits eingesetzten Squads führt ein explizit sichtbarer Gegner zur Reserve- und Giftentscheidung, ohne Gegner zur weiteren Squad-Platzierung.
+
+Opt-in `--visible-combat` verwendet dieselben lebenden, positionierten, teamzugeordneten Actor-Visual-Frames, aus denen der **vorhandene Simulator-Viewer** Einheiten zeichnet. Diese Daten sind eine idealisierte Viewer-Projektion, kein nachgewiesener Sichtbarkeitsindikator für das echte Spiel (Verdeckung, Unsichtbarkeit, Erkennungsfehler sind nicht modelliert). Ohne aktuelle Anzeige-Evidenz oder mit explizit unsichtbarem Gegner erfolgt keine Übernahme. IDs werden lokal pseudonymisiert, Positionen und HP-Anteile quantisiert; keine exakten HP, Ziel-IDs oder nicht gestartete Clanburgbesetzung. Im späteren Bildprovider muss `visible=True` aus tatsächlich erkannter Darstellung stammen.
+
+Teslas werden erst nach einem gezeichneten firing pulse (Beam-Frame, Quelltyp Tesla, Strahlursprung) als dynamisches Ziel aufgenommen; keine Distanzschwelle, kein Durchsuchen der vollständigen Tesla-Liste zur Offenlegung. Der Ursprung kommt aus dem visualisierten Signal, nicht aus der geheimen Basisdatei. Nach dem Aufdecken bleiben Position und beobachteter Zustand im Gedächtnis. Level bleibt unbekannt; der Controller schätzt die Bedrohung konservativ aus dem vorhandenen Katalog-Maximalprofil, ohne tatsächliches Level zu übernehmen. Die dynamischen Ziele ändern nur die kampflokale Kopie des Layouts. Keine bestätigte Entladung bedeutet keine Freigabe. Der Native-Worker muss Projektildaten unterstützen; fehlende Fähigkeiten werden ausgegeben und fehlende Beobachtungen werden nicht ergänzt. Die bisherigen Versuche bleiben standardmäßig erhalten.
+
+```bash
+.venv/bin/python training/observe_plans.py \
+  --methods itzu selinho --batch 3 --seed 41 --visible-combat \
+  --out results/training/lookahead/observe-visible01.json
+```
+
+Gleiche Startparameter wie `observe02`. Ausgaben `visible_enemy_seen`, `revealed_teslas` und `visibility_capabilities` zeigen, ob die neue Evidenz in der echten Linux-Runtime überhaupt ankommt. Tests bestätigen den Filter und die Regelwirkung; eine Leistungsverbesserung muss der native Versuch zeigen.
+
+### Privater Stärkebenchmark und taktische Symptome
+
+`strength_probe.py` ist **absichtlich privilegiert** und auf Base04–16 begrenzt. Es verwendet das vollständige Layout mit Teslas, exakte live Actor-/Gebäudezustände und vorhandene Zielinformationen. Fallen und Clanburgbesetzung wirken in der bestehenden Simulation; es gibt aber noch keine eigene Fallenausweichregel oder explizite Besetzungsoptimierung. Die Elite-Suche variiert vorhandene Makroparameter anhand tatsächlicher Ergebnisse. Das ist der bestgefundene Kandidat bei festem Budget, keine mathematische Obergrenze und keine Aussage über öffentliche Planungsqualität. Die Ergebnisse sind als private Trainingsdaten markiert und werden nicht an die öffentliche Suche übergeben.
+
+```bash
+.venv/bin/python training/strength_probe.py \
+  --bases Base07 Base10 --methods itzu selinho \
+  --batch 12 --generations 2 --seed 301 \
+  --out results/training/strength01
+```
+
+96 Kandidaten plus vier kontrollierte Best-Replays und Wiederholungen aller unterschiedlichen 3-Sterne/100-%-Befehlsfolgen. Letztere werden erst nach Reproduktionsprüfung unter `verified_triples/` als private Trainingsbeispiele gespeichert. Pro Basis/Methode gibt es `games.json` mit Kandidaten, Befehlen, 5-s-Zustandssamples, Eröffnungs-/Endstand und Fehlerindikatoren sowie `best_replay.json` mit geprüfter gespeicherter Befehlsfolge. Messungen umfassen Rathaus-HP, verbleibende Verteidigungen, Ballons und deren HP, Warden-Abdeckung, gegnerische Einheiten, ungenutzte Karten, Zeitlimit und geometrische Zauberabdeckung beim Setzen. Die Zauberradien sind die bereits vorhandenen taktischen Schätzwerte; Abdeckung bei Auslösung ist nicht gleich tatsächlicher Effekt. Flags sind Symptome und keine kausalen Erklärungen.
+
+Entscheidung nach dem Benchmark: Wenn selbst privilegierte Kandidaten nicht regelmäßig Triple erzielen, zuerst Eröffnungsqualität, Lalo-Einstieg, Gruppierung und Zaubereinsatz anhand gemessener Fehlermuster verbessern. Wenn privilegierte Kandidaten gut sind, können deren bestätigte Befehlsfolgen als private Trainingsbeispiele dienen; dann getrennt öffentliche Beobachtungs- und Entscheidungsqualität verbessern. Keine Validierungs- oder Testbasen zur Elite-Auswahl verwenden.
+
 ## Abgrenzung und offene Aufgaben
 
 1. Native Reproduzierbarkeit und Laufzeit messen, insbesondere spät im Kampf und mit repräsentativem Befehlspräfix.
@@ -251,4 +291,4 @@ Die nächste Diagnose trennt **Kandidatenerzeugung von Kandidatenwahl**. `observ
 5. Erst danach Bildschirm-/Video-Provider, Zustandsschätzung und echte rollierende Anpassung an beobachtete Abweichungen bauen. Ein World Model ist erst bei einem nachgewiesenen Geschwindigkeitsproblem sinnvoll.
 6. Base20/Base21 bleiben bis zur abschließenden, getrennten Evaluation vollständig unbenutzt.
 
-Lokaler Teststand: 28 Tests und 6 bisherige Multi2-/Multi3-Tests bestanden in einer lokalen Python-Umgebung. Die Tests verwenden echte vorhandene Layout-/Armeedaten und synthetische Kampf-Fixtures; sie belegen die Kontrolllogik, nicht die tatsächliche Lalo-Leistung oder native Reproduzierbarkeit.
+Lokaler Teststand: 33 Tests und 6 bisherige Multi2-/Multi3-Tests bestanden in einer lokalen Python-Umgebung. Die Tests verwenden echte vorhandene Layout-/Armeedaten und synthetische Kampf-Fixtures; sie belegen die Kontrolllogik, nicht die tatsächliche Lalo-Leistung oder native Reproduzierbarkeit.

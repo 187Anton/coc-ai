@@ -51,10 +51,11 @@ def path_cost(entry, targets, middle, profiles):
 
 
 class Layout:
-    def __init__(self, env):
+    def __init__(self, env, *, diagnostic_full=False):
         base = self.base = BaseMap(env.setup["scene"])
         # Keine versteckten Teslas für die Vorplanung benutzen.
-        base.buildings = [i for i in base.buildings if i["name"] != "Hidden Tesla"]
+        if not diagnostic_full:
+            base.buildings = [i for i in base.buildings if i["name"] != "Hidden Tesla"]
         base.center = tuple(sum(center(i)[k] for i in base.buildings)/len(base.buildings) for k in (0, 1))
         base.radius = max(math.dist(center(i), base.center) for i in base.buildings)
         self.edge_for = {i["id"]: base.nearest_cell(center(i)) for i in env.buildings}

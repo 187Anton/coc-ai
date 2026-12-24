@@ -48,6 +48,60 @@ class ObservationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Private"):
             view.update(replace(state, privileged=True))
 
+    def test_visible_enemy_reactivates_selinho_reserve_and_poison(self):
+        actual, _ = fixture("Base07")
+        from lalo_tactics import Layout, Controller, SQUAD
+        from copy import deepcopy
+        import multi3 as m
+        with redirect_stdout(StringIO()):
+            public = LaloEnv(actual.engine, lookahead.public_setup(actual.engine, "Base07"))
+        layout = Layout(public)
+        _, params = m.candidates("selinho", len(layout.openings),
+                                 SimpleNamespace(seed=41, batch=1), 0, [])[0]
+        params["burst"] = 6
+        army = ArmyState(tuple((c["kind"], c["source"], int(c["name"] in (SQUAD, "Poison")))
+                               for c in public.cards))
+        own = UnitState(-1, 4000005, 0, 20., 20., hp_fraction=1., visible=True)
+        blocker = UnitState(-2, 28000001, 1, 21., 20., hp_fraction=1., visible=True)
+        hidden = replace(blocker, id=-3, visible=False)
+        state = GameState(tick=1250, units=(own, blocker, hidden), army=army)
+        for enabled, expected in ((False, SQUAD), (True, "Poison")):
+            view = PublicView(public, visible_combat=enabled)
+            view.update(state)
+            policy = Controller(view, deepcopy(layout), params)
+            policy.start, policy.entry = 18., (20., 20.)
+            policy.used[SQUAD] = 2
+            card, _ = policy.choose()
+            self.assertEqual(view.cards[card]["name"], expected)
+            self.assertEqual(len([a for a in view.battle.state["actors"] if a["team"] == 1]), int(enabled))
+
+    def test_revealed_tesla_is_battle_local_dynamic_target(self):
+        actual, _ = fixture("Base07")
+        from lalo_tactics import Layout, Controller
+        from copy import deepcopy
+        import multi3 as m
+        with redirect_stdout(StringIO()):
+            public = LaloEnv(actual.engine, lookahead.public_setup(actual.engine, "Base07"))
+        initial = Layout(public)
+        layout = deepcopy(initial)
+        view = PublicView(public, visible_combat=True)
+        count = len(view.buildings)
+        tesla = BuildingState(id=999, name="Hidden Tesla", x=8.5, y=8.5, visible=True)
+        hidden = replace(tesla, id=1000, visible=False, x=9.5)
+        army = ArmyState(tuple((c["kind"], c["source"], c["count"]) for c in public.cards))
+        view.update(GameState(tick=10, buildings=(tesla, hidden), army=army))
+        view.sync_revealed(layout)
+        self.assertEqual(len(view.buildings), count+1)
+        item = view.buildings[-1]
+        self.assertIn(item["id"], layout.edge_for)
+        self.assertTrue(layout.defense(item))
+        self.assertGreater(layout.base.air_threat(item), 0)
+        self.assertNotIn(item["id"], initial.edge_for)
+        _, params = m.candidates("itzu", len(layout.openings), SimpleNamespace(seed=41,batch=1),0,[])[0]
+        self.assertIn(item, Controller(view, layout, params).live())
+        view.update(GameState(tick=11, buildings=(replace(tesla, hp=0, hp_fraction=0),), army=army))
+        self.assertNotIn(item, Controller(view, layout, params).live())
+
     def test_paired_controller(self):
         actual, _ = fixture("Base10")
         with redirect_stdout(StringIO()):

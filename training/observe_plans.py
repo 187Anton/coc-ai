@@ -20,14 +20,17 @@ from base_map import center, BUILDING_ID_OFFSET
 from engine_probe import BASES, ENGINE_DIR, revision
 from game_state import EngineStateProvider
 from lalo_env import CELLS, TROOP_KINDS
+from engine_live import building_profiles
 
 
 class PublicView:
     """Compatibility interface for Controller, independent of the actual battle."""
 
-    def __init__(self, public):
+    def __init__(self, public, *, visible_combat=False):
         if public.setup.get("public_hypothesis") not in (*BASES, *lookahead.VALIDATION_BASES):
             raise ValueError("Require public setup")
+        self.visible_combat = visible_combat
+        self._revealed = {}
         self.cards = deepcopy(public.cards)
         self.heroes = list(public.heroes)
         self.buildings = deepcopy(public.buildings)
@@ -58,6 +61,21 @@ class PublicView:
         # the public and full scenes). Unknown building HP is assumed intact.
         visible = {(b.name, b.x, b.y): b for b in observation.buildings
                    if b.visible is True and b.name != "Hidden Tesla" and b.kind != "trap"}
+        if self.visible_combat:
+            for b in observation.buildings:
+                if b.name != "Hidden Tesla" or b.kind != "building" or b.visible is not True:
+                    continue
+                if b.id not in self._revealed:
+                    # No private object IDs, positions or exact level. A conservative
+                    # catalogue-max threat profile is attached only after observation.
+                    item = dict(id=-b.id, name=b.name, kind="building",
+                                x=b.x-1, y=b.y-1, width=2, height=2, level=999)
+                    self._revealed[b.id] = item
+                    self.buildings.append(item)
+                    self.native_ids.append(BUILDING_ID_OFFSET+item["id"])
+                    self.is_tesla = np.append(self.is_tesla, True)
+                    self.seen_tesla = np.append(self.seen_tesla, True)
+                visible[(b.name, b.x, b.y)] = b
         buildings = {}
         for native_id, item in zip(self.native_ids, self.buildings):
             b = visible.get((item["name"], *center(item)))
@@ -67,17 +85,26 @@ class PublicView:
             elif b is not None and b.hp == 0:
                 hp = 0.
             buildings[native_id] = (0, hp, 1.)
-        # Own units only: current public provider has no verified enemy
-        # visibility or Tesla-reveal signal. Never forward exact HP or targets.
-        actors = [dict(id=u.id, data_id=u.data_id, team=0, x=u.x, y=u.y,
+        # Only explicitly displayed enemy units in the opt-in projection.
+        # Never pass exact HP or native target IDs.
+        actors = [dict(id=u.id, data_id=u.data_id, team=u.team, x=u.x, y=u.y,
                        hp=max(.01, u.hp_fraction if u.hp_fraction is not None else 1.),
                        max_hp=1.) for u in observation.units
-                  if u.team == 0 and u.visible is True and u.hp != 0]
+                  if (u.team == 0 or (self.visible_combat and u.team == 1))
+                  and u.visible is True and u.hp != 0]
         self.battle.tick = observation.tick
         self.battle.state = dict(actors=actors, buildings=buildings, tick=observation.tick)
 
+    def sync_revealed(self, layout):
+        """Attach only observed dynamic targets to a battle-local layout."""
+        for item in self._revealed.values():
+            if item["id"] not in layout.edge_for:
+                layout.edge_for[item["id"]] = layout.base.nearest_cell(center(item))
+                layout.base.profiles.update(building_profiles({"objects": [item]}))
+
+
     def card_mask(self):
-        alive = {a["data_id"] for a in self.battle.state["actors"]}
+        alive = {a["data_id"] for a in self.battle.state["actors"] if a["team"] == 0}
         return np.array([c["kind"] == "wait" or
                          (self._remaining.count(c["kind"], c["source"]) > 0 and
                           (c["kind"] != "hero_ability" or self._hero_type(c["source"]) in alive))
@@ -102,7 +129,7 @@ def first_difference(left, right):
     return None
 
 
-def reactive(actual, public, layout, params, *, capture=False, handoff=None, prefix=()):
+def reactive(actual, public, layout, params, *, capture=False, handoff=None, prefix=(), visible_combat=False):
     """Run controller with only projected observations; actual is execution only.
 
     Optional handoff replays the *public* prefix and restores its policy memory.
@@ -114,14 +141,19 @@ def reactive(actual, public, layout, params, *, capture=False, handoff=None, pre
         raise ValueError("Cannot capture a handoff while replaying one")
     if capture and actual is not public:
         raise ValueError("Only public simulation may produce handoff memory")
-    view = PublicView(public)
+    # Dynamic observations must never mutate the shared initial public layout.
+    if visible_combat:
+        layout = deepcopy(layout)
+    view = PublicView(public, visible_combat=visible_combat)
     policy = m.Controller(view, layout, deepcopy(params))
     actions, skipped, commands = [], [], []
     checkpoints = {}
     planning_s = 0.
+    visible_enemy_seen = False
     try:
+        actual.capture_visible_combat = visible_combat
         actual.reset()
-        provider = EngineStateProvider(actual.battle)
+        provider = EngineStateProvider(actual.battle, visible_combat=visible_combat)
         if handoff is not None:
             prefix = prefix[:handoff["steps"]]
             if len(prefix) != handoff["steps"]:
@@ -131,7 +163,8 @@ def reactive(actual, public, layout, params, *, capture=False, handoff=None, pre
                     return dict(ineligible="battle_finished_before_handoff")
                 card, cell = map(int, action)
                 # Process observations so the provider's tracking history stays continuous.
-                provider.observe()
+                view.update(provider.observe())
+                view.sync_revealed(layout)
                 if not actual.card_mask()[card] or not actual.cell_mask(card)[cell]:
                     return dict(ineligible="unavailable_prefix_action", tick=actual.battle.tick)
                 if actual.cards[card]["kind"] != "wait":
@@ -151,7 +184,9 @@ def reactive(actual, public, layout, params, *, capture=False, handoff=None, pre
         while not actual.done:
             start = perf_counter()
             view.update(provider.observe())
+            view.sync_revealed(layout)
             tick = actual.battle.tick
+            visible_enemy_seen |= any(a["team"] == 1 for a in view.battle.state["actors"])
             if capture and policy.start is not None and "late" not in checkpoints:
                 if tick * .016 >= policy.start + 20:
                     checkpoints["late"] = dict(steps=len(actions), tick=tick,
@@ -170,9 +205,12 @@ def reactive(actual, public, layout, params, *, capture=False, handoff=None, pre
                 card, cell = 0, 0
             _, _, _, info = actual.step((card, cell), skipped_placement=unavailable)
         return dict(info, planned=actions, rejected=list(actual.rejected), skipped=skipped,
-                    planning_s=planning_s, commands=commands, checkpoints=checkpoints)
+                    planning_s=planning_s, commands=commands, checkpoints=checkpoints,
+                    revealed_teslas=len(view._revealed),
+                    visible_enemy_seen=visible_enemy_seen)
     finally:
         actual.close()
+        actual.capture_visible_combat = False
 
 
 def metrics(row):
@@ -217,12 +255,13 @@ def portfolio_report(rows, public_index):
 
 def compare(engine, name, args):
     validation = getattr(args, "validation", False)
+    visible_combat = getattr(args, "visible_combat", False)
     public = m.LaloEnv(engine, lookahead.public_setup(engine, name, validation=validation))
     layout = m.Layout(public)
     jobs = []
     for style in args.methods:
         for seed, params in m.candidates(style, len(layout.openings), args, 0, []):
-            prediction = reactive(public, public, layout, params, capture=getattr(args, "phase_handoffs", False))
+            prediction = reactive(public, public, layout, params, capture=getattr(args, "phase_handoffs", False), visible_combat=visible_combat)
             jobs.append((style, seed, params, prediction))
     # Freeze the public winner without even preparing the full evaluation layout.
     public_index = select_public([metrics(prediction) for _, _, _, prediction in jobs])
@@ -233,12 +272,13 @@ def compare(engine, name, args):
     rows = []
     for style, seed, params, prediction in jobs:
         blind = lookahead.evaluate(actual, prediction["planned"])
-        live = reactive(actual, public, layout, params)
+        live = reactive(actual, public, layout, params, visible_combat=visible_combat)
         row = dict(base=name, method=style, seed=seed, params=params,
                    predicted=metrics(prediction), blind=metrics(blind), reactive=metrics(live),
                    star_delta=live["stars"]-blind["stars"],
                    destruction_delta=live["destruction"]-blind["destruction"],
-                   planning_s=live["planning_s"], public_actions=prediction["planned"],
+                   planning_s=live["planning_s"], revealed_teslas=live["revealed_teslas"],
+                   visible_enemy_seen=live["visible_enemy_seen"], public_actions=prediction["planned"],
                    reactive_actions=live["planned"],
                    first_difference=first_difference(prediction["commands"], live["commands"]))
         if getattr(args, "phase_handoffs", False):
@@ -257,7 +297,7 @@ def compare(engine, name, args):
                     row["handoffs"][phase] = dict(ineligible="public_plan_rejected")
                     continue
                 hybrid = reactive(actual, public, layout, params, handoff=point,
-                                  prefix=prediction["planned"])
+                                  prefix=prediction["planned"], visible_combat=visible_combat)
                 if "ineligible" in hybrid:
                     row["handoffs"][phase] = hybrid
                 else:
@@ -270,7 +310,7 @@ def compare(engine, name, args):
                   flush=True)
         rows.append(row)
         print(name, style, seed, {k: row[k] for k in ("predicted", "blind", "reactive",
-                                                     "star_delta", "destruction_delta", "planning_s", "first_difference")}, flush=True)
+                                                     "star_delta", "destruction_delta", "planning_s", "first_difference", "revealed_teslas", "visible_enemy_seen")}, flush=True)
     summary = summarize(rows, phases=getattr(args, "phase_handoffs", False))
     portfolio = portfolio_report(rows, public_index)
     print(name, "summary", summary, flush=True)
@@ -323,6 +363,7 @@ def main():
     parser.add_argument("--batch", type=int, default=3)
     parser.add_argument("--seed", type=int, default=41)
     parser.add_argument("--phase-handoffs", action="store_true")
+    parser.add_argument("--visible-combat", action="store_true", help="Opt-in viewer-renderable enemies and observed Tesla pulses")
     args = parser.parse_args()
     if args.validation:
         args.bases = lookahead.VALIDATION_BASES
@@ -331,12 +372,17 @@ def main():
     args.out.parent.mkdir(parents=True, exist_ok=True)
     result = dict(status="running", engine=revision(ENGINE_DIR), project=revision(m.REPO),
                   methods=args.methods, seed=args.seed, batch=args.batch, phase_handoffs=args.phase_handoffs,
-                  split="validation" if args.validation else "development", bases={})
+                  split="validation" if args.validation else "development", visible_combat=args.visible_combat, bases={})
     with args.out.open("x") as file:
         json.dump(result, file)
     try:
         m.torch.set_num_threads(1)
         with m.Engine(1) as engine:
+            if args.visible_combat:
+                result["visibility_capabilities"] = dict(
+                    actor_visuals=getattr(engine.pool, "actor_visuals_available", False),
+                    projectile_frames=getattr(engine.pool, "projectile_frames_available", False))
+                print("visibility capabilities", result["visibility_capabilities"], flush=True)
             for name in args.bases:
                 result["bases"][name] = compare(engine, name, args)
                 m.write_json(args.out, result)

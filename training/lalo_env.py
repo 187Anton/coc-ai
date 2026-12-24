@@ -179,6 +179,7 @@ class LaloEnv:
         """Neuen Kampf starten. Gibt die erste Beobachtung zurück."""
         self.close()
         self.battle = self.engine.battle(self.setup)
+        self.battle.capture_projectiles = getattr(self, "capture_visible_combat", False)
         try:
             self.battle.__enter__()
             # Beim Start liefert die Engine nur einen Teil der Daten, deshalb Tick 0 noch einmal voll ansehen

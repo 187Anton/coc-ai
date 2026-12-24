@@ -41,6 +41,36 @@ class TestState(unittest.TestCase):
         battle.state["actors"][0]["target"] = 500_000_011
         self.assertEqual(view, EngineStateProvider(battle, profiles).observe())
 
+    def test_visible_combat_requires_display_evidence(self):
+        battle = fixture()
+        provider = EngineStateProvider(battle, {}, visible_combat=True)
+        a = provider.observe()
+        self.assertEqual(len(a.units), 1)
+        self.assertFalse(any(b.name == "Hidden Tesla" for b in a.buildings))
+        battle.state["tick"] += 1
+        battle.state["viewer_actor_ids"] = (62, 63)
+        battle.state["viewer_tesla_beams"] = ((500_000_013, 8.5, 9.5),)
+        battle.state["buildings"][500_000_013] = (1_000_019, 75, 100)
+        revealed = provider.observe()
+        self.assertEqual([u.team for u in revealed.units], [0, 1])
+        enemy = revealed.units[1]
+        self.assertIsNone(enemy.target_id)
+        self.assertIsNone(enemy.hp)
+        tesla = next(b for b in revealed.buildings if b.name == "Hidden Tesla")
+        self.assertEqual((tesla.x, tesla.y, tesla.hp_fraction), (8.5, 9.5, .75))
+        self.assertIsNone(tesla.level)
+        self.assertNotEqual(tesla.id, 500_000_013)
+        self.assertNotIn("500000013", str(asdict(revealed)))
+        battle.state["tick"] += 1
+        battle.state["viewer_actor_ids"] = ()
+        battle.state["viewer_tesla_beams"] = ()
+        next_view = provider.observe()
+        self.assertEqual(len(next_view.units), 1)
+        self.assertTrue(any(b.id == tesla.id for b in next_view.buildings))
+        self.assertFalse(any(b.kind == "trap" for b in next_view.buildings))
+        # Old experiment remains unchanged even with evidence in the raw frame.
+        self.assertEqual(len(EngineStateProvider(battle, {}).observe().buildings), 1)
+
     def test_private_and_deltas(self):
         battle = fixture()
         provider = EngineStateProvider(battle, {}, privileged=True)
@@ -76,6 +106,10 @@ class TestState(unittest.TestCase):
         state = battle._observe(native)
         self.assertEqual(state["actors"][0]["target"], 508)
         self.assertEqual(state["actors"][0]["y"], .5)
+        self.assertEqual(state["viewer_actor_ids"], (5,))
+        beam = dict(native, beamFrames=[[5, [[500000013, 5, 0, 0, 1024, 1536, 1000019],
+                                              [500000011, 5, 0, 0, 512, 512, 1000027]]]])
+        self.assertEqual(battle._observe(beam)["viewer_tesla_beams"], ((500000013, 3., 4.),))
         self.assertEqual(battle._observe(dict(native, spellFrames=[]))["spell_zones"], state["spell_zones"])
         self.assertEqual(battle._observe(dict(native, spellFrames=[[4, []]]))["spell_zones"], ())
         native["actorVisualFrame"][1][0][0] = 37

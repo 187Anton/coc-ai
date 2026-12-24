@@ -270,6 +270,7 @@ class Battle:
         self.queued = []          # Befehle für den aktuellen Tick
         self.state = None         # letzter beobachteter Zustand
         self.capture_spells = False  # optional, zusätzliches Datenvolumen
+        self.capture_projectiles = False  # optional: sichtbare Strahlursprünge
         self._spell_rows = ()
         self.tick = 0
         # Letzter Tick des Kampfes: das Ende laut Dokument, aber nie mehr als die Engine erlaubt
@@ -316,6 +317,7 @@ class Battle:
         visuals = getattr(self.engine.pool, "actor_visuals_available", False)
         native = self.session.live_step(target_tick, self.queued, buildings=True, actors=True, actor_health=True,
                                         actor_visuals=visuals,
+                                        projectiles=self.capture_projectiles and getattr(self.engine.pool, "projectile_frames_available", False),
                                         spells=self.capture_spells and getattr(self.engine.pool, "spell_frames_available", False))
         applied = native.get("commandApplied", [])
         rejected = [command for command, ok in zip(self.queued, applied) if ok is False]
@@ -373,6 +375,18 @@ class Battle:
                     # -1 = keins. Wer steht und angreift, SCHAUT auf sein Ziel (so dreht auch der
                     # Playground die Figuren). Daraus bestimmen wir die Blickrichtung der Königin.
                     actor["target"] = visual[5]
+                # The existing viewer draws live, positioned actors from this frame.
+                # This is viewer-renderable evidence, NOT a native invisibility flag.
+                state["viewer_actor_ids"] = tuple(a["id"] for a in state["actors"]
+                    if a["team"] in (0, 1) and a["hp"] > 0 and
+                    0 <= a["x"] < 50 and 0 <= a["y"] < 50)
+        # A Tesla's rendered firing pulse locates its source; no proximity or
+        # undamaged hidden-building metadata is treated as reveal evidence.
+        if "beamFrames" in native:
+            state["viewer_tesla_beams"] = tuple((row[0], row[4] / TILE_UNITS + 1,
+                                                row[5] / TILE_UNITS + 1)
+                for tick, rows in native["beamFrames"] if tick <= self.tick
+                for row in rows if len(row) == 7 and row[6] == 1_000_019)
         return state
 
 
