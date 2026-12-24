@@ -384,3 +384,37 @@ aktualisiert. Ergebnisse sind eine optimistische Trainingssuche, keine
 Messung realistischer öffentlicher Planung und kein fairer Vergleich mit
 einem kleineren Suchbudget. Erfolgsquote aller Versuche und verifizierte
 Triples getrennt berichten; die vorhandene öffentliche Planung bleibt unverändert.
+
+### Lokale Optimierung vollständiger Befehlsfolgen
+
+`search01`: 384 vollständige Angriffe, 188 mit mindestens zwei Sternen,
+keine Triples. Formation: Base07 81,08 % / 12 von 24 Zweisterner,
+Base10 70,25 % / 24 von 24 Zweisterner. Beste Einzelangriffe 97 % und 86 %.
+Die Formationen werden an vorselektierten Eröffnungen getestet; die Werte
+sind keine kausale Schätzung gegenüber dem unselektierten Startfeld.
+
+`training/replay_search.py` nimmt die besten unterschiedlichen gespeicherten
+vollständigen Angriffe aus `search01`, verifiziert den Original-Score und
+optimiert einzelne konkrete Befehle statt Controller-Parameter:
+
+- Restgebäude aus dem tatsächlichen privaten Endzustand zur Auswahl von
+  alternativen Absetzfeldern für späte Ballons und Aufräumtruppen nutzen.
+- Einzelne Truppen- oder Zauberpositionen lokal ändern.
+- Einzelne Befehle in angrenzenden Wartezeiten verschieben; die Zeitpunkte
+  aller anderen Befehle bleiben dabei unverändert. Unzulässige Karten/
+  Platzierungen werden nicht als erfolgreiche Kandidaten akzeptiert.
+- Die Originalangriffe bleiben in der Elitemenge; nur vollständig gültige
+  Nachläufe mit tatsächlich ausgeführten Befehlen können hinzukommen.
+  Beste Aufnahme und verschiedene Triples werden nochmals exakt verifiziert.
+
+```bash
+python training/replay_search.py --run results/training/strength/search01 \
+  --bases Base07 Base10 --parents 4 --budget 120 --seed 401 \
+  --out results/training/strength/replay01
+```
+
+Bis zu 4 Original-Nachläufe und 120 neue Simulationsversuche je Basis plus
+Replay-Verifikation. Nur Training, ausschließlich dieselbe Engine-Version,
+keine öffentlichen Pläne. Restgebäude und Eltern-/Kindresultate werden
+mitgeschrieben. Das Verfahren ist eine lokale Suche, keine Garantie für
+Triples. Beste Ergebnisse sind optimistische Offline-Trainingsbeispiele.
