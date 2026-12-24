@@ -10,6 +10,7 @@ from math import isfinite
 from time import perf_counter
 
 BASES = ("Base07", "Base10")
+VALIDATION_BASES = ("Base17", "Base18", "Base19")
 
 
 def public_layout(layout, profiles, tables):
@@ -29,12 +30,13 @@ def public_layout(layout, profiles, tables):
             {"format": "defense_spec", "positions": positions})
 
 
-def public_setup(engine, name, *, castle_hypothesis=None):
+def public_setup(engine, name, *, castle_hypothesis=None, validation=False):
     """Optimistic hypothesis: no traps/Teslas. Castle defaults unless a synthetic
     roster is supplied. Never copy the actual hidden roster from the layout.
     """
-    if name not in BASES:
-        raise ValueError(f"Only {BASES} allowed")
+    allowed = VALIDATION_BASES if validation else BASES
+    if name not in allowed:
+        raise ValueError(f"Only {allowed} allowed")
     from check_env import DATA, load_base, apply_levels, load
     from village_editor import catalogue
 

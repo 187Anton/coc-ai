@@ -12,7 +12,7 @@ import lookahead
 from base_map import center
 from game_state import ArmyState, BuildingState, GameState, UnitState
 from lalo_env import LaloEnv
-from observe_plans import PublicView, compare, first_difference, reactive
+from observe_plans import PublicView, compare, first_difference, reactive, summarize
 from test_multi3 import fixture
 
 
@@ -84,6 +84,42 @@ class ObservationTests(unittest.TestCase):
                           prefix=[(ability, 0)])
         self.assertEqual(result["ineligible"], "unavailable_prefix_action")
         self.assertIsNone(actual.battle)
+
+
+    def test_explicit_validation_split(self):
+        actual, _ = fixture("Base07")
+        self.assertEqual(lookahead.VALIDATION_BASES, ("Base17", "Base18", "Base19"))
+        for name in ("Base20", "Base21"):
+            for validation in (False, True):
+                with self.assertRaises(ValueError):
+                    lookahead.public_setup(actual.engine, name, validation=validation)
+        with self.assertRaises(ValueError):
+            lookahead.public_setup(actual.engine, "Base17")
+        with self.assertRaises(ValueError):
+            lookahead.public_setup(actual.engine, "Base07", validation=True)
+        with redirect_stdout(StringIO()):
+            result = compare(actual.engine, "Base17", SimpleNamespace(
+                methods=["itzu"], seed=101, batch=1, phase_handoffs=True, validation=True))
+        self.assertEqual(result["rows"][0]["base"], "Base17")
+        self.assertEqual(result["summary"]["handoffs"]["entry"]["eligible"], 1)
+
+    def test_matched_aggregate_and_duplicate_counts(self):
+        row = dict(base="Base17", star_delta=0, destruction_delta=2,
+                   public_actions=[[1, 0]], reactive_actions=[[2, 1]],
+                   blind=dict(stars=2, destruction=80), reactive=dict(stars=2, destruction=82),
+                   handoffs=dict(entry=dict(stars=3, destruction=100, star_delta=1, destruction_delta=20),
+                                 late=dict(ineligible="prefix_rejected")))
+        other = dict(row, handoffs=dict(entry=dict(ineligible="prefix_rejected"),
+                                        late=dict(stars=2, destruction=90, star_delta=0, destruction_delta=10)))
+        third = dict(other, base="Base18")
+        result = summarize([row, other, third], phases=True)
+        self.assertEqual(result["pairs"], 3)
+        self.assertEqual(result["unique_public_plans"], 2)
+        self.assertEqual(result["unique_script_pairs"], 2)
+        self.assertEqual(result["handoffs"]["entry"]["eligible"], 1)
+        self.assertEqual(result["handoffs"]["entry"]["mean_star_delta"], 1)
+        self.assertEqual(result["handoffs"]["late"]["excluded"], 1)
+        self.assertEqual(result["handoffs"]["late"]["matched_blind_destruction"], 80)
 
 
 

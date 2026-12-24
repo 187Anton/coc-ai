@@ -6,6 +6,7 @@ evaluation environment. No training, hidden-state search or native snapshots.
 """
 import argparse
 from copy import deepcopy
+import json
 from pathlib import Path
 from statistics import mean
 from time import perf_counter
@@ -25,7 +26,7 @@ class PublicView:
     """Compatibility interface for Controller, independent of the actual battle."""
 
     def __init__(self, public):
-        if public.setup.get("public_hypothesis") not in BASES:
+        if public.setup.get("public_hypothesis") not in (*BASES, *lookahead.VALIDATION_BASES):
             raise ValueError("Require public setup")
         self.cards = deepcopy(public.cards)
         self.heroes = list(public.heroes)
@@ -180,7 +181,8 @@ def metrics(row):
 
 
 def compare(engine, name, args):
-    public = m.LaloEnv(engine, lookahead.public_setup(engine, name))
+    validation = getattr(args, "validation", False)
+    public = m.LaloEnv(engine, lookahead.public_setup(engine, name, validation=validation))
     layout = m.Layout(public)
     full, _ = m.prepare(engine, "bases/"+name+".json")
     actual = m.LaloEnv(engine, full)
@@ -190,7 +192,7 @@ def compare(engine, name, args):
             prediction = reactive(public, public, layout, params, capture=getattr(args, "phase_handoffs", False))
             blind = lookahead.evaluate(actual, prediction["planned"])
             live = reactive(actual, public, layout, params)
-            row = dict(method=style, seed=seed, params=params,
+            row = dict(base=name, method=style, seed=seed, params=params,
                        predicted=metrics(prediction), blind=metrics(blind), reactive=metrics(live),
                        star_delta=live["stars"]-blind["stars"],
                        destruction_delta=live["destruction"]-blind["destruction"],
@@ -227,42 +229,66 @@ def compare(engine, name, args):
             rows.append(row)
             print(name, style, seed, {k: row[k] for k in ("predicted", "blind", "reactive",
                                                          "star_delta", "destruction_delta", "planning_s", "first_difference")}, flush=True)
+    summary = summarize(rows, phases=getattr(args, "phase_handoffs", False))
+    print(name, "summary", summary, flush=True)
+    return dict(rows=rows, summary=summary)
+
+
+def summarize(rows, *, phases=False):
+    """Matched comparisons; excluded handoffs have no effect on their means."""
     summary = dict(pairs=len(rows), mean_star_delta=mean(r["star_delta"] for r in rows),
                    mean_destruction_delta=mean(r["destruction_delta"] for r in rows),
                    reactive_wins=sum((r["star_delta"], r["destruction_delta"]) > (0, 0) for r in rows),
                    reactive_losses=sum((r["star_delta"], r["destruction_delta"]) < (0, 0) for r in rows),
                    blind_two_plus=sum(r["blind"]["stars"] >= 2 for r in rows),
-                   reactive_two_plus=sum(r["reactive"]["stars"] >= 2 for r in rows))
-    if getattr(args, "phase_handoffs", False):
+                   reactive_two_plus=sum(r["reactive"]["stars"] >= 2 for r in rows),
+                   unique_public_plans=len({(r["base"], json.dumps(r["public_actions"])) for r in rows}),
+                   unique_script_pairs=len({(r["base"], json.dumps(r["public_actions"]),
+                                              json.dumps(r["reactive_actions"])) for r in rows}),
+                   outcomes={mode: dict(mean_stars=mean(r[mode]["stars"] for r in rows),
+                                        mean_destruction=mean(r[mode]["destruction"] for r in rows),
+                                        triples=sum(r[mode]["stars"] == 3 for r in rows))
+                             for mode in ("blind", "reactive")})
+    if phases:
         summary["handoffs"] = {}
         for phase in ("entry", "late"):
-            eligible = [r["handoffs"][phase] for r in rows if "ineligible" not in r["handoffs"][phase]]
-            deltas = [(r["star_delta"], r["destruction_delta"]) for r in eligible]
+            matched = [(r["blind"], r["handoffs"][phase]) for r in rows
+                       if "ineligible" not in r["handoffs"][phase]]
+            deltas = [(h["star_delta"], h["destruction_delta"]) for _, h in matched]
             summary["handoffs"][phase] = dict(
-                eligible=len(eligible), excluded=len(rows)-len(eligible),
+                eligible=len(matched), excluded=len(rows)-len(matched),
                 mean_star_delta=mean(d[0] for d in deltas) if deltas else None,
                 mean_destruction_delta=mean(d[1] for d in deltas) if deltas else None,
-                wins=sum(d > (0, 0) for d in deltas), losses=sum(d < (0, 0) for d in deltas))
-    print(name, "summary", summary, flush=True)
-    return dict(rows=rows, summary=summary)
+                wins=sum(d > (0, 0) for d in deltas), losses=sum(d < (0, 0) for d in deltas),
+                matched_blind_stars=mean(b["stars"] for b, _ in matched) if matched else None,
+                matched_blind_destruction=mean(b["destruction"] for b, _ in matched) if matched else None,
+                mean_stars=mean(h["stars"] for _, h in matched) if matched else None,
+                mean_destruction=mean(h["destruction"] for _, h in matched) if matched else None,
+                triples=sum(h["stars"] == 3 for _, h in matched))
+    return summary
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--bases", nargs="+", choices=BASES, default=BASES)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--bases", nargs="+", choices=BASES, default=BASES)
+    group.add_argument("--validation", action="store_true",
+                       help="Evaluate unchanged policies on Base17–19, never final-test bases")
     parser.add_argument("--methods", nargs="+", choices=("itzu", "selinho"), default=["itzu"])
     parser.add_argument("--batch", type=int, default=3)
     parser.add_argument("--seed", type=int, default=41)
     parser.add_argument("--phase-handoffs", action="store_true")
     args = parser.parse_args()
+    if args.validation:
+        args.bases = lookahead.VALIDATION_BASES
     if args.batch < 1 or len(set(args.methods)) != len(args.methods) or len(set(args.bases)) != len(args.bases):
         parser.error("Require positive batch and unique methods/bases")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     result = dict(status="running", engine=revision(ENGINE_DIR), project=revision(m.REPO),
-                  methods=args.methods, seed=args.seed, batch=args.batch, phase_handoffs=args.phase_handoffs, bases={})
+                  methods=args.methods, seed=args.seed, batch=args.batch, phase_handoffs=args.phase_handoffs,
+                  split="validation" if args.validation else "development", bases={})
     with args.out.open("x") as file:
-        import json
         json.dump(result, file)
     try:
         m.torch.set_num_threads(1)
@@ -270,6 +296,13 @@ def main():
             for name in args.bases:
                 result["bases"][name] = compare(engine, name, args)
                 m.write_json(args.out, result)
+        rows = [r for base in result["bases"].values() for r in base["rows"]]
+        result["summary"] = summarize(rows, phases=args.phase_handoffs)
+        result["by_method"] = {method: summarize([r for r in rows if r["method"] == method],
+                                                phases=args.phase_handoffs) for method in args.methods}
+        print("overall", result["summary"], flush=True)
+        for method, summary in result["by_method"].items():
+            print("overall", method, summary, flush=True)
         result["status"] = "completed"
     except BaseException as error:
         result.update(status="failed", error=f"{type(error).__name__}: {error}")

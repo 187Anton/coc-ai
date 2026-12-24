@@ -196,6 +196,29 @@ Beide Übergänge starten auf der vollständigen Basis mit unverändertem Befehl
 
 Maximal 60 vollständige Simulationen. Vergleiche `handoffs.entry` und `handoffs.late` jeweils gegen denselben blinden Referenzangriff. Kein Training; weder neue Regeln noch Änderungen am Engine-Kampfmodell. Der Vergleich dient der Diagnose auf Entwicklungsbasen und ist noch keine unabhängige Validierung einer Phasenstrategie.
 
+## Validation der unveränderten Feedback-Varianten
+
+`observe03` ergab auf denselben zwölf Paaren:
+
+| Strategie | Sterne gesamt | Mittlere Zerstörung | Siege/Niederlagen gegenüber blind |
+|---|---:|---:|---:|
+| Blind | 19 | 72,42 % | – |
+| Reactive | 17 | 69,83 % | 3 / 8 |
+| Entry | 16 | 69,42 % | 3 / 8 |
+| Late | 18 | 74,17 % | 5 / 6 |
+
+Alle Übergänge waren ausführbar. Das späte Feedback hat die Zerstörung erhöht, aber insgesamt einen Stern verloren; ein Leistungsgewinn ist nicht belegt. Bei zehn der zwölf vollständig reaktiven Angriffe lag die erste abweichende angeforderte Nicht-Warte-Aktion nicht im Heldenauftakt. Zwei hatten eine unterschiedliche Queen-Fähigkeitszeit. Das erklärt noch nicht kausal den Leistungsverlust. Diese Paare sind zudem keine unabhängigen Stichproben: insbesondere können beide Stile bei gleichen Startparametern identische Aktionsfolgen erzeugen.
+
+Vor weiteren Änderungen prüfen wir die unveränderten vier Varianten explizit auf den drei bereits für Multi2 als Validierung vorgesehenen Basen Base17–19 und mit neuen Startparameter-Seeds. `--validation` kann nicht mit `--bases` kombiniert werden. Base20/Base21 bleiben gesperrt; auch Lookahead-Suche und Szenarienerzeugung behalten ihre bisherige Beschränkung auf die Entwicklungsbasen.
+
+```bash
+.venv/bin/python training/observe_plans.py \
+  --validation --methods itzu selinho --batch 3 --seed 101 \
+  --phase-handoffs --out results/training/lookahead/observe-validation01.json
+```
+
+18 Paare, maximal 90 vollständige Simulationen. Die JSON-Ausgabe enthält die zusammengefassten Ergebnisse über alle Basen und getrennt je Methode, inklusive absoluter Stern-/Zerstörungswerte, Anzahl unterschiedlicher öffentlicher Pläne und Anzahl unterschiedlicher blind/reaktiver Skriptpaare. Für Übergänge werden ausschließlich auswertbare Paare und deren jeweils passende blinde Referenz gemittelt. Die Anzahl unterschiedlicher Skripte weist auf Duplikate hin, ist aber keine statistische Korrektur. Keine neuen Taktikregeln, kein Training, keine Auswahl des Gewinners anhand von privaten Daten vor Kampfausführung. Diese Validierung ist kein finaler, unbekannter Test und nicht als solcher zu berichten.
+
 ## Abgrenzung und offene Aufgaben
 
 1. Native Reproduzierbarkeit und Laufzeit messen, insbesondere spät im Kampf und mit repräsentativem Befehlspräfix.
@@ -205,4 +228,4 @@ Maximal 60 vollständige Simulationen. Vergleiche `handoffs.entry` und `handoffs
 5. Erst danach Bildschirm-/Video-Provider, Zustandsschätzung und echte rollierende Anpassung an beobachtete Abweichungen bauen. Ein World Model ist erst bei einem nachgewiesenen Geschwindigkeitsproblem sinnvoll.
 6. Base20/Base21 bleiben bis zur abschließenden, getrennten Evaluation vollständig unbenutzt.
 
-Lokaler Teststand: 25 Tests und 6 bisherige Multi2-/Multi3-Tests bestanden in einer lokalen Python-Umgebung. Die Tests verwenden echte vorhandene Layout-/Armeedaten und synthetische Kampf-Fixtures; sie belegen die Kontrolllogik, nicht die tatsächliche Lalo-Leistung oder native Reproduzierbarkeit.
+Lokaler Teststand: 27 Tests und 6 bisherige Multi2-/Multi3-Tests bestanden in einer lokalen Python-Umgebung. Die Tests verwenden echte vorhandene Layout-/Armeedaten und synthetische Kampf-Fixtures; sie belegen die Kontrolllogik, nicht die tatsächliche Lalo-Leistung oder native Reproduzierbarkeit.
