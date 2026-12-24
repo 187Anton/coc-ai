@@ -10,6 +10,8 @@ import lookahead
 from engine_probe import BASES, ENGINE_DIR, revision, digest, working_tree_dirty
 from trajectory import Recorder, frames
 
+SEARCH_METHODS = {"lookahead": 1, "lookahead_v2": 2}
+
 
 def compare(engine, name, model, args):
     folder = args.out / name
@@ -20,7 +22,7 @@ def compare(engine, name, model, args):
     evaluation = m.LaloEnv(engine, full)
     results = {}
     for method in args.methods:
-        jobs = m.candidates("itzu" if method=="lookahead" else method,
+        jobs = m.candidates("itzu" if method in SEARCH_METHODS else method,
                             len(layout.openings), args, 0, [])
         rows = []
         for seed, params in jobs:
@@ -29,9 +31,10 @@ def compare(engine, name, model, args):
                         modifier="legend_three", turn=0, tick_ms=16,
                         hypothesis=digest(public.setup["document"]))
             start = perf_counter()
-            if method == "lookahead":
+            if method in SEARCH_METHODS:
                 actions, search = lookahead.plan(public, layout, params, budget=args.budget,
-                    width=args.width, horizon=args.horizon, interval=args.interval)
+                    width=args.width, horizon=args.horizon, interval=args.interval,
+                    version=SEARCH_METHODS[method])
             else:
                 actions = m.fight(public, layout, model, method, (seed, params))["actions"]
                 search = None
@@ -59,7 +62,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--net", type=Path, default=m.RESULTS/"multi2/net_best_validation.pt")
-    parser.add_argument("--methods", nargs="+", choices=(*m.METHODS,"lookahead"),
+    parser.add_argument("--methods", nargs="+", choices=(*m.METHODS,*SEARCH_METHODS),
                         default=(*m.METHODS,"lookahead"))
     for key, default in dict(batch=1, seed=41, budget=12, width=3, horizon=10, interval=6).items():
         parser.add_argument("--"+key, type=int, default=default)

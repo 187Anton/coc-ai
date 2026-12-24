@@ -79,6 +79,26 @@ Wenn Lookahead schlechter abschneidet als die Basisstrategien, nicht blind das S
 
 `predicted` ist das Endergebnis auf der öffentlichen Hypothese, `actual` das bisher gespeicherte vollständige Auswertungsergebnis. Unterschiedliche Gebäudemengen können auch die Prozentwerte beeinflussen. `star_delta` ist daher besonders wichtig. `all_scores_equal`, `baseline_selected` und `tied_winner` beschreiben die protokollierten Suchentscheidungen; identische Punktwerte bedeuten nicht automatisch identische Kampfzustände. `last_commit_tick` zeigt, bis wann tatsächlich vorausschauend entschieden wurde. Der Audit bewertet nur vorhandene Angriffe, ohne geheime Layoutinformationen an den Planer zurückzugeben.
 
+## Experiment: Lookahead V2
+
+Der Audit von `comparison02` zeigte bei 57 von 93 Entscheidungen gleiche Punktwerte aller Varianten. Auf Base10 verlor Lookahead beim Transfer in zwei von drei Fällen einen prognostizierten Stern. Die nächste Version adressiert zuerst die Such- und Bewertungslogik, nicht den Modellfehler der öffentlichen Hypothese:
+
+- Nur noch plausible Parameter für Karten, die noch verfügbar sind, variieren; alternative Parameter über Entscheidungen hinweg rotieren. Wenn keine konfigurierbare Aktion verbleibt, läuft der unveränderte Controller weiter. Dies spart potenziell Rollouts, garantiert aber nicht, dass die verbleibenden Varianten unterschiedliche Aktionen erzeugen.
+- Sterne erhalten ein höheres Gewicht. Zusätzlich wird sichtbarer Teilfortschritt am Rathaus berücksichtigt. Die Gewichte sind experimentelle Heuristiken, keine gelernten Werte.
+- Jede Variante liefert einen Hash ihrer simulierten Aktionsfolge. Der Audit unterscheidet damit gleiche Punktwerte von identischen Aktionsfolgen. Die ältere Methode `lookahead` bleibt unverändert in ihrer Auswahl- und Bewertungslogik; `lookahead_v2` ist separat wählbar.
+
+Mit dem gleichen Seed und Budget wie in `comparison02` prüfen:
+
+```bash
+.venv/bin/python training/compare_plans.py --methods lookahead_v2 \
+  --batch 3 --seed 41 --budget 48 --width 3 --horizon 20 --interval 6 \
+  --out results/training/lookahead/comparison03
+.venv/bin/python training/audit_plans.py --run results/training/lookahead/comparison03 \
+  --methods lookahead_v2 --out results/training/lookahead/audit03.json
+```
+
+Vergleiche danach Sterne, Zerstörung, Planungszeit und `identical_action_traces` sowie die öffentliche gegenüber der vollständigen Auswertung. Der Transferfehler durch unbekannte Fallen und Verteidigungszustände bleibt offen; mehrere unabhängige öffentliche Hypothesen sind der nächste Architekturbaustein, wenn dieser Fehler bestehen bleibt. Keine Testbasis Base20/Base21 zur Parameterauswahl verwenden.
+
 ## Abgrenzung und offene Aufgaben
 
 1. Native Reproduzierbarkeit und Laufzeit messen, insbesondere spät im Kampf und mit repräsentativem Befehlspräfix.

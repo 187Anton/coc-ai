@@ -17,7 +17,7 @@ from multi_data import write_json
 from trajectory import frames
 
 METRICS = ("tick", "stars", "destruction")
-METHODS = ("itzu", "selinho", "multi2", "hybrid", "lookahead")
+METHODS = ("itzu", "selinho", "multi2", "hybrid", "lookahead", "lookahead_v2")
 
 
 def selection_stats(search):
@@ -28,15 +28,19 @@ def selection_stats(search):
         index = decision["selected"]
         scores = [c["score"] for c in candidates]
         winner = candidates[index]
+        digests = [c.get("action_digest") for c in candidates]
         # Equal measured scores need not imply identical actions or states.
         selected.append(dict(tick=decision["tick"], commit_tick=decision["commit_tick"],
                              selected=index, score_gain=winner["score"]-scores[0],
                              distinct_scores=len(set(scores)), candidates=len(scores),
                              tied_for_best=sum(abs(s-max(scores)) < 1e-9 for s in scores),
-                             selected_params=winner["params"]))
+                             selected_params=winner["params"],
+                             distinct_action_traces=len(set(digests)) if all(digests) else None))
     return dict(decisions=len(decisions), baseline_selected=sum(d["selected"] == 0 for d in selected),
                 all_scores_equal=sum(d["distinct_scores"] == 1 for d in selected),
                 tied_winner=sum(d["tied_for_best"] > 1 for d in selected),
+                identical_action_traces=sum(d["distinct_action_traces"] == 1 for d in selected),
+                decisions_with_trace_data=sum(d["distinct_action_traces"] is not None for d in selected),
                 last_commit_tick=selected[-1]["commit_tick"] if selected else None,
                 selection=selected)
 

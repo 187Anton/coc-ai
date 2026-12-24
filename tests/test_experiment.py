@@ -64,7 +64,7 @@ class ExperimentTests(unittest.TestCase):
     def test_transfer(self):
         env, _ = fixture("Base10")
         with tempfile.TemporaryDirectory() as temp, redirect_stdout(StringIO()):
-            args = SimpleNamespace(out=Path(temp), methods=["itzu","lookahead"], seed=41,
+            args = SimpleNamespace(out=Path(temp), methods=["itzu","lookahead","lookahead_v2"], seed=41,
                                    batch=1, budget=4, width=2, interval=6, horizon=10)
             summary = compare_plans.compare(env.engine, "Base10", None, args)
             self.assertEqual(summary["lookahead"]["skipped"], 0)
@@ -80,6 +80,10 @@ class ExperimentTests(unittest.TestCase):
             self.assertEqual(entry["predicted"], entry["actual"])
             self.assertEqual(entry["search"]["decisions"], 2)
             self.assertEqual(entry["public_skipped"], 0)
+            self.assertEqual(audit["lookahead_v2"]["games"], 1)
+            v2 = audit["lookahead_v2"]["rows"][0]
+            self.assertGreater(v2["search"]["decisions_with_trace_data"], 0)
+            self.assertEqual(v2["predicted"], v2["actual"])
             # The audit must refuse a changed public hypothesis, rather than silently
             # attribute a new layout's result to the old plan.
             from unittest.mock import patch

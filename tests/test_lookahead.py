@@ -12,6 +12,34 @@ import lookahead as planner
 
 
 class PlannerTests(unittest.TestCase):
+    def test_v2_prunes_spent_cards(self):
+        from game_state import ArmyState, GameState
+        params = dict(opening=0, delay=12, entry=0, burst=6, spacing=2., interval=2.,
+                      tome=14, roots=17, freeze_gap=6)
+        cards = [dict(name="Freeze", kind="spell", source=1),
+                 dict(name="Balloon Squad", kind="squad", source=2),
+                 dict(name="Fähigkeit Grand Warden", kind="hero_ability", source="warden")]
+        state = GameState(tick=2000, army=ArmyState((("spell", 1, 1), ("squad", 2, 0),
+                                                     ("hero_ability", "warden", 0))))
+        choices = list(planner.active_variants(params, state, SimpleNamespace(start=10), 8, cards, 2))
+        self.assertGreater(len(choices), 1)
+        self.assertEqual(params, choices[0])
+        for choice in choices[1:]:
+            self.assertEqual({"freeze_gap"}, {k for k in params if params[k] != choice[k]})
+        empty = GameState(tick=2000, army=ArmyState(()))
+        self.assertEqual([params], list(planner.active_variants(params, empty,
+                         SimpleNamespace(start=10), 8, cards, 2)))
+
+    def test_v2_objective_prioritizes_stars_and_visible_progress(self):
+        from game_state import BuildingState, GameState
+        report = SimpleNamespace(balloons=(), warden_coverage=None, split_risk=0)
+        hall = BuildingState(id=1, name="Town Hall", x=1, y=1, hp_fraction=.3)
+        one = GameState(tick=100, stars=1, destruction=90, finished=False, buildings=(hall,))
+        two = GameState(tick=100, stars=2, destruction=51, finished=False)
+        undamaged = GameState(tick=100, stars=1, destruction=90, finished=False)
+        self.assertGreater(planner.score_v2(two, report, 0), planner.score_v2(one, report, 0))
+        self.assertGreater(planner.score_v2(one, report, 0), planner.score_v2(undamaged, report, 0))
+
     def test_isolation(self):
         for name in ("Base20", "Base21", "../Base07", "Base07.json"):
             with self.assertRaises(ValueError):

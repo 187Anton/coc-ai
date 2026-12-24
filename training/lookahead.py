@@ -4,6 +4,8 @@ Only the estimated world is searched. The committed script is scored separately
 on the complete village. No branch is a native snapshot or uses full-world labels.
 """
 from copy import deepcopy
+from hashlib import sha256
+import json
 from math import isfinite
 from time import perf_counter
 
@@ -70,13 +72,84 @@ def score(state, report, rejected):
     return value
 
 
+def active_variants(params, checkpoint, previous, openings, cards, decision):
+    """Version 2: vary only parameters with a plausible remaining effect.
+
+    Keep the incumbent first, rotate the other candidates to avoid selecting the
+    same two alternatives at each decision, and exclude already consumed cards.
+    A remaining card is necessary, not sufficient, for a different action trace.
+    """
+    yield params
+    if checkpoint is None:
+        for i in range(1, openings):
+            yield dict(params, opening=(params["opening"] + i) % openings)
+        return
+    by_name = {card["name"]: card for card in cards}
+
+    def available(name):
+        card = by_name.get(name)
+        if card is None:
+            return False
+        count = checkpoint.army.count(card["kind"], card["source"])
+        return count is None or count > 0
+
+    options = []
+    if previous.start is None:
+        for delay in (8, 12, 17, 22, 27):
+            if delay > checkpoint.seconds:
+                options.append(dict(params, delay=delay))
+        for entry in range(5):
+            options.append(dict(params, entry=entry))
+    else:
+        age = checkpoint.seconds - previous.start
+        if available("Balloon Squad"):
+            if age < 6:
+                for burst, spacing in ((4, 1.5), (7, 3.), (6, 2.), (5, 1.5)):
+                    options.append(dict(params, burst=burst, spacing=spacing))
+            for interval in (1.5, 2., 2.5, 3.):
+                options.append(dict(params, interval=interval))
+        if available("Freeze"):
+            for gap in (5, 6, 8, 11):
+                options.append(dict(params, freeze_gap=gap))
+        # Candidate thresholds must differ in the future, not be long expired.
+        for name, key, thresholds in (("Fähigkeit Grand Warden", "tome", (8, 11, 14, 17, 22)),
+                                      ("Overgrowth", "roots", (10, 17, 24, 32))):
+            if available(name):
+                for value in (max(0, age-1), *thresholds, age+6):
+                    if value >= age or params[key] > age:
+                        options.append(dict(params, **{key: value}))
+    distinct = []
+    for candidate in options:
+        if candidate != params and candidate not in distinct:
+            distinct.append(candidate)
+    if distinct:
+        offset = (decision * 2) % len(distinct)
+        yield from distinct[offset:] + distinct[:offset]
+
+
+def score_v2(state, report, rejected):
+    """Experimental objective: prioritize stars and visible Town Hall progress.
+
+    No hidden information and no assumption that a partially damaged target
+    guarantees a later star. This shaping may favor early progress too strongly.
+    """
+    value = 250 * state.stars + state.destruction - 2 * rejected
+    if not state.finished:
+        hall = next((b for b in state.buildings if b.name == "Town Hall"), None)
+        if hall is not None and hall.hp_fraction is not None and hall.hp_fraction > 0:
+            value += 35 * (1 - hall.hp_fraction)
+        if report.balloons:
+            value += 4 * (report.warden_coverage or 0) - 5 * report.split_risk
+    return value
+
+
 def _copy_controller(controller):
     # Only Python policy memory, never clone a worker, native state or layout.
     shared = (controller.env, controller.layout, controller.base)
     return deepcopy(controller, {id(x): x for x in shared})
 
 
-def _rollout(env, layout, prefix, previous, expected, params, horizon, interval):
+def _rollout(env, layout, prefix, previous, expected, params, horizon, interval, *, version=1):
     from lalo_tactics import Controller
     from game_state import EngineStateProvider
     from tactical import analyze
@@ -111,18 +184,20 @@ def _rollout(env, layout, prefix, previous, expected, params, horizon, interval)
         metrics = dict(end_tick=state.tick, stars=state.stars, destruction=state.destruction,
                        split_risk=report.split_risk, warden_coverage=report.warden_coverage,
                        rejected=len(env.rejected), prefix_steps=len(prefix),
-                       steps=len(env.actions)-len(prefix))
-        return score(state, report, len(env.rejected)), commit, metrics
+                       steps=len(env.actions)-len(prefix), action_digest=sha256(json.dumps(
+                           env.actions[len(prefix):], separators=(",", ":")).encode()).hexdigest())
+        objective = score_v2 if version == 2 else score
+        return objective(state, report, len(env.rejected)), commit, metrics
     finally:
         env.close()
 
 
-def plan(env, layout, params, *, budget, width, horizon, interval):
+def plan(env, layout, params, *, budget, width, horizon, interval, version=1):
     """Budget counts short rollouts globally, plus one completion of the winner."""
     from engine_live import ticks
     if env.setup.get("public_hypothesis") not in BASES:
         raise ValueError("Planning requires a whitelisted public_setup")
-    if (type(budget) is not int or type(width) is not int or budget < width or width < 2
+    if (version not in (1, 2) or type(budget) is not int or type(width) is not int or budget < width or width < 2
             or not isfinite(horizon) or not 1 <= interval <= horizon <= 180):
         raise ValueError("Require budget >= width >= 2 and 1 <= interval <= horizon <= 180")
     prefix, policy, checkpoint, done = [], None, None, False
@@ -131,7 +206,9 @@ def plan(env, layout, params, *, budget, width, horizon, interval):
         tick = checkpoint.tick if checkpoint else 0
         start = policy.start if policy else None
         choices = []
-        for candidate in variants(params, tick, start, len(layout.openings)):
+        portfolio = (active_variants(params, checkpoint, policy, len(layout.openings), env.cards, len(log))
+                     if version == 2 else variants(params, tick, start, len(layout.openings)))
+        for candidate in portfolio:
             if candidate not in choices:
                 choices.append(candidate)
             if len(choices) >= min(width, remaining):
@@ -139,7 +216,7 @@ def plan(env, layout, params, *, budget, width, horizon, interval):
         if len(choices) < 2:
             break
         results = [_rollout(env, layout, prefix, policy, checkpoint, candidate,
-                            ticks(horizon), ticks(interval)) for candidate in choices]
+                            ticks(horizon), ticks(interval), version=version) for candidate in choices]
         remaining -= len(results)
         best = max(range(len(results)), key=lambda i: results[i][0])
         params = choices[best]
@@ -149,10 +226,10 @@ def plan(env, layout, params, *, budget, width, horizon, interval):
         ]))
     if not done:
         _, (prefix, policy, _, done), _ = _rollout(env, layout, prefix, policy, checkpoint,
-                                              params, ticks(180), ticks(180))
+                                              params, ticks(180), ticks(180), version=version)
         if not done:
             raise RuntimeError("Unexpected battle duration")
-    return prefix, dict(rollouts=budget-remaining, decisions=log, entry=policy.entry if policy else None)
+    return prefix, dict(version=version, rollouts=budget-remaining, decisions=log, entry=policy.entry if policy else None)
 
 
 def evaluate(env, actions, recorder=None):
