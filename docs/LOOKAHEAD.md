@@ -1,0 +1,78 @@
+# Zustandsanalyse und vorausschauende Angriffsplanung
+
+Stand: 24.12.2026. Entwicklung auf Branch `repo-aufraeumen`; Ausgangscommit COC-AI `093b37f`. Untersuchte Engine-Arbeitskopie: `328d1d6`. Die Codespace-Engine kann einen anderen Stand haben. Es wurde kein Netz trainiert und keine Testbasis Base20/Base21 verwendet.
+
+## Engine: Was tatsächlich unterstützt wird
+
+| Frage | Befund aus dem vorhandenen Quellcode |
+|---|---|
+| Zustand speichern, wiederherstellen, kopieren? | Der Python-Client `tools/clash-replay/clash_sim.py` bietet eine laufende `ReplaySession`, aber keine Snapshot-/Restore-/Clone-Funktion für den vollständigen nativen Zustand. Der Worker `replay_worker.c` verwaltet eine Session pro Prozess. `standalone_replay.c` hält einen nativen Kontext mit World und Resultat. `clash_reset` zerstört den Kontext und erzeugt ihn aus dem Szenario neu. |
+| Verzweigung vom gleichen Ausgangszustand? | Möglich durch erneutes Laden bzw. Reset und Wiederholen derselben Befehlsfolge mit identischen Schrittabständen; danach alternative Befehle. Ob dies tatsächlich identische Beobachtungen ergibt, muss der native Benchmark bestätigen. |
+| In Zukunft simulieren? | `live_step(target_tick, commands)` rechnet bis zu einem absoluten Tick; die Engine kann früher fertig sein. Tickauflösung 16 ms. Der Benchmark misst 5, 10, 20 und 40 s. |
+| Einheiten und Ziele? | Optional Actor-Frames mit ID, Datentyp, x/y, HP/maxHP; Actor-Visuals liefern Team und Ziel-ID. Ein Ziel kann auch ein Verbündeter sein. Richtung und Geschwindigkeit lassen sich aus Positionsdifferenzen schätzen. Einheiten, die aus einem Frame verschwinden, sind nicht notwendigerweise gestorben. |
+| Weitere Informationen? | Optionale native Projektil-, Zauber-, Verteidigungs- und Recall-Frames. Noch nicht sämtliche integriert. Interne Entscheidungen, Timer, Pfadplanungszustand und vollständiger RNG-Zustand sind nicht als serialisierter Zustand verfügbar. |
+| Zufall? | `defense_profile.py` verwendet einen Seed und positionsabhängige Pseudozufallswerte für fehlende Verteidigungseinstellungen. `standalone_replay.c` enthält eine explizite Korrektur des zeitabhängigen Seed-Verhaltens. Replay-Dokumente enthalten mehrere Seed-Felder; deren vollständige Bedeutung und native Reproduzierbarkeit sind nicht nachgewiesen. |
+| Parallelisierung? | `ReplayPool` least unabhängige Worker-Prozesse; keine gemeinsame mutierbare Session. Der Benchmark vergleicht 1 mit N Workern und protokolliert RSS. |
+| Caching? | Exakt identische Rollouts können in der Theorie unter vollständigem Dokument-, Befehls-, Laufzeit- und Konfigurationsschlüssel wiederverwendet werden. Es gibt noch keinen persistenten Rollout-Cache; der Benchmark misst lediglich einen lokalen Lookup einschließlich Programmdigest. |
+| Geschwindigkeit? | Nicht bekannt. Auf diesem Mac (Darwin arm64) meldet die vorhandene Runtime: `The resident runtime requires Linux x86-64 or WSL2.` Docker läuft hier nicht. Die Messung im Codespace steht aus. |
+
+Wichtig: Ein beobachteter Frame ist **kein nativer Snapshot**. Auch ein JSON-Replay ist kein direkt fortsetzbarer Zustand. Das Rechnen einer Verzweigung durch Replay kostet mit zunehmender Historienlänge mehr Zeit; die unten vorbereiteten Messungen quantifizieren genau das.
+
+## Neue Bausteine
+
+- `attack/game_state.py`: unveränderliche Zustandsobjekte, Quellen-/Konfidenzfelder, unbekannte Werte, StateProvider-Protokoll sowie Engine-Adapter. Der öffentliche Adapter filtert u. a. Fallen, versteckte Gebäude und exakte Ziele/HP; seine Beobachtungen sind idealisierte Annäherungen an Bildschirmdaten. Gegner und nicht sicher zuordenbare Einheiten werden vorerst nicht in öffentlichen Beobachtungen geführt. Weitere Provider (Video, Bildschirm) sind noch nicht implementiert.
+- `attack/tactical.py`: geometrische, eigenständige Analyse von Gruppen, Abständen, Reichweiten, Zieleinschätzung und Zaubereffekten. Schätzungen beruhen auf vereinfachten Annahmen, nicht auf einem zweiten Kampfsimulator. Keine Garantie für reale Flugwege.
+- `training/engine_probe.py`: gleiche Ausgangsdokumente und Befehlspräfixe, alternative Aktion oder Warten, Trace-Digests, bestätigte Befehle, Vergleich beobachtbarer Endzustände, Reset, Parallelbenchmark und RAM. Die Ausgabe enthält auch Fehlerstatus und bereits abgeschlossene Basen.
+- `training/lookahead.py`: Rolling-Horizon-Planung mit wenigen taktischen Varianten pro Entscheidung. Jede Variante erhält denselben rekonstruierten Präfix; gewählt wird nach Zerstörung, Sternen und einfachen Formationsmerkmalen. Nur ein Teil der besten Variante wird festgeschrieben. Wenn das Budget aufgebraucht ist, läuft der gewählte Controller bis Kampfende weiter. Kein MCTS, kein World Model, keine native Zustandskopie.
+- `training/compare_plans.py`: Vergleich der Regelstrategien, des vorhandenen Multi2-Netzes, Hybrid und Lookahead anhand derselben Basen und Startparameter-Seeds. Planung auf einer vereinfachten Layout-Hypothese ohne versteckte Fallen/Teslas und ohne tatsächlichen unbekannten Castle-Inhalt; anschließender blinder Transfer auf das vollständige Layout. Es wird nicht auf Grundlage verborgener Auswertungsergebnisse nachgeplant. Ist eine Platzierung dort nicht möglich, werden genau die vorgesehenen Platzierungs-Ticks gewartet, damit spätere Befehle nicht verschoben werden.
+- `training/trajectory.py`: komprimiertes JSONL mit Zustandsdeltas, tatsächlichen Befehlen, Zeitstempeln, Rewards, Ablehnungen, Ergebnis und Setup-Hash. Layout/Armee/Dokument liegen dedupliziert in separater komprimierter Setup-Datei. Replay-Seed-Felder und Versionsmetadaten werden gespeichert. Frames werden rekonstruiert und auf fehlenden Abschluss geprüft. Diese Datensätze enthalten private Simulationslabels und dürfen nicht als öffentliche Beobachtung an den Planer gegeben werden. Erfassung erfolgt derzeit nur im Vergleichslauf, nicht automatisch bei allen bisherigen RL-Trainings.
+
+Die Wahl von Rolling Horizon statt eines großen Suchbaums ist vorläufig: Sie benötigt keine native Klonfunktion und lässt sich mit einem kleinen Rolloutbudget betreiben. Ein echter Leistungsvergleich bzw. eine Empfehlung für einen Live-Zeithorizont ist erst nach Messung möglich.
+
+## Codespace: nächste Schritte
+
+Voraussetzungen: Arbeitskopien mit den neuen Dateien, die bisherige Linux-x86-64-Engine und die vorhandene Python-Umgebung. Kein neues Training starten.
+
+```bash
+cd /workspaces/coc-ai
+.venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python -m unittest discover -s training -p 'test_multi*.py' -v
+
+RUN=$(date +%Y%m%d-%H%M%S)
+.venv/bin/python training/engine_probe.py --workers 2 --repeat 3 \
+  --prefix-seconds 5 --horizons 5 10 20 40 \
+  --out "results/training/lookahead/engine-${RUN}-short.json"
+
+# Längeren Replay-Präfix messen (kein Trainingslauf).
+.venv/bin/python training/engine_probe.py --workers 2 --repeat 3 \
+  --prefix-seconds 30 --horizons 5 10 20 \
+  --out "results/training/lookahead/engine-${RUN}-long.json"
+```
+
+Der längere Versuch nutzt denselben einfachen Kontrollangriff, nicht einen repräsentativen vollständigen Lalo-Angriff. Falls er vor dem Verzweigungspunkt endet, steht das im Fehlerstatus. Auswerten:
+
+- `same_prefix`, `repeated_traces_match`, `reset_matches` sollen wahr sein. Das bestätigt nur die erfassten Frames dieses Programms, nicht den gesamten internen Zustand.
+- `confirmed_commands` soll wahr sein und `branch_observations_differ` zeigt, ob die alternative Aktion im gemessenen Frame sichtbar abweicht. Auch eine bloß unterschiedliche Befehlsquittung zählt dafür nicht.
+- Vergleiche `prefix_ms`, `future_ms`, `open_ms`, `total_ms`, `realtime_x`, `trials_per_s` und `worker_memory`. Die Parallelrate enthält den gesamten Replay-Aufwand.
+- Wenn die Tests deterministisch sind und die Kosten tragbar erscheinen, einen kleinen Vergleich starten:
+
+```bash
+.venv/bin/python training/compare_plans.py \
+  --methods itzu selinho multi2 hybrid lookahead --batch 1 \
+  --budget 12 --width 3 --horizon 10 --interval 6 \
+  --net results/training/multi2/net_best_validation.pt \
+  --out "results/training/lookahead/compare-${RUN}"
+```
+
+Falls das Netz fehlt, zunächst `--methods itzu selinho lookahead` nutzen. Für belastbarere Ergebnisse erst nach dem Smoke-Test die Batchgröße erhöhen. Die Vergleichsbasen Base07 und Base10 waren Trainingsbasen; bessere Ergebnisse sind kein Generalisierungsnachweis. Beobachtungsmodell, Suchbudget und Laufzeit unterscheiden sich zwischen den Verfahren. Ausgewiesen werden deshalb auch Planungszeit und ausgelassene Befehle, nicht nur Sterne und Zerstörung.
+
+## Abgrenzung und offene Aufgaben
+
+1. Native Reproduzierbarkeit und Laufzeit messen, insbesondere spät im Kampf und mit repräsentativem Befehlspräfix.
+2. Prüfen, wie häufig private Auswertung und öffentliche Layout-Hypothese abweichen; anschließend mehrere plausible Hypothesen und sichtbare Gegner unterstützen.
+3. Budget, Horizont und Bewertungsfunktion erst mit realen Messdaten kalibrieren. Für reproduzierbare Vergleiche die Codespace-Engine-Version und Laufzeit festhalten.
+4. Trajektorien später optional in weitere Trainingsläufe integrieren; Speicherkosten je Angriff messen und Grenzen festlegen.
+5. Erst danach Bildschirm-/Video-Provider, Zustandsschätzung und echte rollierende Anpassung an beobachtete Abweichungen bauen. Ein World Model ist erst bei einem nachgewiesenen Geschwindigkeitsproblem sinnvoll.
+6. Base20/Base21 bleiben bis zur abschließenden, getrennten Evaluation vollständig unbenutzt.
+
+Lokaler Teststand: 17 neue Tests und 6 bisherige Multi2-/Multi3-Tests bestanden in einer lokalen Python-Umgebung. Die Tests verwenden echte vorhandene Layout-/Armeedaten und synthetische Kampf-Fixtures; sie belegen die Kontrolllogik, nicht die tatsächliche Lalo-Leistung oder native Reproduzierbarkeit.

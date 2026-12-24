@@ -29,7 +29,7 @@ from contextlib import ExitStack
 from functools import lru_cache
 from pathlib import Path
 
-ENGINE_DIR = Path("/workspaces/clash-battle-engine")
+ENGINE_DIR = Path(__file__).resolve().parents[2] / "clash-battle-engine"
 # Die Engine-Module liegen nicht in unserem Repo. Wir sagen Python, wo es sie findet.
 sys.path.insert(0, str(ENGINE_DIR / "tools/village-viewer"))
 
@@ -269,6 +269,8 @@ class Battle:
         self.document = json.loads(json.dumps(setup["document"]))
         self.queued = []          # Befehle für den aktuellen Tick
         self.state = None         # letzter beobachteter Zustand
+        self.capture_spells = False  # optional, zusätzliches Datenvolumen
+        self._spell_rows = ()
         self.tick = 0
         # Letzter Tick des Kampfes: das Ende laut Dokument, aber nie mehr als die Engine erlaubt
         self.end_tick = min(self.document["end_tick"], MAX_TICKS)
@@ -313,7 +315,8 @@ class Battle:
         # Nur einschalten, wenn die installierte Engine das kann.
         visuals = getattr(self.engine.pool, "actor_visuals_available", False)
         native = self.session.live_step(target_tick, self.queued, buildings=True, actors=True, actor_health=True,
-                                        actor_visuals=visuals)
+                                        actor_visuals=visuals,
+                                        spells=self.capture_spells and getattr(self.engine.pool, "spell_frames_available", False))
         applied = native.get("commandApplied", [])
         rejected = [command for command, ok in zip(self.queued, applied) if ok is False]
         self.queued = []
@@ -340,6 +343,13 @@ class Battle:
         self.tick = native["finalTick"]
         state = {"tick": self.tick, "stars": native["stars"], "destruction": native["destruction"],
                  "finished": bool(native["contextFinished"]) or self.tick >= self.end_tick}
+        if "spellFrames" in native:
+            # Änderungsframes, letzter Stand gilt bis zur nächsten Änderung (auch leere Zone).
+            if native["spellFrames"]:
+                self._spell_rows = tuple(tuple(row) for row in native["spellFrames"][-1][1])
+            state["spell_zones"] = self._spell_rows
+        else:
+            self._spell_rows = ()
         if "frame" in native:
             # Gebäude: id -> (Datentyp, Lebenspunkte, max. Lebenspunkte)
             state["buildings"] = {row["id"]: (row["dataId"], row["hp"], row["maxHp"])
@@ -352,9 +362,13 @@ class Battle:
                                for row in rows]
             if "actorVisualFrame" in native:
                 # Gleiche Reihenfolge wie actorFrame: [id, Team, Level, Höhe, Winkel, Ziel-id, Flags]
-                _, visual_rows = native["actorVisualFrame"]
+                visual_tick, visual_rows = native["actorVisualFrame"]
+                if visual_tick != self.tick or len(visual_rows) != len(rows):
+                    raise ValueError("Actor visuals do not match actor frame")
                 for actor, visual in zip(state["actors"], visual_rows):
-                    actor["team"] = visual[1]
+                    if visual[0] != actor["id"]:
+                        raise ValueError("Actor visual ID does not match actor frame")
+                    actor["team"] = visual[1] if visual[1] in (0, 1) else None
                     # Ziel der Einheit (Gebäude = 500000000 + Platz in der Szene, sonst eine Einheit),
                     # -1 = keins. Wer steht und angreift, SCHAUT auf sein Ziel (so dreht auch der
                     # Playground die Figuren). Daraus bestimmen wir die Blickrichtung der Königin.

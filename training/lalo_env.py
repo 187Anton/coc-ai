@@ -196,16 +196,20 @@ class LaloEnv:
         self.seen_tesla = np.zeros(len(self.buildings), dtype=bool)
         return self._observe()
 
-    def step(self, action):
-        """Eine Aktion ausführen. Gibt (Beobachtung, Belohnung, fertig?, Infos) zurück."""
+    def step(self, action, *, skipped_placement=False):
+        """Eine Aktion ausführen. Im Offline-Transfer bei ungültiger Platzierung exakt
+        PLACE_TICKS warten, ohne die übrigen Befehle zeitlich zu verschieben.
+        """
         if self.done:
             raise RuntimeError("Der Kampf ist vorbei, zuerst reset() aufrufen")
         card_number, cell = int(action[0]), int(action[1])
         if not self.card_mask()[card_number] or not self.cell_mask(card_number)[cell]:
             raise ValueError(f"Unerlaubte Aktion: {self.cards[card_number]['name']} auf Feld {cell % 50, cell // 50}")
         card, before = self.cards[card_number], self.battle.state
+        if skipped_placement and card_number != 0:
+            raise ValueError("skipped_placement requires the short-wait card")
         if card["kind"] == "wait":
-            duration = card["source"]
+            duration = PLACE_TICKS if skipped_placement else card["source"]
         else:
             duration = PLACE_TICKS
             if card["kind"] == "hero_ability":

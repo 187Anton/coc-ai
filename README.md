@@ -54,6 +54,10 @@ Eine KI, die Lalo-Angriffe für Clash of Clans plant. Geübt wird offline in der
 | `attacks/anton_video_attack.json` | Die 50 Befehle aus dem Video |
 | `attacks/drehbuch_anton.json` | Drehbuch für den alten Planer |
 
+## Neue vorausschauende Planung
+
+[Engine-Benchmark, GameState, Lookahead und Vergleich im Codespace](docs/LOOKAHEAD.md). Zuerst die native Laufzeit messen, noch kein neues Training starten.
+
 ## Starten (im Codespace)
 
 ```sh

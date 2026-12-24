@@ -1,0 +1,91 @@
+"""Paired, blind transfer of policies and short-horizon search. Never train here."""
+import argparse
+import json
+from pathlib import Path
+from time import perf_counter
+
+import torch
+import multi3 as m
+import lookahead
+from engine_probe import BASES, ENGINE_DIR, revision, digest, working_tree_dirty
+from trajectory import Recorder, frames
+
+
+def compare(engine, name, model, args):
+    folder = args.out / name
+    folder.mkdir()
+    public = m.LaloEnv(engine, lookahead.public_setup(engine, name))
+    layout = m.Layout(public)
+    full, _ = m.prepare(engine, "bases/"+name+".json")
+    evaluation = m.LaloEnv(engine, full)
+    results = {}
+    for method in args.methods:
+        jobs = m.candidates("itzu" if method=="lookahead" else method,
+                            len(layout.openings), args, 0, [])
+        rows = []
+        for seed, params in jobs:
+            meta = dict(base=name, method=method, policy_seed=seed, params=params,
+                        engine=revision(ENGINE_DIR), project=revision(m.REPO),
+                        modifier="legend_three", turn=0, tick_ms=16,
+                        hypothesis=digest(public.setup["document"]))
+            start = perf_counter()
+            if method == "lookahead":
+                actions, search = lookahead.plan(public, layout, params, budget=args.budget,
+                    width=args.width, horizon=args.horizon, interval=args.interval)
+            else:
+                actions = m.fight(public, layout, model, method, (seed, params))["actions"]
+                search = None
+            elapsed = perf_counter()-start
+            path = folder / f"{method}-{seed}.jsonl.gz"
+            with Recorder(path, meta) as recorder:
+                row = lookahead.evaluate(evaluation, actions, recorder)
+            last = None
+            for last in frames(path):
+                pass
+            if any(last[k] != row[k] for k in ("tick","stars","destruction")):
+                raise RuntimeError("Trajectory mismatch")
+            row.pop("actions")
+            row.update(seed=seed, search=search, planned=actions, planning_s=elapsed,
+                       bytes=path.stat().st_size)
+            rows.append(row)
+            m.write_json(folder / (method+".json"), rows)
+        results[method] = dict(m.summary(rows), planning_s=sum(r["planning_s"] for r in rows),
+                               skipped=sum(len(r["skipped"]) for r in rows))
+        print(name, method, results[method], flush=True)
+    return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--net", type=Path, default=m.RESULTS/"multi2/net_best_validation.pt")
+    parser.add_argument("--methods", nargs="+", choices=(*m.METHODS,"lookahead"),
+                        default=(*m.METHODS,"lookahead"))
+    for key, default in dict(batch=1, seed=41, budget=12, width=3, horizon=10, interval=6).items():
+        parser.add_argument("--"+key, type=int, default=default)
+    args = parser.parse_args()
+    if (args.batch < 1 or len(set(args.methods)) != len(args.methods)
+            or not args.budget >= args.width >= 2 or not 1 <= args.interval <= args.horizon <= 180):
+        parser.error("Check batch, methods, budget >= width >= 2 and 1 <= interval <= horizon <= 180")
+    model = None
+    torch.set_num_threads(1)
+    config = {k:str(v) if isinstance(v, Path) else v for k,v in vars(args).items()}
+    config.update(engine=revision(ENGINE_DIR), project=revision(m.REPO),
+                  engine_dirty=working_tree_dirty(ENGINE_DIR), project_dirty=working_tree_dirty(m.REPO))
+    if {"multi2","hybrid"}.intersection(args.methods):
+        saved = torch.load(args.net, map_location="cpu", weights_only=True)
+        model = m.LaloNet(**saved["settings"])
+        model.load_state_dict(saved["weights"])
+        model.eval()
+        config.update(m.fingerprint({"net_sha256":args.net}))
+    args.out.mkdir(parents=True)
+    m.write_json(args.out/"config.json", config)
+    results = {}
+    with m.Engine(1) as engine, torch.inference_mode():
+        for name in BASES:
+            results[name] = compare(engine, name, model, args)
+            m.write_json(args.out/"summary.json", results)
+
+
+if __name__ == "__main__":
+    main()
