@@ -229,7 +229,11 @@ class Controller:
                 route = (route_cost(edge, targets, self.base) if p.get("route", False)
                          else path_cost(edge, targets, middle, self.base.profiles))
                 return route + support
-            self.entry = sorted(self.layout.edges, key=cost)[p["entry"] % len(self.layout.edges)]
+            # Explicit sector candidates are used by the offline full-plan search.
+            if "entry_slot" in p:
+                self.entry = self.layout.edges[p["entry_slot"]]
+            else:
+                self.entry = sorted(self.layout.edges, key=cost)[p["entry"] % len(self.layout.edges)]
             self.start = t
             return put("Ice Hound", self.entry)
 
@@ -244,11 +248,12 @@ class Controller:
                     any(math.dist(point(a), x) <= 10 for x in [front, *moving])]
         sent = self.used.get(SQUAD, 0)
         size = staged_count(blockers, age, p["burst"]) if self.stage else p["burst"]
+        concentrated = p.get("formation") == "concentrated"
         # Opt-in experimental policy: support the initial wave before continuing
         # the burst, and interrupt scheduled actions for urgent protection.
         if p.get("protection", False):
             warden = heroes[WARDEN]
-            if age >= 2.4 and sent >= 2 and can(WARDEN):
+            if age >= 2.4 and sent >= 2 and can(WARDEN) and (not concentrated or loons):
                 self.protection_events.append([env.battle.tick, "early_warden"])
                 return put(WARDEN, self.entry)
             if warden and balloon_actors:
@@ -268,12 +273,20 @@ class Controller:
                         target = max(threats, key=lambda i: self.base.air_threat(i)/(2+math.dist(center(i), ward_pos)))
                         self.protection_events.append([env.battle.tick, "urgent_freeze"])
                         return put("Freeze", center(target))
+        # Concentrated formation: bring support together with the actual
+        # balloon wave, then build outwards from the entry instead of one side.
+        if concentrated and age >= 1.5 and sent >= 2 and loons and can(WARDEN):
+            return put(WARDEN, self.entry)
         if age >= 1.5 and sent < size and can(SQUAD):
             theta = self.base.ring_angle(self.entry)
             offset = (sent - (size-1)/2) * p["spacing"]
+            if concentrated:
+                offset = ((sent+1)//2) * (1 if sent % 2 else -1) * p["spacing"]
             return put(SQUAD, (self.entry[0]-math.sin(theta)*offset, self.entry[1]+math.cos(theta)*offset))
         for when, name in [(2.4, WARDEN), (3, "Inferno Dragon"), (4, PRINCE), (5, "Air Troop Launcher")]:
             if age >= when and can(name):
+                if concentrated and name == WARDEN and not loons:
+                    continue
                 return put(name, self.entry)
         close = [a for a in foes if math.dist(front, point(a)) <= 9]
         if can("Poison") and (blockers or len(close) >= 4):
@@ -305,6 +318,9 @@ class Controller:
                 return put("Haste", tuple((x+y)/2 for x,y in zip(front, center(near[0]))))
 
         if sent >= p["burst"] and ready(SQUAD, p["interval"]) and age >= 6:
+            if p.get("reinforce") and loons:
+                # Reinforce the live group from the nearest legal deployment cell.
+                return put(SQUAD, front)
             # Abseits der Hauptachse gelegene Ziele zuerst, dann übrige Verteidigungen.
             outside = [i for i in targets if i["id"] not in self.flanks]
             def priority(i):

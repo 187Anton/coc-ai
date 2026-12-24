@@ -41,6 +41,7 @@ def snapshot(env, layout, policy):
     remaining = env.battle.orders.remaining
     return dict(tick=env.battle.tick, stars=state["stars"], destruction=state["destruction"],
                 hall_hp_fraction=hall, living_defenses=sum(hp > 0 and layout.defense(b) for b, hp in live),
+                air_threat_remaining=sum(layout.base.air_threat(b) * hp for b,hp in live if hp > 0),
                 balloons=len(loons), balloon_hp=sum(a["hp"] for a in loons),
                 warden_alive=ward is not None,
                 warden_deployed=policy.used.get(WARDEN, 0) > 0,

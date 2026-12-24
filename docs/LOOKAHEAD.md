@@ -348,3 +348,39 @@ python training/protection_probe.py --variant route --batch 12 --seed 301 \
 Sterne und Triples sind vorrangig; bei ausbleibendem Fortschritt muss die
 Struktur der Truppeneinsätze bzw. die Suche nach vollständigen Angriffen
 überarbeitet werden, nicht lediglich das Routengewicht.
+
+### Suche nach vollständigen Angriffen
+
+`route01` (48 Paare): 22 Siege, 21 Niederlagen, 5 Gleichstände; Sterne
+1,375 → 1,542, Angriffe mit mindestens zwei Sternen 19 → 26, Zerstörung
+67,27 → 65,88 %. Keine Triples. In allen Varianten gehen die Ballons vor dem
+Ende der Verteidigungen verloren. Beide Einstiegsheuristiken bleiben als
+Kandidaten, keine globale Umstellung.
+
+`training/attack_search.py` sucht ausschließlich auf Trainingsbasen mit
+vollständiger Simulationsinformation nach erfolgreichen ganzen Angriffen:
+
+1. Zwei bestehende Controller, jeweils mit altem und neuem Einstiegsranking.
+2. Für ausgewählte Eröffnungsfamilien sämtliche vorhandenen Absetzsektoren
+   explizit simulieren. Ein Eliteplatz berücksichtigt gezielt die gemessene
+   Heldenphase (Rathaus-HP, verbleibende Luftbedrohung, gegnerische Helden).
+3. Sechs strukturelle Formationen mit 6–14 initialen Squads, engerem
+   Center-out-Absetzen, Warden bei der Ballonwelle und unterschiedlichen
+   Reserve-Einsätzen testen. Die Armee und native Regeln bleiben unverändert.
+4. Erfolgversprechende vollständige Parameterkombinationen mutieren; alle
+   Ergebnisse nach tatsächlichen Sternen/Zerstörung bewerten. Beste Replays
+   sowie unterschiedliche fehlerfreie 3-Sterne-Angriffe exakt nachspielen.
+
+```bash
+python training/attack_search.py --bases Base07 Base10 --batch 12 \
+  --entry-elites 3 --formation-elites 4 --refine 48 --seed 301 \
+  --out results/training/strength/search01
+```
+
+Maximal je Basis 48 Startkandidaten + 3 × Anzahl der Absetzsektoren +
+24 Formationen + 48 Verfeinerungen (bei 24 Sektoren bis zu 192); keine
+Auswertung von Validierungs-/Testbasen. `games.json` wird nach jeder Phase
+aktualisiert. Ergebnisse sind eine optimistische Trainingssuche, keine
+Messung realistischer öffentlicher Planung und kein fairer Vergleich mit
+einem kleineren Suchbudget. Erfolgsquote aller Versuche und verifizierte
+Triples getrennt berichten; die vorhandene öffentliche Planung bleibt unverändert.

@@ -1,0 +1,68 @@
+import sys
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from types import SimpleNamespace
+import tempfile
+import json
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'training'))
+import attack_search as search
+import strength_probe as strength
+from test_multi3 import fixture
+from lalo_tactics import Layout, WARDEN, SQUAD
+
+
+class SearchTests(unittest.TestCase):
+    def test_explicit_sector_and_concentrated_formation(self):
+        env, _ = fixture('Base07')
+        layout = Layout(env, diagnostic_full=True)
+        args = SimpleNamespace(seed=301, batch=1)
+        p = search.m.candidates('itzu', len(layout.openings), args, 0, [])[0][1]
+        row = strength.fight(env, layout, 301, dict(p, entry_slot=3, **search.FORMATIONS[2]))
+        self.assertEqual(row['entry'], layout.edges[3])
+        moves = row['moves']
+        ward = next(i for i, a in enumerate(moves) if a[1] == WARDEN)
+        squads = [i for i,a in enumerate(moves) if a[1] == SQUAD]
+        self.assertEqual(len(squads), 16)
+        self.assertGreater(ward, squads[1])
+        self.assertLess(ward, squads[2])
+        self.assertEqual(moves[ward][2:], list(layout.edges[3]))
+
+    def test_search_phases_and_replay(self):
+        env, _ = fixture('Base07')
+        # Keep the integration fixture small while exercising the entire search.
+        original = search.Layout
+        def small_layout(*args, **kwargs):
+            layout = original(*args, **kwargs)
+            layout.edges = layout.edges[:3]
+            return layout
+        with tempfile.TemporaryDirectory() as temp, redirect_stdout(StringIO()), patch.object(search, 'Layout', small_layout):
+            args = SimpleNamespace(out=Path(temp), seed=301, batch=1, entry_elites=1,
+                                   formation_elites=1, refine=2)
+            result = search.search(env.engine, 'Base07', args)
+            rows = json.loads((args.out/'Base07/games.json').read_text())
+            self.assertEqual(len({search.key(r['params']) for r in rows}), len(rows))
+            self.assertEqual(len([r for r in rows if r['phase'] == 'entry_sweep']), 3)
+            self.assertEqual(len([r for r in rows if r['phase'] == 'formation']), 6)
+            self.assertEqual(result['overall']['games'], len(rows))
+            self.assertEqual(result['verified_distinct_triples'], 0)
+            self.assertTrue((args.out/'Base07/best_replay.json').exists())
+            self.assertTrue(all(r['privileged'] for r in rows))
+            with self.assertRaises(ValueError):
+                search.search(env.engine, 'Base20', args)
+
+    def test_canonical_key(self):
+        self.assertEqual(search.key(dict(entry_slot=3, entry=1, route=True)),
+                         search.key(dict(entry_slot=3, entry=4, protection=False, formation='line')))
+
+    def test_opening_selection_reserves_measured_strength(self):
+        def row(n, end_stars, hp, risk):
+            return dict(params=dict(opening=n, style='itzu', queen_time=3, aim=1, delay=12),
+                        stars=end_stars, destruction=80, rejected=[], tick=2000,
+                        diagnostic=dict(opening=dict(hall_hp_fraction=hp, air_threat_remaining=risk,
+                                                     enemy_heroes=1, destruction=25)))
+        a, b, c = row(0, 3, 1, 200), row(1, 2, 1, 100), row(2, 1, 0, 90)
+        self.assertEqual(search.opening_seeds([a,b,c], 2), [a,c])
