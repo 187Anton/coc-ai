@@ -230,7 +230,11 @@ class LaloEnv:
             # Bei Helden prüft die Engine nur, ob er sofort genau auf dem Feld steht. Das gab am 22.12.
             # Fehlalarme beim Großen Wächter, deshalb zählen Helden hier nicht.
             self.rejected.append(card["name"])
-        self.done = self.battle.finished() or self._nothing_left()
+        # Privileged full-horizon evaluation can disable the heuristic
+        # early stop. Active effects may still change the native score
+        # after the final attacker disappears.
+        self.done = self.battle.finished() or (not getattr(self, "full_horizon", False)
+                                               and self._nothing_left())
         reward = (state["destruction"] - before["destruction"]) / 100 + STAR_REWARD * (state["stars"] - before["stars"])
         info = {"tick": self.battle.tick, "stars": state["stars"], "destruction": state["destruction"]}
         return self._observe(), reward, self.done, info

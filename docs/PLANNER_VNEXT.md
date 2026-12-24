@@ -552,3 +552,58 @@ umetikettiert. Ausgabe unterscheidet batch/fallback_live/live_only und
 zählt tatsächliche Verifikationen und Score-Abweichungen.
 Vorschlagsbudget unverändert; Live-Rechenaufwand kann steigen.
 Option `--live-only` für einen von Anfang an reinen Live-Lauf.
+
+### elite02: Resultat, Endkriterium und Makroplanung
+
+Alle 360 geprüften Live-Kandidaten gültig. Base15 von 93 auf 94 %,
+Base11 von 86 auf 88 %, weiterhin keine Triples. 7 Verbesserungen
+gegenüber jeweiligen Eltern (nicht 7 neue globale Bestwerte).
+329 s gemeldete Batch-/Live-Zeit (ohne restlichen Overhead).
+Lokale Optimierung ist damit kein sinnvoller alleiniger nächster
+Entwicklungsschritt.
+
+Konkrete Batch-Paritätsabweichung: 50 von 50 Befehlen ausgeführt;
+Batch 2/94/Tick 11250, Live 2/93/Tick 7852, exakt reproduzierbar.
+Native Probe mit denselben Befehlen bei Tick 7852 ebenfalls 2/93.
+LaloEnv meldet done, native Battle.finished ist false: die eigene
+`_nothing_left`-Heuristik beendet die Bewertung zu früh. Das sagt
+noch nicht, welcher verzögerte native Effekt den Prozentpunkt bewirkt
+hat, und auch nicht, welche Endregel im realen Spiel gilt.
+
+Ein opt-in `env.full_horizon=True` deaktiviert ausschließlich diese
+Heuristik für das neue private Experiment; natives Kampfende und
+Zeitlimit bleiben maßgeblich. Öffentliche Planung, bestehende
+Trainingsergebnisse und Standard-Evaluator unverändert. Ausgewählte
+historische Referenzen werden unter der neuen Definition erneut
+bewertet; geplante Native-Batch-Probe dokumentiert Parität separat.
+Kein alter Score wird nachträglich überschrieben. Nur die Differenz
+zum neu evaluierten Referenzwert ist ein Gewinn durch Planung.
+
+Makrosuche: bis zu vier verschiedene erfolgreiche Helden-Präfixe
+aus elite02 (bester zuerst, dann verschiedene grobe Helden-Positionen).
+Native Wiederholung des jeweils unveränderten Präfixes bis zum
+ersten Hound. Aus dem tatsächlichen Restzustand vier Einstiegsoptionen:
+historischer Einstieg, Gegenrichtung, zwei räumlich getrennte
+günstige Routenvorschläge. Drei zusammenhängende Profile (dichte
+Hauptwelle, gestaffelte Reserve, breitere Druckwelle); genaue
+Positionen und Zeitpunkte der Unterstützung entscheidet der private
+reaktive Controller anhand des während der Simulation beobachteten
+Zustands. Warden in der initialen Ballonwelle, nie in der Eröffnung.
+Außerdem komplette Hauptarmee-Suffixe anderer bestätigter Eltern
+mit erhaltenen relativen Timings und Inventar-/Warden-Prüfung
+kombinieren (bis zu drei Startzeitverschiebungen). Native Live-
+Simulation jedes Kandidaten, keine heuristische Ergebnisprognose
+oder Batch-Vorauswahl. Dynamische Duplikate erst nach Ausführung
+erkennbar. Alle neuen Kandidaten einschließlich schlechter speichern,
+die besten acht unterschiedlichen sowie alle unterschiedlichen
+Triples erneut kanonisch abspielen, nur bestätigte in Elite-Archiv.
+Ergebnisse ausschließlich privileged/training; keine reservierten
+Basen und keine neuen Modellgewichte.
+
+```bash
+.venv/bin/python training/macro_search.py \
+  --run results/training/strength/elite02 \
+  --bases Base15 Base11 --prefixes 4 --entries 4 \
+  --verify 8 --workers 2 \
+  --out results/training/strength/macro01
+```
