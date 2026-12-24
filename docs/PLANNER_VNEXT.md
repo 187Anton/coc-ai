@@ -1,0 +1,300 @@
+# Architekturentscheidung: simulationsgestützter Angriffslehrer
+
+Stand 24.12.2026, COC-AI `abba9a6`, lokale Engine `328d1d6`.
+Status: Architektur freigegeben; erster Vergleich implementiert. Native Messung im Codespace ausstehend.
+
+## Befunde und Datenbasis
+
+Quellen: `training/replay_search.py`, `training/attack_search.py`,
+`training/lookahead.py`, `attack/engine_live.py`, `attack/game_state.py`,
+`attack/tactical.py`, `training/strength_probe.py`, `training/teacher_*`,
+`training/lalo_env.py`, `training/engine_probe.py`, native Worker-/Python-API
+sowie die übermittelten Konsolenprotokolle der Codespace-Läufe. Die vollständigen
+nativen Ergebnisverzeichnisse liegen nicht in der lokalen Mac-Arbeitskopie.
+Keine neue native Messung oder Evaluation einer Testbasis durchgeführt.
+
+### Replay-Suche
+
+| Mutation | Base08 | Base11 | Base15 | Gesamt |
+|---|---:|---:|---:|---:|
+| finish_two_targets | 40 | 34 | 30 | 104 |
+| finish_defense_cleanup | 13 | 14 | 12 | 39 |
+| finish_pair | 5 | 10 | 6 | 21 |
+| finish_freeze_pair | 18 | 17 | 14 | 49 |
+| finish_position | 19 | 21 | 27 | 67 |
+| finish_timing | 1 | 0 | 7 | 8 |
+| residual_target | 48 | 48 | 48 | 144 |
+| Allgemeine position/timing | 0 | 0 | 0 | 0 |
+| Gesamt | 144 | 144 | 144 | 432 |
+
+`proposals` liefert zuerst sämtliche Schlussphasen- und danach die
+Restgebäude-Vorschläge, erst dann allgemeine Mutation. Die pro Elternteil
+und Zielmodus getrennten Generatoren und der Wechsel der Elite verhindern,
+dass das Budget zuverlässig bis in den allgemeinen Bereich gelangt. Die
+Quote von zwei Dritteln `finish` und einem Drittel ohne `finish` ist keine
+Quote für unterschiedliche Aktionsphasen. Acht `finish_timing`-Varianten
+sind speziell auf Restgebäude gerichtete Timingänderungen, keine allgemeine
+Timing-Suche. `retime` kann nur innerhalb benachbarter Wartezeiten ändern,
+nicht über andere Befehle hinweg. Die vorhandene `balanced`-Option schützt
+ursprüngliche Elternlinien, aber nicht die Mutationstypen.
+
+`replay05`: 360 weitere Versuche, 240 Combat-Spells und 120 residual_target.
+Von 240 Combat-Varianten ändern 180 tatsächlich eine Zauberposition, 60
+bleiben unverändert. Drei erlaubte Varianten schlagen ihren jeweiligen
+Elternangriff (167 schlechter, zehn gleich), 113 unterschiedliche geänderte
+Befehlsfolgen innerhalb der jeweiligen Basis. Haste allein: 60 Änderungen,
+alle schlechter, nur 14 unterschiedliche Befehlsfolgen. Freeze allein:
+auf Base08/Base11 kein geometrisch besserer Kandidat erzeugt, kein Beweis
+optimaler nativer Platzierung. Beste neue Base15-Variante (86 %, Versuch
+114, Seed -258) stammt aus residual_target, nicht Combat Spells. Die
+geometrischen Scores berücksichtigen aktuelle, nicht künftige Ziele/Schüsse,
+keine Wirkung laufender Zauber oder tatsächlich eingesparte Lebenspunkte.
+
+| Basis | Ursprung replay04 | Rekord replay04 | Mittel replay04 | Rekord replay05 | Mittel replay05 |
+|---|---:|---:|---:|---:|---:|
+| Base08 | 90 | 93 | 82.46 | 93 | 82.72 |
+| Base11 | 77 | 80 | 69.91 | 80 | 69.68 |
+| Base15 | 79 | 81 | 75.30 | 86 | 75.80 |
+
+Keine Triples in diesen sechs Basis-/Lauf-Kombinationen. Die mittleren Werte
+sind aufgrund der fortgesetzten Suche kein kontrollierter Methodenvergleich.
+5 von 8 bisher untersuchten Trainingslayouts mit mindestens einem gefundenen
+Triple; 114 verifizierte Varianten sind keine 114 unabhängigen Strategien.
+
+### Eröffnungssuche
+
+search05: je Basis 240 Kurzläufe, 12 ausgewählte Präfixe, 36 neue volle
+Angriffe. Nur 30/26/30 unterschiedliche neue Befehlsfolgen (Base08/11/15),
+22 von 108 redundant nach dem vorhandenen `moves`-Schlüssel. Anzahl
+unterschiedlicher Kurzlauf-Präfixe ohne Rohdaten unbekannt. Die besten neuen
+Zweisterner erzielen 78/79/77 %, kein Triple. Die zwei besten itzu-/selinho-
+Templates, 24 geometrischen Linien, fünf Timingprofile, je sechs Linien
+und drei Einstiegskandidaten begrenzen den Raum. Duke- und Queen-Ort sind
+gekoppelt; pro Linie ist ein Erdbebenziel aus der Heuristik festgelegt.
+Einstiegsvarianten können zu identischen Aktionen führen. Frühes Ranking
+nach Rathaus-HP, Luftbedrohung und Helden-HP ist keine validierte Prognose
+der späteren Hauptarmee. Vollständige Ergebnisse müssen die Auswahl bestimmen.
+
+### Weitere Integritätsgrenzen
+
+`LaloEnv.step` zählt bestimmte native Hero-Rejections absichtlich nicht
+wegen früherer Fehlalarme. Daher bedeutet `rejected=0` nicht, dass alle
+nativen Befehlsquittungen bestätigt wurden. Für künftige Rollouts Quittungen
+und sichtbare/privilegierte Actor-Evidenz getrennt erfassen. Der bisherige
+Legacy-Netzadapter verwendet exakte aggregierte HP, geschätzte Tesla-Reveals
+und aus der Szene abgeleitete Werte; er ist kein garantierter Screen-Only-
+Adapter. Der neue Teacher-Export ist davon getrennt und verwendet eine
+öffentliche, gefilterte Engine-Projektion. Der generische öffentliche
+`GameState` enthält jedoch noch Level und numerische Verteidigungsprofile
+aus der jeweiligen Szene; der Teacher-Exporter verwirft diese ausdrücklich.
+`PublicView` nutzt für die Taktik seine öffentliche Layout-Hypothese. Eine
+einheitliche, streng erlaubnislistenbasierte Schnittstelle ist erforderlich,
+bevor ein neues Modell auf den generischen Zustand zugreift. Auch die
+gefilterte Engine-Projektion ist kein Bildschirm.
+
+## Engine-Fähigkeiten und Entscheidung
+
+- `ReplaySession.live_step`: echte native Alternative bis zu absoluten Ticks;
+  16 ms pro Tick. Actor-Visuals liefern Team, Winkel, Ziel, Flags; HP und
+  Positionen aus Actor-Frame. `actorExits`, Projektil-/Beam-, Spell- und
+  Defense-Frames (frozen/spent/angle/tier) sind im Worker vorhanden. Der
+  COC-AI-Adapter integriert davon nicht alles. Ereignisse und Damage-Attribution
+  müssen hinsichtlich Semantik/fehlender Daten validiert werden.
+- `ReplayPool.run` / `run_many`: vollständige kompilierte Replays mit wenigen
+  oder keinen Frames; parallele unabhängige Worker. Einen schnellen Pfad für
+  statische Kandidaten erst durch Ergebnis-/Timing-/Gültigkeitsvergleich
+  mit `LaloEnv` freigeben. `run_many` allein ist kein State-Fork.
+- Keine öffentliche native Clone-/Restore-Funktion gefunden. `clash_reset`
+  zerstört und erzeugt den nativen Kontext neu. Ein Frame ist kein Snapshot.
+  Verzweigen über exakte Befehlspräfixe; zwei Worker teilen keine Session.
+- Alter Codespace-Probe (Base07/10): gleiche Präfixe, Wiederholungen und Reset
+  stimmen in den beobachteten Frames überein; 5–40 s vereinfachte Zukunft
+  ca. 12–92 ms, gesamte Probe ca. 36–116 ms, Zukunft ca. 368–601x Echtzeit;
+  zwei Worker ca. 1.09–1.14x Speedup. Kein repräsentativer Lalo-Benchmark.
+  Native Laufzeit auf dem lokalen ARM-Mac nicht verfügbar. Volle Kämpfe,
+  30/60/90-s-Präfixe und 1/2/4 Worker im Codespace neu messen, inklusive
+  Host-Walltime, Worker-CPU, Speicher und optionaler Frame-Kosten.
+
+**Entscheidung:** hierarchische Suche mit expliziten Operatorbudgets und
+kleinem diversitätserhaltendem Beam/Elite-Archiv, vollständigen nativen
+Rollouts als Referenz. In v1 kein neuer großer Suchbaum, kein MCTS, kein
+neues neuronales World Model, keine native Speicher-/Pointerkopie. Ab einer
+späteren Stufe gezielte kurze Rolling-Horizon-Varianten und native
+Gegenfaktual-Rollouts, nur bei belegter Aussortierungsqualität verkürzen.
+Eine gelernte Bewertungsfunktion erst mit ausreichend diverser
+Rollout-Erfahrung einsetzen. Bestehende Regeln sind Startkandidaten und
+Fallback, keine harte Suchraumgrenze. Warden bleibt bei der initialen
+Ballon-Hauptwelle, nicht bei den Eröffnungshelden.
+
+### Trennung der Bausteine
+
+1. Privater Simulatoradapter: kanonischer Aktionsplan/Präfix, legaler
+   Compiler, native Auswertung, Telemetrie, exakte Cache-Schlüssel
+   (Engine/Runtime-/Setup-/Seed-/Aktions-/Capture-Version). Kein angeblicher
+   Zustandssnapshot. Nicht unterschiedliche native Zustände anhand ähnlicher
+   Beobachtung zusammenführen. `run_many` für statische Kandidaten nach
+   Paritätsnachweis, Live für adaptive Fortsetzungen.
+2. Strategische Portfoliokandidaten: Heldenziel/-reihenfolge und Funnel,
+   Eintrittsrichtung und Gruppenaufteilung, Hauptwellen-/Reserveplan und
+   Zauber-/Ability-Zeitfenster. Eröffnungsziele Rathaus, Luftabwehr,
+   zusammenhängende Gefahrenzone, Weg/Funnel und allgemeiner Wert.
+   Engine misst resultierende reale Zielwechsel, Flugwege, Gruppen,
+   Überleben, zerstörte Ziele, Zeit und finale Sterne. Neue Ziele werden
+   vorgeschlagen, nicht analytisch als native Mechanik nachgebaut.
+3. Offline-Suchlehrer: unterschiedliche erfolgreiche Familien bewahren,
+   mehrfache koordiniert veränderte Befehle testen; lokale Verbesserung und
+   vollständige Auswertung. Aktuelle beste Replays bleiben Referenz.
+4. Gegenfaktual-Analyse: tatsächlicher Präfix, mindestens eine unveränderte
+   Referenz und zeitlich passende Alternativen. 5–20s-Horizont für
+   Zustandsvergleich; komplettes Ergebnis bzw. gemeinsame Folgeregel für
+   Entscheidungsgüte. Offene feste Suffixe und adaptive Suffixe getrennt
+   melden. Controller-Memory aus tatsächlich ausgeführten Befehlen, nicht
+   aus einem unveränderten Controller eines anderen Angriffs ableiten.
+5. Privilegierte Labels -> öffentliche Beobachtungs-/Aktions-/Wert-Paare ->
+   Schüler-Policy. Mehrere plausible versteckte Layoutvarianten pro
+   öffentlich gleichem Zustand; Unsicherheit und unterschiedliche Labels
+   erhalten. Warteaktionen separat gewichten. Später iterative Korrekturen
+   auf Zuständen des Schülers. Keine privaten Features in der Schüler-Policy.
+6. Windows: tatsächliche Video-/Bildprovider, Tracking, sichtbare
+   Gebäude-/Helden-/Zauber-/Kartenmerkmale samt Unsicherheit, öffentliches
+   Modell, Input-Adapter. Kein Zugriff auf interne native Zustände im echten
+   Spiel. Bildschirmfehler und abweichende realweltliche Dynamik separat
+   evaluieren. Layout-Editor als statische Wahrnehmungsbasis, nicht als
+   bereits fertiger Live-Bildprovider.
+
+## Erster kontrollierter Implementierungsschritt (nach Freigabe)
+
+Separaten `training/phase_search.py` hinzufügen. Alte Replay-Suche als
+Kontrollarm nicht verändern. Vier Original-Eltern aus `replay04/<base>/parents.json`
+pro Base08/11/15 festschreiben (identische Engine-/Setup-/Army-/Aktionshashes,
+identische Originalscores). Alte Auswahl bei Bedarf mit den historischen
+Parametern erneut reproduzieren; nicht aus dem inzwischen weiteroptimierten
+`replay05`-Archiv starten. Je Basis/Arm 144 neue vollständige native
+Auswertungen, plus gleich behandelte Root-Replays/Verifikationen und
+separat ausgewiesene Zusatzkosten.
+
+| Phase | Anzahl pro Basis | Operatoren |
+|---|---:|---|
+| Eröffnung/Funnel | 48 | unabhängige Duke-/Queen-Orte, Fähigkeit/Erdbeben-Timing, alternative Erdbebenziele, koordinierte Eröffnung/Einstieg |
+| Hauptarmee | 48 | räumliche Truppengruppen/Reserve, Warden bei erster Welle, Frost/Eile/weitere Zauber und Ability-Timing, koordinierte Änderungen |
+| Abschluss | 48 | Restverteidigungen, Cleanup-Zuteilung, Timing und lokale Positionsoptimierung |
+
+Je Phase zunächst 12 neue Versuche pro ursprünglicher Elternlinie;
+rundenweise vordefinierte Operatorgruppen, nicht einen sequenziellen
+Generator erschöpfen. Ein Teil der Kandidaten verändert mehrere Befehle;
+Operatoren dürfen nicht still in eine andere Phase ausweichen. Wenn keine
+Variante möglich, Defizit und Gründe melden, nicht Duplikate auffüllen.
+Zeitpunkte über einen kanonischen Plan mit legalen Aktionsdauern absichern;
+änderbare Zeitfenster und ggf. Befehlsreihenfolge; unveränderte Zeiten
+beibehalten oder jede notwendige Requantisierung explizit dokumentieren.
+Keine ungültigen Karten durch stilles Überspringen als gültig werten.
+
+Pro Arm: gezogene/abgelehnte/duplizierte Vorschläge, native Auswertungen,
+exakte unterschiedliche Befehlsfolgen, gültige Varianten, Familien/Roots,
+Mutationstyp und Phase des frühesten geänderten Befehls, Ein-/Mehrfachmutationen,
+Sterne/Schaden/Triple-Quote, best-so-far pro Budget und Walltime, Gewinn gegen
+Eltern, Replays der besten Varianten einschließlich Abfrage der nativen
+Quittungen. Report pro Basis und über die drei Basen. Primär: Anzahl Basen
+mit Triple, bester Score pro Basis (Sterne vor Schaden). Sekundär: Qualität
+pro Versuch und pro Rechenzeit, Vielfalt. Durchschnitt der adaptiven
+Versuche ist nicht gleich der Erfolgswahrscheinlichkeit einer studentischen
+Policy. Falls Zeitlimit eines Arms vor 144 Versuchen erreicht wird,
+gleichen Zeit-/Kosten-Cutoff zusätzlich berichten. Kein Mehrbudget für
+verdeckte Rollouts; Generator-/Cachezeit, Short- und Full-Rollouts sowie
+Validierungen separat zählen.
+
+Erfolgsgate: Phase- und Operatorquoten tatsächlich erreicht, keine
+künstlichen Duplikate als Fortschritt, gültige reproduzierbare Resultate,
+und bei gleichem Budget bessere Bestwerte/Triple-Familien auf möglichst
+mehreren der drei Basen. Kein Anspruch auf statistische Generalisierung
+bei n=3; bei Gleichstand Verbesserungen der Suchabdeckung allein sind
+noch kein Nachweis stärkerer Angriffe. Erst danach die native
+Rollout-Optimierung vertiefen, weitere Trainingsbasen Base04–16 nutzen,
+unabhängige Validierung Base17–19 und final Base20/21 unangetastet halten.
+
+
+## Umsetzung: Vier Arme und nächste Prioritäten
+
+P0: kontrollierter Vergleich mit identischen vier Eltern pro Basis.
+P1 (direkt danach, parallel zur Performanceentscheidung): strategisches
+Portfolio mit dauerhaftem Explorations- und Exploitationsbudget. Neue
+Eröffnungsziele, unabhängige Heldenpositionen, alternative Eintrittsrichtungen
+und Gruppenaufteilungen müssen aus frischen Controller-Rollouts kommen und
+nicht nur aus Nachkommen der vier Replay-Eltern. Ein diversitätsbewahrendes
+Archiv soll unterschiedliche Konzepte behalten. Erst nach realen Ergebnissen
+Explorationsanteil abstimmen; keine neuen Trainings-/Testbasen für diesen
+Vergleich. P2: kausale Fehleranalyse und gezielte Engine-Telemetrie; P3:
+vergleichendes Lernen und öffentliche Policy. Die neue Suche ist noch kein
+strategischer Generator und kein trainiertes Modell.
+
+| Arm | Auswahl | Operatoren |
+|---|---|---|
+| legacy | alte balanced/finish-Logik (2/3 finish) | unveränderte Generatoren |
+| unbudgeted_single | gleichmäßig je ursprünglicher Linie | 1 Edit, Phase aus zufällig gezogener Aktion |
+| phased_single | 48 pro Phase, 12 pro Linie/Phase | dieselben Einzeloperatoren |
+| phased_coordinated | gleiche Quoten | alternierend 1 oder 2 Edits derselben Operatorgruppe/Phase |
+
+Der Unterschied legacy -> unbudgeted_single umfasst auch Elternwahl und
+neue Operatoren. unbudgeted_single -> phased_single testet die verpflichtende
+Phasenverteilung; phased_single -> phased_coordinated das Angebot von
+Mehrfachänderungen. Adaptive Eltern verändern sich dadurch bewusst; kein
+isolierter Effekt einzelner Mutationen und kein statistischer Beweis mit
+nur drei Basen. Alle Arme verwenden den kanonischen Aktionsplan, daher ist
+legacy ein gemeinsamer, deduplizierter Kontrollarm, nicht bitgenaue
+Wiederholung des historischen replay04. Historische Werte stehen oben.
+Der Operatorplan rotiert Position, Timing, Ziel. Koordinierte Aktionen
+ändern zwei Befehle gleicher Phase; keine freie Umsortierung oder neu
+erzeugten Öffnungssequenzen in v1. Phasenzuordnung: vor der ersten
+Hound-/Ballon-Aktion Eröffnung; letzte bis zu vier Ballongruppen und
+Cleanup-Truppen Abschluss; übrige Befehle Hauptarmee. Warden gehört zur
+Hauptarmee; Warden/erste Ballongruppe darf räumlich und zeitlich nicht
+stärker auseinanderdriften als die tolerierte ursprüngliche Kopplung.
+Die Legacy-Generatoren behalten für den Kontrollarm ihre alten Regeln.
+
+Dedup: pro Basis/Arm ein Set von (Tick, Karte, wirksames Feld); ignorierte
+Ability-Felder und Wait-Segmentierung werden normalisiert, identische
+Schlusswartephase wird vom Evaluator erzeugt. Gleiche feste Setup-Daten
+(inkl. Dokument und Karten) für alle Kandidaten; kein globaler Cache über
+unterschiedliche Ausgangszustände. Originaleltern werden roh exakt geprüft,
+dann normalisiert; bei abweichenden Sternen/Schaden bricht der Versuch ab.
+Unterschiede der Endticks durch Warteabtastung werden dokumentiert.
+Vorab identische eingereichte Befehle werden ohne native Auswertung
+übersprungen. Erst während des Kampfes abgeschnittene Suffixe lassen sich
+vorab nicht allgemein als äquivalent erkennen.
+
+Alle Simulationen inkl. schlechter und ungültiger in trials.jsonl je Arm:
+Eltern-/Root-ID, Setup-Hash (setup.json pro Basis), gesamte vorgeschlagene
+Befehlsfolge, tatsächlich ausgeführte Aktionen, unverändertes Befehlspräfix,
+geänderte Suffixe und Edit-Diff, Eltern-/Kindscore, Delta, native
+Ablehnungen (auch die bisherigen Hero-Fehlalarme), Phase, Operator,
+Simulationszeit und best-so-far. Ungültige Angriffe haben kein gültiges
+Finalscore-Delta; ihr beobachteter Teilscore ist separat gespeichert.
+Prefix ist reproduzierbar, kein serialisierter nativer Snapshot.
+Nur im privilegierten Lehrer verwenden; keine privaten Setup-Features
+direkt an Schüler weitergeben. Bei Budgetdefizit keine andere Phase
+auffüllen. Summary enthält Vergleich bei gleichem Zeit-Cutoff pro Basis.
+Nur erfolgreiche vollständige Replays bestimmen die Elite.
+
+Benchmark zuerst: 12 repräsentative Originalangriffe aus replay04,
+beide Pfade mit gleicher Workerzahl. LaloEnv prüft Originalresultat;
+Batch kompiliert dieselben nativen Befehle ohne Live-Rollout und testet
+sowohl bekannten Endtick als auch natürliches Zeitlimit. Erster Modus
+ist lediglich Parität bei vorgegebenem Ende, zweiter die relevantere
+Prüfung für die Suche. Sterne/Prozent/Tick getrennt ausweisen.
+Batch hat keine äquivalente dynamische Kartenmaske und
+keine LaloEnv-_nothing_left-Abbruchlogik. Selbst gleiche Scores ersetzen
+diese Prüfungen nicht; deshalb bleibt LaloEnv vorerst Referenz.
+
+```bash
+.venv/bin/python training/replay_benchmark.py --run results/training/strength/replay04 \
+  --workers 1 2 --repeat 2 --out results/training/strength/replay_benchmark01.json
+
+.venv/bin/python training/phase_search.py --run results/training/strength/replay04 \
+  --bases Base08 Base11 Base15 --seed 403 --per-phase 48 \
+  --out results/training/strength/phase01
+```
+
+Vier Arme x drei Basen x 144 = 1.728 Varianten maximal, plus 24
+Root-Replays (roh/kanonisch) und 12 Best-Verifikationen. Native Zeiten
+erst im Codespace messbar. Optional Smoke-Test mit --per-phase 4 und
+separatem Ausgabeverzeichnis; nicht als finalen Vergleich auswerten.

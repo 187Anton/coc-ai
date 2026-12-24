@@ -69,7 +69,7 @@ def nearest_allowed(env, card, point):
     return int(min(allowed, key=lambda cell: ((cell%MAP_SIZE-point[0])**2 + (cell//MAP_SIZE-point[1])**2, cell)))
 
 
-def execute(env, actions, *, rewrite=None):
+def execute(env, actions, *, rewrite=None, trace=None):
     """Full deterministic replay. Infeasible edited scripts cannot become elites."""
     env.reset()
     try:
@@ -80,7 +80,12 @@ def execute(env, actions, *, rewrite=None):
                 cell = rewrite(index, card, cell)
             if not env.card_mask()[card] or not env.cell_mask(card)[cell]:
                 return dict(valid=False, invalid_card=env.cards[card]['name'], invalid_tick=env.battle.tick)
+            tick = env.battle.tick
             env.step((card, cell))
+            if trace is not None and env.cards[card]['kind'] != 'wait':
+                trace.setdefault('native_rejections', []).extend(
+                    dict(tick=tick, card=env.cards[card]['name'], command=cmd)
+                    for cmd in env.battle.state.get('rejected', []))
         while not env.done:
             env.step((1, 0))
         state = env.battle.state
@@ -96,6 +101,9 @@ def execute(env, actions, *, rewrite=None):
                     unused_cards=[i for i,c in enumerate(env.cards) if c['kind'] not in ('wait','hero_ability')
                                   and env.battle.orders.remaining[c['kind'],c['source']] > 0])
     finally:
+        if trace is not None:
+            trace['executed_actions'] = list(env.actions)
+            trace['observed_score'] = {k: env.battle.state[k] for k in ('stars','destruction','tick')}
         env.close()
 
 
