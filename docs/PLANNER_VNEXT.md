@@ -607,3 +607,48 @@ Basen und keine neuen Modellgewichte.
   --verify 8 --workers 2 \
   --out results/training/strength/macro01
 ```
+
+### macro01: Ergebnis und gezielte Block-Gegenprobe
+
+157/157 gültige Angriffe, 96 adaptive Hauptarmeen und 61 komplette
+Suffix-Transfers. Kein Triple. Base15: adaptive 68,67 % im Mittel,
+bestenfalls 85 % (2 Sterne); Transfers 78,00 %, bester 94 %, alte
+Referenz bleibt 94 %. Base11: adaptive 58,44 %, bester 69 % (2 Sterne);
+Transfers 70,76 %, bester 89 % (vorher 88 %). Alle acht neu
+bewerteten Referenzen stimmen in Sternen/Schaden mit dem Batch überein
+(nicht im Endtick). Das reaktive Neuplanen ist für diese Profile
+deutlich schwächer; keine weiteren blind variierten Profile.
+
+Nächster Versuch verbindet Fehleranalyse mit direkt verwendbaren
+Hybridangriffen: je Basis bester Referenz-Elternangriff und stärkste
+adaptive Variante mit identischem zeitlichem Helden-Präfix und möglichst
+identischem tatsächlichem Hound-Einstieg. Prüfe den nativen Zustand
+vor der ersten Hound-Aktion per Fingerprint; bei abweichendem Zustand
+abbrechen. Einstieg-Abstand wird explizit dokumentiert. Sample
+Zerstörung, lebende Ballons, kumulative ausgespielte Squads,
+Warden/HP/Abdeckung, Zauber, Restverteidigungen bei relativ gleichen
+Zeiten. Native Frames gespeichert.
+
+Fünf festgelegte Zeitfenster (0–12, 12–26, 26–45, 45–72,
+ab 72 s nach Hound). Je Fenster gemeinsames Karten-Vorkommen
+(Ordinalzahl pro Kartentyp) zwischen Referenz und adaptivem Angriff
+kombinieren: nur Positionen, nur Reihenfolge innerhalb vorhandener
+Befehlsslots, oder beides. Originales Karteninventar, vorhandene
+Zeitslots und sämtliche Aktionen außerhalb des Fensters bleiben gleich.
+Keine zusätzlichen Einsatzzeiten, keine beliebige Neuverteilung von
+Truppenzahlen; diese bleiben ausdrücklich weitere Entwicklungsachsen.
+Warden-Guard und statische Masken, vollständiger Live-Replay.
+Transfer in beide Richtungen: Reparatur der schwachen Fortsetzung
+und mögliche Verbesserung der starken Referenz. Score-Delta zum
+jeweiligen Empfänger, nur tatsächlich verschiedene Befehlsfolgen aus
+diesem Experiment und macro01. Bestenwert von macro01 bleibt erhalten.
+Keine kausale Zuweisung eines konkreten Gebäudeschadens nur aus
+Telemetrie; gemessene Transferwirkung gilt für diese Paarung, nicht
+für alle Basen. Maximal 30 Kandidaten je Paar plus Eltern-/Elite-Replays.
+
+```bash
+.venv/bin/python training/block_probe.py \
+  --run results/training/strength/macro01 \
+  --bases Base15 Base11 --pairs 1 --verify 6 --workers 2 \
+  --out results/training/strength/block01
+```
