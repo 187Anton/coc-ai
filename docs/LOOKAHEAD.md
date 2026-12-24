@@ -418,3 +418,51 @@ Replay-Verifikation. Nur Training, ausschließlich dieselbe Engine-Version,
 keine öffentlichen Pläne. Restgebäude und Eltern-/Kindresultate werden
 mitgeschrieben. Das Verfahren ist eine lokale Suche, keine Garantie für
 Triples. Beste Ergebnisse sind optimistische Offline-Trainingsbeispiele.
+
+### Reproduzierbare Triple-Beispiele und Familienvielfalt
+
+`replay01` (Engine-Nachläufe Base07/Base10): 105 verschiedene, exakt
+verifizierte Triples unter 240 lokalen Versuchen (43,75 %). Base07 77/120,
+Base10 28/120; beide 100 %, alle Versuche gültig. Der erste Triple gelang
+bereits beim vierten bzw. siebten Versuch durch die zielgerichtete
+Umplatzierung eines Ballon-Squads auf eine Restverteidigung. Die Resultate
+sind auf zwei vorselektierte Trainingsbasen bedingt, keine öffentliche
+Triple-Rate und keine 105 unabhängigen Angriffsideen.
+
+`replay_search.py --balanced` verwendet die Hälfte der Versuche weiterhin
+auf globale Eliten und die andere Hälfte auf unterschiedliche ursprüngliche
+Angriffsfamilien. `--verify-per-root 3` begrenzt nur die teuren abschließenden
+Replay-Prüfungen je Ausgangsangriff, nicht die Zahl der Versuche oder erfassten
+Triples. Beobachtete und verifizierte Triples getrennt berichten.
+
+`teacher_corpus.py` kann auch die älteren `replay01`-Ergebnisse einlesen. Es
+rekonstruiert die ursprüngliche Elternlinie, zählt erste Triple-Vorfahren,
+prüft die gespeicherten verifizierten Ergebnisdateien, gruppiert konservativ
+nach Drachenfürst-/Königin-/Hund-Einstieg des ursprünglichen Angriffs und
+dedupliziert Befehlsfolgen. Maximal drei Beispiele pro Familie und zwölf pro
+Basis verhindern starke Übergewichtung vieler lokaler Varianten. Alle
+exportierten Beispiele bleiben explizit privilegierte Aktionslabels ohne
+Zustandsdaten, noch kein öffentliches Beobachtungs-Trainingsset. Ein späterer
+Schritt muss die Befehle mit ausschließlich öffentlichen Beobachtungen koppeln.
+
+```bash
+python training/attack_search.py --bases Base04 Base12 --batch 8 \
+  --entry-elites 2 --formation-elites 3 --refine 24 --seed 301 \
+  --out results/training/strength/search02
+python training/replay_search.py --run results/training/strength/search02 \
+  --bases Base04 Base12 --parents 4 --budget 80 --seed 401 \
+  --balanced --verify-per-root 3 --out results/training/strength/replay02
+python training/teacher_corpus.py --runs results/training/strength/replay01 \
+  results/training/strength/replay02 --out results/training/strength/corpus02
+```
+
+Die zwei zusätzlichen Basen sind vorab ausgewählte Trainingsbasen; keine
+Validierungs- oder Testbasen. Die Entscheidung für weiteres Lernen erfolgt
+anhand der Anzahl erfolgreicher Basen und unterschiedlicher Familien statt
+der Anzahl minimaler Varianten. `teacher_corpus.py` prüft die gespeicherten
+Nachlaufdateien auf Konsistenz, startet aber nicht erneut den nativen Replay.
+
+In `replay01` wurden einige spezielle Verteidigungen (u. a. Spiky Tower,
+Multi Archer Tower und Crafting Station) wegen fehlender DPS-Profile als
+Aufräumziele klassifiziert. Die Restgebäude-Suche berücksichtigt jetzt
+zusätzlich die bestehende `EXTRA`-Liste des Taktikcontrollers.

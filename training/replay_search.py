@@ -15,6 +15,7 @@ import strength_probe as strength
 from base_map import center
 from engine_probe import revision, ENGINE_DIR
 from lalo_env import MAP_SIZE, TROOP_KINDS, WAIT_TICKS, PLACE_TICKS
+from lalo_tactics import EXTRA
 
 
 def signature(actions):
@@ -78,7 +79,7 @@ def execute(env, actions):
             env.step((1, 0))
         state = env.battle.state
         remaining = [dict(id=b['id'], name=b['name'], position=center(b), hp=env._health(state, native),
-                          defense=b['name'] == 'Town Hall' or bool(env.air_cover[i].any() or env.ground_cover[i].any()))
+                          defense=b['name'] in EXTRA or bool(env.air_cover[i].any() or env.ground_cover[i].any()))
                      for i,(b,native) in enumerate(zip(env.buildings, env.native_ids)) if env._health(state, native) > 0]
         # Only actual executed actions, including any terminal waits.
         actual = list(env.actions)
@@ -90,9 +91,16 @@ def execute(env, actions):
         env.close()
 
 
-def initial_parents(rows, count):
-    """Distinct near-successes, not repeated waiting scripts."""
-    seen, best = set(), []
+def root_family(row):
+    """Coarse training family: hero opening and main entry deployment cells."""
+    names = ('Dragon Duke', 'Archer Queen', 'Ice Hound')
+    return tuple(next((tuple(a[2:4]) for a in row['moves'] if a[1] == name), None)
+                 for name in names)
+
+
+def initial_parents(rows, count, *, diverse=False):
+    """Distinct near-successes, optionally prioritize different attack families."""
+    seen, best, deferred, families = set(), [], [], set()
     for r in sorted(rows, key=m.rank, reverse=True):
         if r['rejected'] or not r.get('privileged'):
             continue
@@ -100,10 +108,15 @@ def initial_parents(rows, count):
         if key in seen:
             continue
         seen.add(key)
+        family = root_family(r)
+        if diverse and family in families:
+            deferred.append(r)
+            continue
+        families.add(family)
         best.append(r)
         if len(best) == count:
             break
-    return best
+    return (best + deferred)[:count]
 
 
 def proposals(env, parent, rng):
@@ -158,11 +171,12 @@ def search(engine, name, args):
     folder.mkdir(parents=True)
     rng = random.Random(args.seed)
     archive, trials, seen = [], [], set()
-    for r in initial_parents(rows,args.parents):
+    balanced = getattr(args, 'balanced', False)
+    for r in initial_parents(rows,args.parents,diverse=balanced):
         replay = execute(env, signature(r['actions']))
         if not replay['valid'] or any(replay[k] != r[k] for k in ('stars','destruction','tick')):
             raise RuntimeError(f'{name} source replay mismatch: {r["seed"]}')
-        replay.update(seed=r['seed'], parent_seed=None, source='replay_search', privileged=True, mutation=None)
+        replay.update(seed=r['seed'], parent_seed=None, root_seed=r['seed'], source='replay_search', privileged=True, mutation=None)
         seen.add(signature(replay['actions']))
         archive.append(replay)
     if not archive:
@@ -174,9 +188,16 @@ def search(engine, name, args):
     m.write_json(folder/'parents.json',archive)
     # Keep several competing parents and preserve the original best at all times.
     streams = {r['seed']:proposals(env,r,rng) for r in archive}
+    roots = [r['seed'] for r in archive]
     for n in range(args.budget):
         elite = sorted(archive,key=m.rank,reverse=True)[:args.parents]
         parent = elite[n%len(elite)]
+        if balanced and n % 2 == 0:
+            # Keep exploring separate original approaches, without abandoning
+            # the previous successful global-elite optimization on odd trials.
+            root = roots[(n//2)%len(roots)]
+            members = sorted((r for r in archive if r['root_seed']==root),key=m.rank,reverse=True)[:2]
+            parent = members[(n//(2*len(roots)))%len(members)]
         stream = streams.setdefault(parent['seed'],proposals(env,parent,rng))
         for _ in range(500):
             actions, change = next(stream)
@@ -187,7 +208,7 @@ def search(engine, name, args):
             raise RuntimeError('No unseen local edit found')
         result = execute(env,actions)
         # Unique negative IDs distinguish new trials from source attack IDs.
-        result.update(seed=-(n+1), parent_seed=parent['seed'], source='replay_search', privileged=True, mutation=change)
+        result.update(seed=-(n+1), parent_seed=parent['seed'], root_seed=parent['root_seed'], source='replay_search', privileged=True, mutation=change)
         trials.append(result)
         if result['valid']:
             actual = signature(result['actions'])
@@ -204,6 +225,8 @@ def search(engine, name, args):
     best = max(archive,key=m.rank)
     m.save_best(folder,env,best)
     verified, distinct = [],set()
+    verified_by_root = {}
+    verify_cap = getattr(args, 'verify_per_root', None)
     for r in sorted(archive,key=m.rank,reverse=True):
         if (r['stars'],r['destruction']) != (3,100):
             continue
@@ -211,16 +234,22 @@ def search(engine, name, args):
         if sig in distinct:
             continue
         distinct.add(sig)
+        if verify_cap is not None and verified_by_root.get(r['root_seed'], 0) >= verify_cap:
+            continue
         dest = folder/'verified_triples'/str(r['seed'])
         dest.mkdir(parents=True)
         m.save_best(dest,env,r)
         verified.append(r['seed'])
+        verified_by_root[r['root_seed']] = verified_by_root.get(r['root_seed'], 0)+1
     valid = [r for r in trials if r['valid']]
     result = dict(baseline=baseline_score,best=m.rank(best)[:2],best_seed=best['seed'],
                   trials=len(trials),valid=len(valid),invalid=len(trials)-len(valid),
                   improved_over_baseline=sum(m.rank(r)[:2]>baseline_score for r in valid),
                   mean_damage=mean(r['destruction'] for r in valid) if valid else None,
                   verified_triple_seeds=verified,verified_distinct_triples=len(verified),
+                  root_count=len(roots),successful_roots=len(verified_by_root),
+                  observed_triples=sum((r['stars'],r['destruction'])==(3,100) for r in valid),
+                  distinct_triple_candidates=len(distinct), verify_per_root=verify_cap, balanced=balanced,
                   baseline_remaining=baseline['remaining'],best_remaining=best['remaining'])
     m.write_json(folder/'summary.json',result)
     print(name,'replay search summary',result,flush=True)
@@ -235,8 +264,10 @@ def main():
     parser.add_argument('--parents',type=int,default=4)
     parser.add_argument('--budget',type=int,default=120)
     parser.add_argument('--seed',type=int,default=401)
+    parser.add_argument('--balanced',action='store_true',help='Allocate half the attempts to distinct starting families')
+    parser.add_argument('--verify-per-root',type=int,help='Limit expensive verification replays per original parent; default verifies all')
     args = parser.parse_args()
-    if min(args.parents,args.budget)<1 or len(set(args.bases))!=len(args.bases):
+    if min(args.parents,args.budget)<1 or len(set(args.bases))!=len(args.bases) or (args.verify_per_root is not None and args.verify_per_root<1):
         parser.error('Positive budgets and unique bases required')
     manifest=json.loads((args.run/'summary.json').read_text())
     current_engine=revision(ENGINE_DIR)
