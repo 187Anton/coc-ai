@@ -1,7 +1,7 @@
 """Blind portfolio selection over synthetic public hypotheses.
 
 Replays saved scripts only. Actual hidden layout and final results cannot be used
-to rank candidates. This experiment varies the unknown Castle roster, not traps.
+to rank candidates. Optional synthetic hidden layouts come from an independent prior.
 """
 import argparse
 import gzip
@@ -29,15 +29,21 @@ CASTLE_HYPOTHESES = {
 }
 
 
-def scenarios(engine, name):
+def scenarios(engine, name, *, hidden_samples=0, hidden_seed=101):
     """Build only from public layouts and fixed independent uncertainty cases."""
     result = {key: LaloEnv(engine, lookahead.public_setup(engine, name, castle_hypothesis=roster))
               for key, roster in CASTLE_HYPOTHESES.items()}
     reference = result["default"]
+    if hidden_samples:
+        from hidden_scenarios import build_prior, setup
+        prior = build_prior()
+        for seed in range(hidden_seed, hidden_seed+hidden_samples):
+            result[f"hidden_{seed}"] = LaloEnv(engine, setup(engine, name, reference.setup, prior, seed=seed))
     for env in result.values():
         if env.cards != reference.cards or env.setup["army"] != reference.setup["army"]:
             raise ValueError("Hypotheses must have the same attack action space")
-        if any(o["kind"] == "trap" or o["name"] == "Hidden Tesla" for o in env.setup["scene"]["objects"]):
+        if "synthetic_hidden" not in env.setup and any(o["kind"] == "trap" or o["name"] == "Hidden Tesla"
+                for o in env.setup["scene"]["objects"]):
             raise ValueError("Hidden layout leaked into public hypotheses")
     hashes = {key: digest(env.setup["document"]) for key, env in result.items()}
     if len(set(hashes.values())) != len(hashes):
@@ -105,10 +111,10 @@ def actual_result(reference):
     return {k: final[k] for k in METRICS}
 
 
-def select(engine, runs, name, methods):
+def select(engine, runs, name, methods, *, hidden_samples=0, hidden_seed=101):
     if name not in BASES:
         raise ValueError("Only existing experimental bases are supported")
-    worlds, hashes = scenarios(engine, name)
+    worlds, hashes = scenarios(engine, name, hidden_samples=hidden_samples, hidden_seed=hidden_seed)
     scripts, references = saved_scripts(runs, name, methods, hashes["default"])
     rows = []
     for script in scripts:
@@ -141,16 +147,27 @@ def main():
     parser.add_argument("--methods", nargs="+", choices=METHODS,
                         default=["itzu", "lookahead", "lookahead_v2"])
     parser.add_argument("--bases", nargs="+", choices=BASES, default=BASES)
+    parser.add_argument("--hidden-samples", type=int, default=0)
+    parser.add_argument("--hidden-seed", type=int, default=101)
     args = parser.parse_args()
+    if not 0 <= args.hidden_samples <= 20 or args.hidden_seed < 0:
+        parser.error("Require 0..20 hidden samples and a nonnegative seed")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     result = dict(runs=[str(r) for r in args.runs], engine=revision(ENGINE_DIR),
-                  scenarios=CASTLE_HYPOTHESES, bases={}, status="running")
+                  scenarios=CASTLE_HYPOTHESES, hidden_samples=args.hidden_samples,
+                  hidden_seed=args.hidden_seed, bases={}, status="running")
+    if args.hidden_samples:
+        from hidden_scenarios import PRIOR_BASES, build_prior
+        result["prior_bases"] = PRIOR_BASES
+        result["prior_counts"] = {key: {k: v[k] for k in ("count", "level")}
+                                  for key, v in build_prior().items()}
     with args.out.open("x") as file:
         json.dump(result, file)
     try:
         with Engine(1) as engine:
             for name in args.bases:
-                result["bases"][name] = select(engine, args.runs, name, args.methods)
+                result["bases"][name] = select(engine, args.runs, name, args.methods,
+                    hidden_samples=args.hidden_samples, hidden_seed=args.hidden_seed)
                 write_json(args.out, result)
         result["status"] = "completed"
     except BaseException as error:

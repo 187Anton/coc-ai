@@ -97,7 +97,7 @@ class Engine:
         self.resources.close()
 
     def prepare(self, layout: dict, army: dict, th: int = 19, mode: str = "max", modifier: str | None = None,
-                defense_profiles: dict | None = None, turn: int = 0) -> dict:
+                defense_profiles: dict | None = None, turn: int = 0, defense_seed: int | None = None) -> dict:
         """Basis + Armee -> alles, was ein Kampf braucht (wie start_live in serve.py).
 
         modifier = Kampf-Modifier der Engine (battle_modifiers.py), macht den Kampf schwerer:
@@ -115,7 +115,7 @@ class Engine:
         army = merge_castle_spells(army)
         village = serve.document_village(layout, th, mode, None, None, serve.upgrade_options({}))
         scene = serve.visual_scene(village, self.sprites)
-        scene = serve.fill_defenses(scene, self.library.groups, None)
+        scene = serve.fill_defenses(scene, self.library.groups, defense_seed)
         if defense_profiles and defense_profiles.get("format") == "defense_spec":
             # Kurze Regeln ("alle Infernos multi", ...) -> Dokument (siehe defense_spec.py)
             from defense_spec import build_document
@@ -127,7 +127,7 @@ class Engine:
         if turn:                                        # die Platz-IDs bleiben beim Drehen gleich
             village = turn_village(village, scene, turn)
             document = turn_document(document, turn)
-            scene = serve.fill_defenses(serve.visual_scene(village, self.sprites), self.library.groups, None)
+            scene = serve.fill_defenses(serve.visual_scene(village, self.sprites), self.library.groups, defense_seed)
         # Engine prüft das Dokument (falsche Werte -> Fehler) und ergänzt alles, was fehlt
         defense = serve.defense_for_replay(document, scene, self.library.groups)
         # Die eigenen Wahlen auch in die Szene schreiben, damit BaseMap (z. B. "ist das ein

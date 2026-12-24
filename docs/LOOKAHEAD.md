@@ -133,6 +133,30 @@ Die robuste Auswahl maximiert zuerst die schlechteste Sternzahl unter den Szenar
 
 Die abgeleiteten Ergebnisse sind ausdrücklich **private Auswertungslabels**. Keine tatsächliche Fallenposition, tatsächliche Besetzung oder auf diesen Labels basierende Kandidatenwahl wird in die Planung übernommen. Die nächsten Modellierungsmaßnahmen hängen von den gemessenen Effekten ab.
 
+## Experiment: unbekannte Positionen als Unsicherheit
+
+`ablation01` zeigte über je drei V2-Angriffe folgende mittlere Änderungen (vier kontrollierte Kontraste je Faktor und Angriff):
+
+| Faktor entfernt/ersetzt | Base07 Sterne / Prozentpunkte | Base10 Sterne / Prozentpunkte |
+|---|---:|---:|
+| Fallen | +0,17 / +9,67 | +0,25 / +9,58 |
+| Teslas | 0 / −0,17 | +0,58 / +17,92 |
+| Clanburg durch Standard ersetzt | −0,17 / −2,33 | −0,08 / +2,08 |
+
+Die Kontraste sind nicht additiv; der Nenner der Zerstörungsquote kann sich ändern. Die Stichprobe ist klein. Der Test legt insbesondere nahe, auch unbekannte Positionen zu berücksichtigen.
+
+`hidden_scenarios.py` erzeugt synthetische Szenarien aus dem sichtbaren Layout und aggregierten Beobachtungen von elf anderen vorhandenen Trainingsbasen (Base04–16, ohne Base07 und Base10). Es verwendet Mediananzahlen und -level sowie grobe Häufigkeiten relativ zum Basiszentrum und zur nächsten sichtbaren Verteidigung. Freie Positionen werden reproduzierbar gezogen, ohne die tatsächlichen Zielpositionen zu übernehmen. Die sichtbaren Objekte und die Standard-Clanburgbesetzung müssen mit der öffentlichen Referenz übereinstimmen. Die Platzierungshypothesen sind keine kalibrierte Wahrscheinlichkeitsverteilung; insbesondere fehlen räumliche Abhängigkeiten zwischen Fallen und unbekannte Modi.
+
+```bash
+.venv/bin/python training/stress_plans.py \
+  --runs results/training/lookahead/comparison02 results/training/lookahead/comparison03 \
+  --methods itzu lookahead lookahead_v2 \
+  --hidden-samples 3 --hidden-seed 101 \
+  --out results/training/lookahead/stress02.json
+```
+
+Drei zusätzliche synthetische Hypothesen mit Standard-Clanburg ergänzen die drei ursprünglichen Clanburgvarianten. Alle Kandidaten werden anhand derselben Szenarien beurteilt. Die realen vollständigen Ergebnisse bleiben bis zur Gewinnerauswahl unberücksichtigt. Ohne `--hidden-samples` bleibt die bisherige Auswahl unverändert. `stress02` prüft nur die Auswahl bereits vorhandener Pläne, nicht eine neue Suche oder laufende Anpassung im Kampf. Erst bei aussagekräftigen Ergebnissen lohnt sich die Integration mehrerer Hypothesen in Lookahead selbst. Eine unabhängige Validierung steht weiterhin aus.
+
 ## Abgrenzung und offene Aufgaben
 
 1. Native Reproduzierbarkeit und Laufzeit messen, insbesondere spät im Kampf und mit repräsentativem Befehlspräfix.
@@ -142,4 +166,4 @@ Die abgeleiteten Ergebnisse sind ausdrücklich **private Auswertungslabels**. Ke
 5. Erst danach Bildschirm-/Video-Provider, Zustandsschätzung und echte rollierende Anpassung an beobachtete Abweichungen bauen. Ein World Model ist erst bei einem nachgewiesenen Geschwindigkeitsproblem sinnvoll.
 6. Base20/Base21 bleiben bis zur abschließenden, getrennten Evaluation vollständig unbenutzt.
 
-Lokaler Teststand: 17 neue Tests und 6 bisherige Multi2-/Multi3-Tests bestanden in einer lokalen Python-Umgebung. Die Tests verwenden echte vorhandene Layout-/Armeedaten und synthetische Kampf-Fixtures; sie belegen die Kontrolllogik, nicht die tatsächliche Lalo-Leistung oder native Reproduzierbarkeit.
+Lokaler Teststand: 22 Tests und 6 bisherige Multi2-/Multi3-Tests bestanden in einer lokalen Python-Umgebung. Die Tests verwenden echte vorhandene Layout-/Armeedaten und synthetische Kampf-Fixtures; sie belegen die Kontrolllogik, nicht die tatsächliche Lalo-Leistung oder native Reproduzierbarkeit.

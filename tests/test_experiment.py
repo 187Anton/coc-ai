@@ -13,6 +13,7 @@ import compare_plans
 import audit_plans
 import stress_plans
 import ablate_plans
+import hidden_scenarios
 import engine_probe
 import lookahead
 from lalo_env import PLACE_TICKS
@@ -90,6 +91,10 @@ class ExperimentTests(unittest.TestCase):
             self.assertEqual(len(set(stress["hypothesis_hashes"].values())), 3)
             self.assertGreaterEqual(len(stress["candidates"]), 1)
             self.assertIn("actual", stress["candidates"][stress["best_robust"]])
+            stress_hidden = stress_plans.select(env.engine, [args.out], "Base10",
+                                                ["lookahead_v2"], hidden_samples=1, hidden_seed=101)
+            self.assertIn("hidden_101", stress_hidden["hypothesis_hashes"])
+            self.assertEqual(len(set(stress_hidden["hypothesis_hashes"].values())), 4)
             ablation = ablate_plans.diagnose(env.engine, [args.out], "Base10", ["lookahead_v2"])
             self.assertTrue(ablation["private_evaluation"])
             self.assertEqual(len(ablation["candidates"]), 1)
@@ -124,6 +129,20 @@ class ExperimentTests(unittest.TestCase):
         for row in variant["document"]["level"]["buildings"]:
             self.assertEqual(row, original_rows[row["id"]])
         self.assertEqual(engine_probe.digest(full["document"]), before)
+
+    def test_hidden_prior_excludes_experimental_validation_and_test_bases(self):
+        excluded = {"Base07", "Base10", *(f"Base{i:02}" for i in range(17, 22))}
+        self.assertTrue(excluded.isdisjoint(hidden_scenarios.PRIOR_BASES))
+        prior = hidden_scenarios.build_prior()
+        data, tables = hidden_scenarios.catalogue()
+        raw, profiles = hidden_scenarios.load_base(hidden_scenarios.DATA / "bases/Base07.json")
+        visible, _ = lookahead.public_layout(raw, profiles, tables)
+        first = hidden_scenarios.sample_layout(visible, prior, seed=101)
+        self.assertEqual(first, hidden_scenarios.sample_layout(visible, prior, seed=101))
+        self.assertNotEqual(first, hidden_scenarios.sample_layout(visible, prior, seed=102))
+        length = len(visible["boards"][0]["items"])
+        self.assertEqual(first["boards"][0]["items"][:length], visible["boards"][0]["items"])
+        self.assertEqual(len(first["boards"][0]["items"])-length, sum(v["count"] for v in prior.values()))
 
     def test_delta(self):
         with tempfile.TemporaryDirectory() as temp:
