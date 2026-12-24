@@ -157,6 +157,26 @@ Die Kontraste sind nicht additiv; der Nenner der Zerstörungsquote kann sich än
 
 Drei zusätzliche synthetische Hypothesen mit Standard-Clanburg ergänzen die drei ursprünglichen Clanburgvarianten. Alle Kandidaten werden anhand derselben Szenarien beurteilt. Die realen vollständigen Ergebnisse bleiben bis zur Gewinnerauswahl unberücksichtigt. Ohne `--hidden-samples` bleibt die bisherige Auswahl unverändert. `stress02` prüft nur die Auswahl bereits vorhandener Pläne, nicht eine neue Suche oder laufende Anpassung im Kampf. Erst bei aussagekräftigen Ergebnissen lohnt sich die Integration mehrerer Hypothesen in Lookahead selbst. Eine unabhängige Validierung steht weiterhin aus.
 
+## Experiment: Beobachtungs-Feedback statt starrer Befehlsfolge
+
+`stress02` lieferte auf Base07 mit sechs Szenarien 2 Sterne/76 % statt 2/72 % (Standardhypothese); auf Base10 verschlechterte sich die gewählte Befehlsfolge von 2/59 % auf 1/64 %. Auf Base10 sagten alle drei Hypothesen ohne versteckte Objekte 3 Sterne für die beiden besten V2-Kandidaten voraus, die drei synthetischen Positionshypothesen dagegen nur 2. Das korrigiert die optimistische Prognose teilweise, hat aber noch keinen robusten Auswahlvorteil nachgewiesen. Die größere Szenarienmenge wird daher noch nicht in Lookahead integriert.
+
+`observe_plans.py` isoliert nun den Nutzen laufender Beobachtungen mit derselben vorhandenen Makro-Regelstrategie und denselben Startparametern:
+
+1. `predicted`: Regelcontroller auf der öffentlichen Hypothese, mit gefiltertem Beobachtungsadapter.
+2. `blind`: exakt dessen aufgezeichnete Aktionsfolge auf der vollständigen Basis (keine Neuplanung).
+3. `reactive`: derselbe Regelcontroller auf der vollständigen Basis, aber ausschließlich mit der öffentlichen Projektion jedes neuen Frames. Das vollständige Setup ist nur für die Ausführung zuständig.
+
+Der Controller bekommt eine separate Sicht mit dem öffentlichen Ausgangslayout, geschätzten sichtbaren Gebäude-Lebensanteilen, eigenen Positionen/Lebensanteilen und Karteninventar. Es gibt keine nativen Ziel-IDs, keine exakten HP, keine Fallendaten und keine nicht verifizierten Gegner- oder Tesla-Beobachtungen. Die sichtbaren Gebäude werden anhand Name und Koordinaten zugeordnet. Fehlende HP werden als intakt angenommen; eine auf null gerundete HP-Anzeige zählt nicht automatisch als Zerstörung. Die Queen-Ausrichtung muss ohne bekanntes Ziel aus Positionsänderungen geschätzt werden. Deshalb ist dieses Verfahren nicht identisch mit bisherigen ungefilterten Itzu/Selinho-Ergebnissen. Es ist auch noch keine bildbasierte Zustandsmessung und kein Lookahead-V3.
+
+```bash
+.venv/bin/python training/observe_plans.py \
+  --methods itzu selinho --batch 3 --seed 41 \
+  --out results/training/lookahead/observe01.json
+```
+
+Drei vollständige Kämpfe je Paar, insgesamt 36 für zwei Basen, zwei Methoden und drei Startparameter. `star_delta` und `destruction_delta` vergleichen ausschließlich reactive gegen blind. `reactive_wins`/ `reactive_losses` priorisieren Sterne vor Zerstörung. Die Zeit `planning_s` misst Beobachtungsprojektion und Entscheidungslogik, nicht den Simulator oder spätere Bildverarbeitung. Der Test quantifiziert den Feedbacknutzen auf beiden Entwicklungsbasen; unabhängige Validierung und Beobachtung gegnerischer Einheiten stehen weiterhin aus.
+
 ## Abgrenzung und offene Aufgaben
 
 1. Native Reproduzierbarkeit und Laufzeit messen, insbesondere spät im Kampf und mit repräsentativem Befehlspräfix.
@@ -166,4 +186,4 @@ Drei zusätzliche synthetische Hypothesen mit Standard-Clanburg ergänzen die dr
 5. Erst danach Bildschirm-/Video-Provider, Zustandsschätzung und echte rollierende Anpassung an beobachtete Abweichungen bauen. Ein World Model ist erst bei einem nachgewiesenen Geschwindigkeitsproblem sinnvoll.
 6. Base20/Base21 bleiben bis zur abschließenden, getrennten Evaluation vollständig unbenutzt.
 
-Lokaler Teststand: 22 Tests und 6 bisherige Multi2-/Multi3-Tests bestanden in einer lokalen Python-Umgebung. Die Tests verwenden echte vorhandene Layout-/Armeedaten und synthetische Kampf-Fixtures; sie belegen die Kontrolllogik, nicht die tatsächliche Lalo-Leistung oder native Reproduzierbarkeit.
+Lokaler Teststand: 24 Tests und 6 bisherige Multi2-/Multi3-Tests bestanden in einer lokalen Python-Umgebung. Die Tests verwenden echte vorhandene Layout-/Armeedaten und synthetische Kampf-Fixtures; sie belegen die Kontrolllogik, nicht die tatsächliche Lalo-Leistung oder native Reproduzierbarkeit.
