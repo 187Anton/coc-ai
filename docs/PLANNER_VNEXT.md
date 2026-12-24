@@ -480,3 +480,49 @@ dieselbe Bewertung); bei identischem Setup wird er jedoch nur einmal
 pro Batch bzw. Live-Verifikation simuliert. Wiederverwendung ist an
 den betreffenden Zeilen explizit dokumentiert. Die Batch-Mittelwerte
 sind unverifizierte Screening-Ergebnisse, keine bestätigten Treffer.
+
+### route02: Resultat und iterative Elite-Suche
+
+Base11: guided/control je 84 Kandidaten, je 30 live geprüft.
+Mittelwerte der verifizierten Top-Kandidaten 78,70/80,10 %, beide
+besten 86 % (2 Sterne). Base15: je 90 Kandidaten, je 30 live
+geprüft, 82,27/83,60 %; guided 93 %, control 89 %, Ausgang 88 %.
+Insgesamt 348 Arm-Kandidaten, 313 unterschiedliche Batch-Kandidaten,
+108 unterschiedliche Live-Verifikationen, keine Triples. Batch- und
+Live-Zeit zusammen ca. 233 s. Beide Arme 5 Verbesserungen gegenüber
+dem jeweiligen Elternangriff. Kein nachgewiesener allgemeiner Vorteil
+der Flugwegheuristik; der 93-%-Angriff ist ein tatsächlicher neuer Elite.
+
+Nächster Schritt: nicht noch einmal einen großen unabhängigen
+Variantenlauf, sondern ein iterativer Beam über bestätigte vollständige
+Angriffe. Eltern: bestätigte route02-Eltern und Live-Kandidaten; bester
+noch nicht expandierter Kandidat zuerst, zweiter möglichst aus anderer
+grober Eröffnungs-/Einstiegsfamilie. Keine schlechtere Variante ersetzt
+den bisherigen Bestwert. Neu bestätigte Varianten sind mögliche Eltern
+der nächsten Runde, einschließlich Plateaus. Stopp bei Triple oder
+Rundenbudget. Gemeinsames Verzeichnis und Setup-Prüfung; historische
+phase/replay/strategic/route-Befehlsfolgen aus gleichem Setup dedupliziert.
+
+Fünf Vorschlagsquellen je Parent: vereinen kompatibler, bereits
+bestätigter nicht schlechterer gleichzeitiger Slot-Edits (keine
+Konflikte, gleiche Zeitstruktur und Kartenfolge); Restgebäude;
+Retiming an benachbarten Wartezeiten; koordinierte Verschiebung/
+Aufteilung der ersten Ballonwelle mit Warden-Guard; lokale Vorschläge
+mit und ohne native Flugwegdaten. Gleichmäßiger Wechsel der verfügbaren
+Quellen, freie Anteile auf verbleibende Quellen umgelegt; feste
+Gesamtobergrenze je Parent. Screening durch vollständige native Batch-
+Simulation, danach bis zu acht Live-Prüfungen (globale Top-Kandidaten
+plus unterschiedliche Operatoren). Neue Elite nur bei Live-Gültigkeit
+und übereinstimmenden Sternen/Schaden. Speichert alle Kandidaten,
+reproduzierbare Präfixe, Parent-ID, Änderungen, bestätigte bzw.
+nicht bestätigte Resultate und Eltern-Telemetrie. Heuristische
+Exploitation, kein fairer Wirksamkeitsvergleich der Operatoren und
+keine Aussage über die Leistung auf unbekannten Basen.
+
+```bash
+.venv/bin/python training/elite_refine.py \
+  --run results/training/strength/route02 \
+  --bases Base15 Base11 --rounds 3 --width 2 \
+  --per-category 6 --verify 8 --workers 2 \
+  --out results/training/strength/elite01
+```
