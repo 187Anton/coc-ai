@@ -78,3 +78,29 @@ class ReplaySearchTests(unittest.TestCase):
             self.assertEqual(result['root_count'],2)
             self.assertNotEqual(trials[0]['root_seed'],trials[2]['root_seed'])
             self.assertTrue(result['balanced'])
+
+    def test_partial_hp_tiebreak_and_continuation(self):
+        low=dict(stars=2,destruction=99,tick=2000,rejected=[],remaining=[dict(hp=.09,defense=True)])
+        high=dict(low,remaining=[dict(hp=.8,defense=True)],tick=1900)
+        self.assertGreater(search.finish_rank(low),search.finish_rank(high))
+        self.assertLess(search.finish_rank(low),search.finish_rank(dict(high,destruction=100)))
+        env,_=fixture('Base07')
+        layout=Layout(env,diagnostic_full=True)
+        p=search.m.candidates('itzu',len(layout.openings),SimpleNamespace(seed=301,batch=1),0,[])[0][1]
+        row=strength.fight(env,layout,301,p); row['source']='attack_search'
+        with tempfile.TemporaryDirectory() as temp, redirect_stdout(StringIO()):
+            root=Path(temp); src=root/'source'/'Base07'; src.mkdir(parents=True)
+            (src/'games.json').write_text(json.dumps([row]))
+            first=SimpleNamespace(run=root/'source',out=root/'first',seed=401,parents=1,budget=2)
+            a=search.search(env.engine,'Base07',first)
+            second=SimpleNamespace(continue_from=root/'first',out=root/'second',seed=402,parents=1,budget=3,finish=True)
+            b=search.search(env.engine,'Base07',second)
+            self.assertEqual(tuple(a['best']),tuple(b['baseline']))
+            self.assertEqual(b['previous_trials'],2)
+            self.assertEqual(b['total_trials'],5)
+            self.assertGreaterEqual(tuple(b['best']),tuple(a['best']))
+            from teacher_corpus import lineage
+            folder=second.out/'Base07'
+            _,root_of,seen=lineage(json.loads((folder/'parents.json').read_text()),json.loads((folder/'trials.json').read_text()))
+            self.assertEqual(len(seen),6)
+            self.assertEqual(root_of[-5],301)

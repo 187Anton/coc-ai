@@ -86,9 +86,93 @@ def execute(env, actions):
         moves = [[tick, env.cards[c]['name'], cell%MAP_SIZE, cell//MAP_SIZE]
                  for _,tick,c,cell in orders(actual, env.cards)]
         return dict(valid=not env.rejected, stars=state['stars'], destruction=state['destruction'], tick=env.battle.tick,
-                    actions=actual, moves=moves, rejected=list(env.rejected), remaining=remaining)
+                    actions=actual, moves=moves, rejected=list(env.rejected), remaining=remaining,
+                    unused_cards=[i for i,c in enumerate(env.cards) if c['kind'] not in ('wait','hero_ability')
+                                  and env.battle.orders.remaining[c['kind'],c['source']] > 0])
     finally:
         env.close()
+
+
+def finish_rank(row):
+    """Use measured partial damage as a tie-break only, never above stars/percent."""
+    remaining = row['remaining']
+    return (row['stars'], row['destruction'],
+            -sum(b['hp'] for b in remaining if b['defense']),
+            -sum(b['hp'] for b in remaining), -len(row['rejected']), -row['tick'])
+
+
+def finishing_proposals(env, parent):
+    """Local coordinated edits for near-triples, guided by private residuals."""
+    actions = signature(parent['actions'])
+    commands = list(orders(actions, env.cards))
+    balloons = [c for c in commands if env.cards[c[2]]['name'] == 'Balloon Squad']
+    cleanup = [c for c in commands if env.cards[c[2]]['name'] in ('Minion','Archer')]
+    freeze = [c for c in commands if env.cards[c[2]]['name'] == 'Freeze']
+    remaining = sorted(parent['remaining'], key=lambda b: (not b['defense'], b['hp'], b['id']))
+    defenses=[b for b in remaining if b['defense']]
+    # Coordinate two different residual targets before exhausting variants of
+    # one target. The original timing and troop budget are retained.
+    if len(defenses)>=2 and len(balloons)>=2:
+        for targets in ((defenses[0],defenses[1]),(defenses[1],defenses[0])):
+            changed=list(actions)
+            for (index,_,card,_),target in zip(balloons[-2:],targets):
+                changed[index]=(card,nearest_allowed(env,card,target['position']))
+            if tuple(changed)!=actions:
+                yield tuple(changed),dict(kind='finish_two_targets',targets=[t['name'] for t in targets],indices=[c[0] for c in balloons[-2:]])
+    if defenses and cleanup and balloons:
+        junk=next((b for b in remaining if not b['defense']),None)
+        if junk:
+            changed=list(actions)
+            bi,_,bc,_=balloons[-1]; ci,_,cc,_=cleanup[-1]
+            changed[bi]=(bc,nearest_allowed(env,bc,defenses[0]['position']))
+            changed[ci]=(cc,nearest_allowed(env,cc,junk['position']))
+            if tuple(changed)!=actions:
+                yield tuple(changed),dict(kind='finish_defense_cleanup',targets=[defenses[0]['name'],junk['name']],indices=[bi,ci])
+    for target in remaining[:4]:
+        x,y = target['position']
+        pool = balloons[-4:] if target['defense'] else cleanup[-4:]
+        if not pool:
+            continue
+        # If a card was never used, add it at a late decision boundary, not
+        # after the native battle has finished. The simulator validates it.
+        for card in parent.get('unused_cards', []):
+            name=env.cards[card]['name']
+            if (target['defense'] and name not in ('Balloon Squad','Freeze','Earthquake','Inferno Dragon')) or (not target['defense'] and name not in ('Minion','Archer')):
+                continue
+            for index,_,_,_ in pool[-2:]:
+                new=nearest_allowed(env,card,(x,y))
+                yield (*actions[:index],(card,new),*actions[index:]),dict(kind='finish_unused_card',card=name,target=target['name'],index=index)
+        # Try coordinated direct reinforcements before enumerating small offsets.
+        if len(pool)>=2:
+            changed=list(actions)
+            for index,_,card,_ in pool[-2:]:
+                changed[index]=(card,nearest_allowed(env,card,(x,y)))
+            if tuple(changed)!=actions:
+                yield tuple(changed),dict(kind='finish_pair',target=target['name'],indices=[c[0] for c in pool[-2:]])
+        if target['defense']:
+            for fi,_,fc,_ in reversed(freeze[-2:]):
+                bi,_,bc,_=pool[-1]
+                changed=list(actions)
+                changed[fi]=(fc,nearest_allowed(env,fc,(x,y)))
+                changed[bi]=(bc,nearest_allowed(env,bc,(x,y)))
+                if tuple(changed)!=actions:
+                    yield tuple(changed),dict(kind='finish_freeze_pair',target=target['name'],indices=[fi,bi])
+        # Nearby legal alternatives can lead to different native target choices.
+        for dx,dy in ((0,0),(-2,0),(2,0),(0,-2),(0,2)):
+            for index, _, card, cell in reversed(pool):
+                new = nearest_allowed(env,card,(x+dx,y+dy))
+                if new != cell:
+                    changed = list(actions)
+                    changed[index] = (card,new)
+                    yield tuple(changed),dict(kind='finish_position',card=env.cards[card]['name'],target=target['name'],index=index,to_cell=new)
+        # Shift the last reserve within its adjacent waits, retaining every
+        # other command time, when enough room exists.
+        for index,_,card,_ in reversed(pool[-2:]):
+            for delta in (-4,4,-8,8):
+                moved=retime(actions,env.cards,index,delta*WAIT_TICKS[0])
+                if moved is not None:
+                    yield moved,dict(kind='finish_timing',card=env.cards[card]['name'],target=target['name'],index=index,shift_ticks=delta*WAIT_TICKS[0])
+
 
 
 def root_family(row):
@@ -119,13 +203,15 @@ def initial_parents(rows, count, *, diverse=False):
     return (best + deferred)[:count]
 
 
-def proposals(env, parent, rng):
+def proposals(env, parent, rng, *, finish=False):
     """Local perturbations, biased toward late residual targets and spell timing."""
     actions = signature(parent['actions'])
     commands = list(orders(actions, env.cards))
     cleanup = [c for c in commands if env.cards[c[2]]['name'] in ('Minion','Archer')]
     balloons = [c for c in commands if env.cards[c[2]]['name'] == 'Balloon Squad']
     spells = [c for c in commands if env.cards[c[2]]['kind'] in ('spell','hero_ability')]
+    if finish:
+        yield from finishing_proposals(env,parent)
     # First propose target-specific edits of the last few appropriate deployments.
     remaining = sorted(parent['remaining'], key=lambda b: (not b['defense'], b['hp'], b['id']))
     for target in remaining[:8]:
@@ -161,10 +247,9 @@ def proposals(env, parent, rng):
 def search(engine, name, args):
     if name not in strength.DEVELOPMENT:
         raise ValueError('Privileged replay search is restricted to training bases')
-    source = args.run/name/'games.json'
-    rows = json.loads(source.read_text())
-    if not rows or any(not r.get('privileged') or r.get('source') != 'attack_search' for r in rows):
-        raise ValueError(f'{source}: expected private attack_search results')
+    continuation = getattr(args,'continue_from',None)
+    finish = getattr(args,'finish',False)
+    ranking = finish_rank if finish else m.rank
     setup,_ = m.prepare(engine, 'bases/'+name+'.json')
     env = m.LaloEnv(engine, setup)
     folder = args.out/name
@@ -172,33 +257,68 @@ def search(engine, name, args):
     rng = random.Random(args.seed)
     archive, trials, seen = [], [], set()
     balanced = getattr(args, 'balanced', False)
-    for r in initial_parents(rows,args.parents,diverse=balanced):
-        replay = execute(env, signature(r['actions']))
-        if not replay['valid'] or any(replay[k] != r[k] for k in ('stars','destruction','tick')):
-            raise RuntimeError(f'{name} source replay mismatch: {r["seed"]}')
-        replay.update(seed=r['seed'], parent_seed=None, root_seed=r['seed'], source='replay_search', privileged=True, mutation=None)
-        seen.add(signature(replay['actions']))
-        archive.append(replay)
+    if continuation:
+        from teacher_corpus import lineage
+        previous = continuation/name
+        originals = json.loads((previous/'parents.json').read_text())
+        trials = json.loads((previous/'trials.json').read_text())
+        if any(r.get('source')!='replay_search' or r.get('privileged') is not True for r in [*originals,*trials]):
+            raise ValueError(f'{previous}: expected private replay_search results')
+        _, root_of, _ = lineage(originals,trials)
+        seen_moves = set()
+        for r in [*originals,*trials]:
+            if not r.get('valid'):
+                continue
+            sig=signature(r['actions'])
+            seen.add(sig)
+            move_key=tuple(tuple(a) for a in r['moves'])
+            if move_key in seen_moves:
+                continue
+            seen_moves.add(move_key)
+            archive.append(dict(r,root_seed=root_of[r['seed']]))
+        # Reconfirm previous near-successes in the current native engine and
+        # materialize the newly measured unused-card field for their proposals.
+        for r in sorted(archive,key=ranking,reverse=True)[:args.parents]:
+            replay=execute(env,signature(r['actions']))
+            if not replay['valid'] or any(replay[k]!=r[k] for k in ('stars','destruction','tick')):
+                raise RuntimeError(f'{name} continuation replay mismatch: {r["seed"]}')
+            r.update(remaining=replay['remaining'],unused_cards=replay['unused_cards'])
+        originals=[dict(r,root_seed=r['seed']) for r in originals]
+    else:
+        source = args.run/name/'games.json'
+        rows = json.loads(source.read_text())
+        if not rows or any(not r.get('privileged') or r.get('source') != 'attack_search' for r in rows):
+            raise ValueError(f'{source}: expected private attack_search results')
+        for r in initial_parents(rows,args.parents,diverse=balanced):
+            replay = execute(env, signature(r['actions']))
+            if not replay['valid'] or any(replay[k] != r[k] for k in ('stars','destruction','tick')):
+                raise RuntimeError(f'{name} source replay mismatch: {r["seed"]}')
+            replay.update(seed=r['seed'], parent_seed=None, root_seed=r['seed'], source='replay_search', privileged=True, mutation=None)
+            seen.add(signature(replay['actions']))
+            archive.append(replay)
+        originals=list(archive)
+    previous_trials=len(trials)
     if not archive:
         raise ValueError(f'{name}: no valid initial parents')
-    baseline = max(archive,key=m.rank)
+    baseline = max(archive,key=ranking)
     baseline_score = (baseline['stars'],baseline['destruction'])
     move_keys = {tuple(tuple(a) for a in r['moves']) for r in archive}
     print(name,'baseline',baseline_score,'remaining',baseline['remaining'],flush=True)
-    m.write_json(folder/'parents.json',archive)
+    m.write_json(folder/'parents.json',originals)
     # Keep several competing parents and preserve the original best at all times.
-    streams = {r['seed']:proposals(env,r,rng) for r in archive}
-    roots = [r['seed'] for r in archive]
+    streams = {}
+    roots = [r['seed'] for r in originals]
     for n in range(args.budget):
-        elite = sorted(archive,key=m.rank,reverse=True)[:args.parents]
+        elite = sorted(archive,key=ranking,reverse=True)[:args.parents]
         parent = elite[n%len(elite)]
         if balanced and n % 2 == 0:
             # Keep exploring separate original approaches, without abandoning
             # the previous successful global-elite optimization on odd trials.
             root = roots[(n//2)%len(roots)]
-            members = sorted((r for r in archive if r['root_seed']==root),key=m.rank,reverse=True)[:2]
+            members = sorted((r for r in archive if r['root_seed']==root),key=ranking,reverse=True)[:2]
             parent = members[(n//(2*len(roots)))%len(members)]
-        stream = streams.setdefault(parent['seed'],proposals(env,parent,rng))
+        targeted = finish and n%3 != 2
+        stream = streams.setdefault((parent['seed'],targeted),proposals(env,parent,rng,finish=targeted))
         for _ in range(500):
             actions, change = next(stream)
             if actions not in seen:
@@ -208,7 +328,7 @@ def search(engine, name, args):
             raise RuntimeError('No unseen local edit found')
         result = execute(env,actions)
         # Unique negative IDs distinguish new trials from source attack IDs.
-        result.update(seed=-(n+1), parent_seed=parent['seed'], root_seed=parent['root_seed'], source='replay_search', privileged=True, mutation=change)
+        result.update(seed=-(previous_trials+n+1), parent_seed=parent['seed'], root_seed=parent['root_seed'], source='replay_search', privileged=True, mutation=change)
         trials.append(result)
         if result['valid']:
             actual = signature(result['actions'])
@@ -217,17 +337,17 @@ def search(engine, name, args):
                 archive.append(result)
                 move_keys.add(move_key)
             seen.add(actual)
-        best = max(archive,key=m.rank)
+        best = max(archive,key=ranking)
         print(name,n+1,change,result.get('stars'),result.get('destruction'), 'best',m.rank(best)[:2],flush=True)
         if (n+1)%12 == 0:
             m.write_json(folder/'trials.json',trials)
     m.write_json(folder/'trials.json',trials)
-    best = max(archive,key=m.rank)
+    best = max(archive,key=ranking)
     m.save_best(folder,env,best)
     verified, distinct = [],set()
     verified_by_root = {}
     verify_cap = getattr(args, 'verify_per_root', None)
-    for r in sorted(archive,key=m.rank,reverse=True):
+    for r in sorted(archive,key=ranking,reverse=True):
         if (r['stars'],r['destruction']) != (3,100):
             continue
         sig = tuple(tuple(a) for a in r['moves'])
@@ -241,10 +361,14 @@ def search(engine, name, args):
         m.save_best(dest,env,r)
         verified.append(r['seed'])
         verified_by_root[r['root_seed']] = verified_by_root.get(r['root_seed'], 0)+1
-    valid = [r for r in trials if r['valid']]
+    new_trials=trials[previous_trials:]
+    valid = [r for r in new_trials if r['valid']]
     result = dict(baseline=baseline_score,best=m.rank(best)[:2],best_seed=best['seed'],
-                  trials=len(trials),valid=len(valid),invalid=len(trials)-len(valid),
+                  trials=len(new_trials),previous_trials=previous_trials,total_trials=len(trials),valid=len(valid),invalid=len(new_trials)-len(valid),
+                  finish=finish,
                   improved_over_baseline=sum(m.rank(r)[:2]>baseline_score for r in valid),
+                  improved_partial_hp=sum(finish_rank(r)>finish_rank(baseline) and m.rank(r)[:2]==baseline_score
+                                          and finish_rank(r)[2:4]>finish_rank(baseline)[2:4] for r in valid),
                   mean_damage=mean(r['destruction'] for r in valid) if valid else None,
                   verified_triple_seeds=verified,verified_distinct_triples=len(verified),
                   root_count=len(roots),successful_roots=len(verified_by_root),
@@ -258,23 +382,27 @@ def search(engine, name, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--run',type=Path,required=True)
+    source=parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--run',type=Path)
+    source.add_argument('--continue-from',type=Path,help='Continue a completed private replay search without losing its lineage')
     parser.add_argument('--out',type=Path,required=True)
     parser.add_argument('--bases',nargs='+',choices=strength.DEVELOPMENT,default=['Base07','Base10'])
     parser.add_argument('--parents',type=int,default=4)
     parser.add_argument('--budget',type=int,default=120)
     parser.add_argument('--seed',type=int,default=401)
+    parser.add_argument('--finish',action='store_true',help='Use partial remaining HP and coordinated finishing edits')
     parser.add_argument('--balanced',action='store_true',help='Allocate half the attempts to distinct starting families')
     parser.add_argument('--verify-per-root',type=int,help='Limit expensive verification replays per original parent; default verifies all')
     args = parser.parse_args()
     if min(args.parents,args.budget)<1 or len(set(args.bases))!=len(args.bases) or (args.verify_per_root is not None and args.verify_per_root<1):
         parser.error('Positive budgets and unique bases required')
-    manifest=json.loads((args.run/'summary.json').read_text())
+    input_run=args.continue_from or args.run
+    manifest=json.loads((input_run/'summary.json').read_text())
     current_engine=revision(ENGINE_DIR)
     if not current_engine or manifest.get('status')!='completed' or manifest.get('privileged') is not True or manifest.get('split')!='training' or manifest.get('engine')!=current_engine:
         parser.error('Require a completed private training attack search from the current engine revision')
     args.out.mkdir(parents=True,exist_ok=False)
-    result=dict(status='running',privileged=True,split='training',engine=current_engine,project=revision(m.REPO),source_run=str(args.run),bases={})
+    result=dict(status='running',privileged=True,split='training',engine=current_engine,project=revision(m.REPO),source_run=str(input_run),continuation=bool(args.continue_from),bases={})
     m.write_json(args.out/'summary.json',result)
     try:
         m.torch.set_num_threads(1)

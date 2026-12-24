@@ -466,3 +466,36 @@ In `replay01` wurden einige spezielle Verteidigungen (u. a. Spiky Tower,
 Multi Archer Tower und Crafting Station) wegen fehlender DPS-Profile als
 Aufräumziele klassifiziert. Die Restgebäude-Suche berücksichtigt jetzt
 zusätzlich die bestehende `EXTRA`-Liste des Taktikcontrollers.
+
+### Fortsetzung bei knappen Fehlschlägen
+
+`corpus01`: die 105 Triples aus `replay01` stammen aus genau zwei
+ursprünglichen Familien, je eine auf Base07 und Base10. Der konservative
+Export enthält sechs Beispiele. `search02`/`replay02`: Base04 90 → 99 %,
+Base12 88 → 96 %, keine Triples in 160 weiteren lokalen Versuchen. Auf
+Base04 bleibt ein Firecracker Tower mit 10,25 % HP; auf Base12 vier Gebäude,
+darunter ein fast zerstörter Firespitter (0,81 % HP).
+
+`replay_search.py --continue-from` lädt die ursprünglichen Eltern UND alle
+vorherigen Versuche, behält die Abstammung unverändert und setzt neue
+Versuchs-IDs dahinter. Die besten vorherigen Angriffe werden vor der
+Fortsetzung erneut exakt geprüft. Im `--finish`-Modus dienen verbleibende
+Verteidigungs-HP und Gesamtgebäude-HP bei gleicher Sternzahl und Zerstörung
+als zusätzliche Rangfolge; ein Triple steht immer vor jedem Zweisterner.
+Gezielte Kombinationen zweier Reserve-Einsätze, Freeze plus Ballons,
+Aufräumtruppen plus Verteidigungsziel, nahegelegene Absetzfelder und
+gegebenenfalls bisher ungenutzte Karten werden in der Engine erprobt.
+Das Einfügen einer ungenutzten Karte verschiebt folgende Befehle um eine
+Aktionsdauer; die übrigen Positions- und lokalen Timing-Varianten behalten
+ihre bisherigen Garantien. Kein neues Training auf Test-/Validierungsbasen.
+
+```bash
+python training/replay_search.py --continue-from results/training/strength/replay02 \
+  --bases Base04 Base12 --parents 2 --budget 96 --seed 402 --finish \
+  --verify-per-root 3 --out results/training/strength/replay03
+```
+
+192 zusätzliche Versuche, keine erneute Startkandidatensuche. Alte und neue
+Versuche bleiben gemeinsam auswertbar. `teacher_corpus.py` kann anschließend
+`replay01` und `replay03` einlesen; `replay02` ist bereits in `replay03`
+enthalten. Die erfolgreiche Familienzahl bleibt die wichtigste Kennzahl.
