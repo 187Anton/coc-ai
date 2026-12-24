@@ -356,3 +356,71 @@ Zusatzkosten; Transportfehler sind keine Trainingslabels. Die bisherige
 Live-Verifikation bleibt zwingend. Anschließend über den Batch-Einsatz
 bei statischen Kandidaten entscheiden und P1-Exploration erweitern,
 nicht einfach das bisherige lokale Suchbudget beliebig erhöhen.
+
+### Ablation01 / Candidate Benchmark01: Entscheidung für P1
+
+Alle acht Kombinationen reproduzierbar:
+
+| Änderungen | Sterne/Schaden |
+|---|---|
+| keine | 2/78 |
+| Overgrowth | 2/82 |
+| Earthquake | 2/75 |
+| Overgrowth + Earthquake | 2/85 |
+| Queen | 2/96 |
+| Queen + Overgrowth | 3/100 |
+| Queen + Earthquake | 2/96 |
+| alle drei | 3/100 |
+
+Queen ist hier die entscheidende Einzeländerung; Overgrowth macht in
+Kombination den Triple möglich. Earthquake allein schadet, verbessert
+mit Queen+Overgrowth jedoch die Zeit um 249 Ticks (3,984 s).
+Kein kausaler Nachweis für andere Basen. Batch: 108/108 frische gültige
+Kandidaten mit Score-Gleichheit, 6/12 ungültige Kontrollen bereits
+vom Compiler zurückgewiesen, 6/12 scheinbar erfolgreich im Batch
+obwohl Live ungültig. Frische Batch-Kandidaten daher ausschließlich zur
+Vorauswahl verwenden; statische Platzierungsmaske zusätzlich anwenden.
+Keine alleinige Batch-Zulassung und kein Endtick als Rankingmerkmal.
+
+### Strategisches Portfolio v1
+
+```bash
+.venv/bin/python training/strategic_search.py \
+  --run results/training/strength/phase01 \
+  --bases Base08 Base11 Base15 \
+  --per-concept 8 --fresh-parents 4 \
+  --batch-per-phase 4 --verify-per-group 2 \
+  --workers 2 --seed 601 \
+  --out results/training/strength/strategic01
+```
+
+Je Basis sechs Vorschlagsziele (Rathaus, Luftabwehr, Luftkehrer,
+zusammenhängende Luftgefahrenzone, Funnel, Flugkorridor) mit acht
+unterschiedlichen Geometrien. Queen-Position, Queen-Zielrichtung,
+Duke-Position und Erdbeben voneinander lösen. Geometrie ist eine
+Vorschlagsheuristik, keine simulierte native Zielwahl. Verschiedene
+Einstiegsrichtungen, Burstgrößen, Zeitfenster und Reinvestitionsregeln;
+konzentrierte Hauptwelle und tatsächliche erste Ballongruppen vor
+Warden-Einsatz. Paarweise Kontrolle: gleiche Controllerparameter und
+gleicher expliziter Einstieg, konventionelle gekoppelte Linie vs.
+unabhängige Geometrie inklusive Queen-Ziel; nicht identisch mit
+historischer search05. 96 volle adaptive Live-Angriffe je Basis.
+
+Zweiter Teil: beste bisherige Variante je ursprünglichem phase01-Root
+und bis zu vier neue unterschiedliche grobe Familien/Strategiekonzepte
+(darunter nach Möglichkeit mindestens zwei unabhängige Konzepte).
+Fester erster Pass mit je vier Position-/Timing-/Ziel-Änderungen pro
+Phase und Familie; bis zu 96 Batch-Kandidaten pro Basis, max. 48 davon
+voll live verifiziert. Originaleltern bleiben erhalten. Deduplizierung
+statischer Befehlsfolgen vor Batch-Auswertung, dynamische Controller-
+Rollouts erst nach Ausführung auf tatsächliche Doppelungen auswertbar.
+Batch-Vorauswahl nur nach Sternen/Schaden, niemals allein als gültig
+zählen; bei übereinstimmenden gültigen Live-Ergebnissen in Archiv
+aufnehmen. Bei Score-Abweichung Abbruch mit Diagnoseprotokoll.
+Unterschiedliche erfolgreiche grobe Familien nochmals als Replay
+verifizieren. Grobe Familien (5-Feld-Sektoren) sind keine garantierten
+unabhängigen Strategien. Kein neuronales Training und keine
+Test-/Validierungsbasen. Neue geometrische Konzepte sind zunächst
+explorativ und sollen durch native Resultate verbessert werden;
+vollständige Flugweg-/Targetwechsel-Telemetrie bleibt ein eigener
+anschließender Entwicklungsschritt.

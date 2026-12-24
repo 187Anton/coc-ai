@@ -206,7 +206,7 @@ class Controller:
             q = heroes[QUEEN]
             vector = facing(q, state, self.base, self.previous)
             self.previous = point(q)
-            if (vector and angle_between(vector, delta(self.plan["quake"], point(q))) <= 12
+            if (vector and angle_between(vector, delta(self.plan.get("queen_aim", self.plan["quake"]), point(q))) <= 12
                     or t-self.last[QUEEN] >= p["aim"]):
                 return put(ability(QUEEN))
         if t >= 5 and can("Poison"):
