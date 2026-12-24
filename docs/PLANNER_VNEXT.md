@@ -298,3 +298,61 @@ Vier Arme x drei Basen x 144 = 1.728 Varianten maximal, plus 24
 Root-Replays (roh/kanonisch) und 12 Best-Verifikationen. Native Zeiten
 erst im Codespace messbar. Optional Smoke-Test mit --per-phase 4 und
 separatem Ausgabeverzeichnis; nicht als finalen Vergleich auswerten.
+
+### Ergebnis phase01 und nächster Prüfschritt
+
+Auf den drei Entwicklungsbasen erzeugte phase01 1.725 gültige Varianten
+(429 statt 432 im koordinierten Arm), 11 Triple-Varianten auf Base08 aus
+einer einzigen ursprünglichen Familie (Seed 401). Beste Ergebnisse:
+Legacy 90/80/81, unbudgeted_single 94/86/82, phased_single 93/81/84,
+phased_coordinated 100/84/86. Ein Einzel-Seed-Vergleich, kein Nachweis
+einer höheren allgemeinen Triple-Rate. Erste Triple-Linie: 401 (78 %)
+-> -8 (Overgrowth verschoben, 82 %) -> -40 (Earthquake und Queen
+gemeinsam verschoben, 100 %). Die einzelnen Effekte und Wechselwirkungen
+sind noch unbekannt. Batch-Benchmark mit zwei Workern: 12 bekannte
+Befehlsfolgen in 9,49 s Live vs. 4,98 s Batch inklusive Kompilierung bei
+natürlichem Zeitlimit (1,91x); bekannte Endticks 4,14 s (2,29x) sind
+kein realistisches Budget für neue Kandidaten. Abweichende Endticks
+bei natürlichen Limits, gleiche Sterne und Zerstörung in den sichtbaren
+Vergleichen. Noch keine allgemeine Gleichheit dynamischer Masken.
+
+Neue Diagnose-CLIs (nur private Trainingsbasen Base08/11/15):
+
+```bash
+.venv/bin/python training/phase_ablation.py \
+  --run results/training/strength/phase01 \
+  --base Base08 --arm phased_coordinated --seed -40 \
+  --out results/training/strength/ablation01
+
+.venv/bin/python training/candidate_benchmark.py \
+  --run results/training/strength/replay04 \
+  --exclude results/training/strength/phase01 \
+  --workers 2 --per-group 2 \
+  --out results/training/strength/candidate_benchmark01
+```
+
+Ablation rekonstruiert den vollständigen Stammbaum; für unabhängige
+Positionsänderungen an unterschiedlichen Befehlen werden alle Subsets
+simuliert (hier 8). Fixe übrige Befehle und Setup, bekannte Original-,
+Zwischen- und Gesamtresultate inklusive finalem Tick werden geprüft.
+Bei überlappenden Edits, abweichender Reihenfolge oder abgeschnittenen
+Befehlen keine irreführende Attribution: Abbruch. Alle Paarkontraste
+bei fixierten anderen Edits und auch negative Varianten speichern.
+Diese Auswertung beschreibt den konkreten deterministischen Angriff,
+nicht allgemeinen Nutzen einer Karte.
+
+Der Kandidatenbenchmark erzeugt bis zu 36 frische Kandidaten pro Basis
+(3 Phasen x 3 Operatoren x 2 Edit-Anzahlen x 2 Wiederholungen).
+Effektive Sequenzen aus phase01 werden ausgeschlossen. Zusätzlich vier
+Kontrollen pro Basis: unerlaubtes Feld, Fähigkeit vor Heldenplatzierung,
+Kartenüberziehung, späte Fähigkeit (letztere nicht zwingend ungültig).
+Batch erhält die vorgeschlagenen Befehle zum natürlichen Zeitlimit,
+bevor das Live-Referenzergebnis bekannt ist. Compilerfehler, native
+Statusfehler, abgeschnittene Suffixe und scheinbar erfolgreiche Ergebnisse
+ungültiger Live-Kandidaten getrennt zählen. Der Batch-Status allein
+belegt keine dynamische Befehlslegalität. Bei expliziten Statusfehlern
+werden Einzelreplays zur Zuordnung wiederholt, deren Zeit enthält die
+Zusatzkosten; Transportfehler sind keine Trainingslabels. Die bisherige
+Live-Verifikation bleibt zwingend. Anschließend über den Batch-Einsatz
+bei statischen Kandidaten entscheiden und P1-Exploration erweitern,
+nicht einfach das bisherige lokale Suchbudget beliebig erhöhen.
