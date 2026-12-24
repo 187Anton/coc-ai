@@ -804,3 +804,49 @@ Base16 folgt danach; keine reservierten Basen.
   --seed 1701 --full-horizon \
   --out results/training/strength/broad01
 ```
+
+### broad01: breite Suche erzeugt keine neuen Triples
+
+663/663 gültige Angriffe, 604 unterschiedliche aufgezeichnete
+Befehlsfolgen (je Basis dedupliziert), 0 Triples. Base06 2/86,
+Base09 2/73, Base13 2/83, Base14 2/78 (Sterne zuerst; auf Base09/14
+gab es höhere Zerstörung mit weniger Sternen). 346/663 zwei oder mehr
+Sterne. Formation 79/96 gegenüber Baseline 34/96 zwei oder mehr Sterne,
+aber die Formationskandidaten stammen bereits aus selektierten Eliten;
+kein isolierter kausaler Formationsvergleich. Die Trainingsabdeckung ist
+jetzt 12/13; nur sechs Basen haben bestätigte Triples. Noch keine neuen
+positiven Beispiele. Weitere blinde Budgeterhöhung nicht begründet.
+
+### opening_timing: direkter Engine-Test der Riesenpfeil-Zeitpunkte
+
+Hypothese, nicht nachgewiesene Fehlerursache: Der geschätzte Facing-Trigger
+mit Timeout begrenzt die Helden-Eröffnung. Nutze je Stil den besten gültigen
+broad01-Elternangriff auf Base06/13. Für alle verfügbaren Eröffnungslinien
+pro Elternangriff die bestehende Regel und fünf geplante Fähigkeitstermine
+(0,25/0,75/1,5/2,5/4 s nach Queen-Absetzen) im nativen Kurzlauf erproben.
+Zeitpunkte sind Mindest-Delays, quantisiert auf erlaubte Aktionsslots;
+anderenfalls identische Controllerparameter. Keine Änderung der normalen
+Regel ohne explizites `queen_fire_delay`. Hauptarmee bei geplantem Pfeil
+nicht vorher beginnen; Queen kann vor dem Termin sterben. Identische
+aufgezeichnete Präfixe je Linie überspringen, keine Ablaufrekonstruktion.
+
+Bis zu vier ergebnisorientiert gewählte, unterschiedliche Linien je Stil
+anhand Luftbedrohung, Rathaus-HP und Heldenzustand. Für jeden ausgewählten
+Pfeil Präfix und gleichlinigen heuristischen Kontroll-Präfix mit drei
+identischen Fortsetzungsoptionen (vorheriger Einstieg, adaptive Route,
+alternative Routenkosten) als volle Angriffe vergleichen. Jede vollständige
+Ausführung muss exakt mit dem zuvor gemessenen Präfix/Öffnungszustand
+übereinstimmen. Maximal 288 kurze Probes und 50 Vollsimulationen je Basis
+plus Verifikationen. Die Paarung misst Wirkung der ausgewählten Termine
+auf ausgewählten Linien (kein unverzerrter Gesamteffekt); die Probe gibt
+dem geplanten Arm zusätzlichen Suchaufwand. Alle Probes und Paarergebnisse
+inkl. schlechterer speichern; historische Referenz nachspielen und erhalten.
+Keine reservierten Basen, kein Eingriff in Warden-Ballon-Kopplung.
+
+```bash
+.venv/bin/python training/attack_search.py \
+  --opening-from results/training/strength/broad01 \
+  --bases Base06 Base13 --opening-timing --opening-keep 4 \
+  --seed 1801 --full-horizon \
+  --out results/training/strength/arrow01
+```

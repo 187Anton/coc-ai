@@ -35,6 +35,8 @@ def key(params):
         p.pop('quake_time')
     if p.get('formation') == 'line':
         p.pop('formation')
+    if p.get('queen_fire_delay') is not None:
+        p.pop('aim', None)
     if 'entry_slot' in p:
         p.pop('route', None)
         p.pop('entry', None)
@@ -57,7 +59,7 @@ def elites(rows, count, diversity):
 
 def opening_family(row):
     p = row['params']
-    return p['opening'], p['style'], p['queen_time'], p['aim'], p['delay'], p.get('quake_time',1.3)
+    return p['opening'], p['style'], p['queen_time'], p['aim'], p['delay'], p.get('quake_time',1.3), p.get('queen_fire_delay')
 
 
 def opening_rank(row):
@@ -199,6 +201,107 @@ def opening_branch(env, layout, previous, keep, run, rows, folder):
                 valid_probes=sum(r['opening'] is not None and not r['rejected'] for r in all_probes))
 
 
+
+ARROW_DELAYS = (.25, .75, 1.5, 2.5, 4.)
+
+
+def timing_variants(params, parent_entry, edges):
+    """Same three continuation choices for both arms of an opening pair."""
+    pinned = dict(params, entry_slot=edges.index(tuple(parent_entry)))
+    adaptive = dict(params, entry=0, route=False)
+    adaptive.pop('entry_slot', None)
+    return (pinned, adaptive, dict(adaptive, route=True))
+
+
+def opening_timing_branch(env, layout, previous, keep, run, rows, folder):
+    """Probe scheduled Giant Arrow pulses, compare selected ones with same-line controls.
+
+    This is privileged development only. Exact and heuristic continuations have
+    the same parent parameters and entry options; legal timing can affect the
+    state at Hound deployment and therefore adaptive entry choice.
+    """
+    parents = [max((r for r in previous if not r['rejected'] and
+                    r['params']['style'] == style and not r['params'].get('wave_gap') and
+                    r['params'].get('queen_fire_delay') is None), key=m.rank, default=None)
+               for style in ('itzu', 'selinho')]
+    parents = [r for r in parents if r is not None]
+    if not parents:
+        raise ValueError('No valid heuristic opening parents')
+    run('timing_reference', [r['params'] for r in parents])
+    refs = {key(r['params']): r for r in rows}
+    for parent in parents:
+        if any(refs[key(parent['params'])][k] != parent[k]
+               for k in ('stars', 'destruction', 'tick', 'moves', 'rejected')):
+            raise RuntimeError(f'Timing reference mismatch {parent["seed"]}')
+    arrow_card = next(i for i, card in enumerate(env.cards)
+                      if card['name'] == 'Fähigkeit Archer Queen')
+    def valid_prefix(probe):
+        return probe['opening'] is not None and not probe['rejected']
+    def has_arrow(probe):
+        return valid_prefix(probe) and any(a[0] == arrow_card for a in probe['prefix'])
+    probes, matched, expected = [], [], {}
+    for parent in parents:
+        controls, options = {}, []
+        for line in range(len(layout.openings)):
+            p = dict(parent['params'], opening=line)
+            control = dict(strength.opening_probe(env, layout, p), params=p,
+                           template_seed=parent['seed'], arm='heuristic')
+            controls[line] = control
+            probes.append(control)
+            seen = {tuple(tuple(a) for a in control['prefix'])}
+            for delay in ARROW_DELAYS:
+                exact = dict(p, queen_fire_delay=delay)
+                trial = dict(strength.opening_probe(env, layout, exact), params=exact,
+                             template_seed=parent['seed'], arm='scheduled')
+                sig = tuple(tuple(a) for a in trial['prefix'])
+                trial['duplicate_prefix'] = sig in seen
+                seen.add(sig)
+                probes.append(trial)
+                if valid_prefix(control) and has_arrow(trial) and not trial['duplicate_prefix']:
+                    options.append(trial)
+        for trial in select_openings(options, keep):
+            control = controls[trial['params']['opening']]
+            for mode, c, e in zip(('pinned', 'adaptive', 'route'),
+                                  timing_variants(control['params'], parent['entry'], layout.edges),
+                                  timing_variants(trial['params'], parent['entry'], layout.edges)):
+                ck, ek = key(c), key(e)
+                expected[ck], expected[ek] = control, trial
+                matched.append(dict(template_seed=parent['seed'], line=trial['params']['opening'],
+                                    delay=trial['params']['queen_fire_delay'], entry_mode=mode,
+                                    control_params=c, exact_params=e, control_key=ck, exact_key=ek))
+    m.write_json(folder/'timing_probes.json', probes)
+    run('timing_heuristic', [pair['control_params'] for pair in matched])
+    run('timing_scheduled', [pair['exact_params'] for pair in matched])
+    lookup = {key(r['params']): r for r in rows}
+    for signature, probe in expected.items():
+        actual = lookup[signature]
+        if (actual['diagnostic']['opening'] != probe['opening'] or
+                actual['actions'][:len(probe['prefix'])] != probe['prefix']):
+            raise RuntimeError('Full replay disagrees with scheduled opening prefix')
+    for pair in matched:
+        c, e = (lookup[pair[k]] for k in ('control_key', 'exact_key'))
+        control, exact = ([r['stars'], r['destruction']] for r in (c,e))
+        before, after = c['diagnostic']['opening'], e['diagnostic']['opening']
+        fields = ('tick', 'destruction', 'air_threat_remaining', 'enemy_heroes',
+                  'hall_hp_fraction', 'opening_hero_hp')
+        delta = {k: after[k]-before[k] if after[k] is not None and before[k] is not None else None
+                 for k in fields}
+        pair.update(control_seed=c['seed'], exact_seed=e['seed'], control=control, exact=exact,
+                    opening_delta=delta,
+                    outcome=('invalid' if c['rejected'] or e['rejected'] else
+                             'win' if exact > control else 'loss' if exact < control else 'tie'))
+    m.write_json(folder/'timing_pairs.json', matched)
+    valid_pairs = [p for p in matched if p['outcome'] != 'invalid']
+    return dict(probes=len(probes), valid_prefixes=sum(valid_prefix(p) for p in probes),
+                prefixes_with_arrow=sum(has_arrow(p) for p in probes),
+                duplicate_scheduled_prefixes=sum(p.get('duplicate_prefix', False) for p in probes),
+                pairs=len(matched), unique_full_candidates=len(expected), full_simulations=len(rows),
+                mean_paired_damage_delta=(sum(p['exact'][1]-p['control'][1] for p in valid_pairs)/len(valid_pairs)
+                                          if valid_pairs else None),
+                outcomes={k:sum(p['outcome']==k for p in matched) for k in ('win','loss','tie','invalid')},
+                control_best=max((p['control'] for p in matched if p['outcome'] != 'invalid'), default=None),
+                scheduled_best=max((p['exact'] for p in matched if p['outcome'] != 'invalid'), default=None))
+
 def summary(rows):
     best = max(rows, key=m.rank)
     valid = [r for r in rows if not r['rejected']]
@@ -248,7 +351,8 @@ def search(engine, name, args):
         previous = json.loads((opening_from/name/'games.json').read_text())
         if not previous or any(r.get('source') != 'attack_search' or r.get('privileged') is not True for r in previous):
             raise ValueError('Require private attack_search candidates')
-        opening_result = opening_branch(env, layout, previous, args.opening_keep, run, rows, folder)
+        opening_result = (opening_timing_branch if getattr(args, 'opening_timing', False) else opening_branch)(
+            env, layout, previous, args.opening_keep, run, rows, folder)
     elif wave_from:
         previous = json.loads((wave_from/name/'games.json').read_text())
         if not previous or any(r.get('source') != 'attack_search' or r.get('privileged') is not True
@@ -351,12 +455,16 @@ def main():
     expansion.add_argument('--wave-from', type=Path, help='Retest diverse existing plans with coordinated wave cadence')
     expansion.add_argument('--opening-from', type=Path, help='Probe all opening lines and test promising prefixes')
     parser.add_argument('--opening-keep', type=int, default=6)
+    parser.add_argument('--opening-timing', action='store_true',
+                        help='Paired simulator sweep of explicit Queen ability timings with --opening-from')
     parser.add_argument('--wave-parents', type=int, default=12)
     args = parser.parse_args()
     if min(args.batch, args.entry_elites, args.formation_elites) < 1 or args.refine < 0 or len(set(args.bases)) != len(args.bases):
         parser.error('Positive search budgets, nonnegative refine and unique bases required')
     if args.wave_parents < 1 or args.opening_keep < 1:
         parser.error('Positive wave parent count required')
+    if args.opening_timing and (not args.opening_from or not args.full_horizon):
+        parser.error('--opening-timing requires --opening-from and --full-horizon')
     source_run = args.wave_from or args.opening_from
     if source_run:
         manifest = json.loads((source_run/'summary.json').read_text())

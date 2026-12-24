@@ -226,11 +226,17 @@ class Controller:
             return put(QUEEN, self.plan["queen"])
         if can(ability(QUEEN)):
             q = heroes[QUEEN]
-            vector = facing(q, state, self.base, self.previous)
-            self.previous = point(q)
-            if (vector and angle_between(vector, delta(self.plan.get("queen_aim", self.plan["quake"]), point(q))) <= 12
-                    or t-self.last[QUEEN] >= p["aim"]):
-                return put(ability(QUEEN))
+            if p.get("queen_fire_delay") is not None:
+                # Explicit offline candidate: the simulator measures the effect
+                # of the scheduled pulse, not a guessed facing direction.
+                if t-self.last[QUEEN] >= p["queen_fire_delay"]:
+                    return put(ability(QUEEN))
+            else:
+                vector = facing(q, state, self.base, self.previous)
+                self.previous = point(q)
+                if (vector and angle_between(vector, delta(self.plan.get("queen_aim", self.plan["quake"]), point(q))) <= 12
+                        or t-self.last[QUEEN] >= p["aim"]):
+                    return put(ability(QUEEN))
         if t >= 5 and can("Poison"):
             engaged = [a for a in foes if a["data_id"] in HERO_TYPES and
                        any(h and math.dist(point(h), point(a)) <= 5 for h in heroes.values())]
@@ -242,6 +248,8 @@ class Controller:
         targets = [i for i in live if self.layout.defense(i)]
         middle = self.base.center
         if self.start is None:
+            if p.get("queen_fire_delay") is not None and can(ability(QUEEN)):
+                return 0, 0  # keep the scheduled arrow in the opening
             duke = heroes[DUKE]
             danger = not duke or duke["hp"] < .62 * max(1, duke["max_hp"])
             if t < p["delay"] and not (self.stage and danger):

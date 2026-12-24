@@ -62,6 +62,24 @@ class SearchTests(unittest.TestCase):
         self.assertTrue(quakes)
         self.assertGreaterEqual(quakes[0][0]*.016, 5.5)
 
+    def test_scheduled_queen_ability_matches_prefix(self):
+        env, _ = fixture('Base07')
+        env.full_horizon = True
+        layout = Layout(env, diagnostic_full=True)
+        args = SimpleNamespace(seed=301, batch=1)
+        p = search.m.candidates('selinho', len(layout.openings), args, 0, [])[0][1]
+        p = dict(p, queen_fire_delay=4., queen_time=5., delay=8.)
+        probe = strength.opening_probe(env, layout, p)
+        row = strength.fight(env, layout, 501, p)
+        cast = next(a[0] for a in row['moves'] if a[1] == 'Fähigkeit Archer Queen')
+        queen = next(a[0] for a in row['moves'] if a[1] == 'Archer Queen')
+        hound = next(a[0] for a in row['moves'] if a[1] == 'Ice Hound')
+        self.assertGreaterEqual((cast-queen)*.016, 4.)
+        self.assertLess((cast-queen)*.016, 4.5)
+        self.assertLess(cast, hound)
+        self.assertEqual(probe['prefix'], row['actions'][:len(probe['prefix'])])
+        self.assertEqual(probe['opening'], row['diagnostic']['opening'])
+
     def test_search_phases_and_replay(self):
         env, _ = fixture('Base07')
         # Keep the integration fixture small while exercising the entire search.
@@ -100,6 +118,18 @@ class SearchTests(unittest.TestCase):
             self.assertGreater(info['probes'], info['selected'])
             self.assertGreater(info['full_candidates'], 0)
             self.assertTrue((opening_args.out/'Base07/opening_probes.json').exists())
+            timing_args = SimpleNamespace(out=Path(temp)/'timing', seed=701,
+                                          opening_from=args.out, opening_keep=2,
+                                          opening_timing=True, full_horizon=True)
+            result = search.search(env.engine, 'Base07', timing_args)
+            info = result['opening_search']
+            self.assertGreater(info['pairs'], 0)
+            self.assertEqual(sum(info['outcomes'].values()), info['pairs'])
+            pairs = json.loads((timing_args.out/'Base07/timing_pairs.json').read_text())
+            for pair in pairs:
+                c, e = pair['control_params'], dict(pair['exact_params'])
+                e.pop('queen_fire_delay')
+                self.assertEqual(c, e)
             with self.assertRaises(ValueError):
                 search.search(env.engine, 'Base20', args)
 
