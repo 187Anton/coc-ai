@@ -499,3 +499,47 @@ python training/replay_search.py --continue-from results/training/strength/repla
 Versuche bleiben gemeinsam auswertbar. `teacher_corpus.py` kann anschließend
 `replay01` und `replay03` einlesen; `replay02` ist bereits in `replay03`
 enthalten. Die erfolgreiche Familienzahl bleibt die wichtigste Kennzahl.
+
+### Erfolgreiche Lehreraktionen mit öffentlichen Beobachtungen koppeln
+
+`replay03`: beide neuen Trainingsbasen erreichen 3 Sterne / 100 %. Base04
+57/96 beobachtete Triples, Base12 19/96; je drei unterschiedliche Replays
+wurden nach dem bewusst gesetzten Verifikationslimit exakt geprüft. Damit
+111 verifizierte Beispiele über vier Layouts, jeweils nur eine erfolgreiche
+ursprüngliche Elternlinie pro Basis. Die Zahl der beobachteten Triples ist
+nicht mit der Zahl re-verifizierter Befehlsfolgen gleichzusetzen.
+
+`training/teacher_observations.py` materialisiert den ersten technischen
+Beobachtungs-/Aktionsdatensatz. Es spielt jeden kuratierten Lehrerangriff
+vollständig nach und schreibt vor jeder Aktion den Zustand vom öffentlichen
+`EngineStateProvider` als whitelisted, gzip-komprimierte JSONL-Paare:
+
+- Sichtbare Gebäude/Einheiten, gerundete HP-Balken, lokale Track-IDs,
+  beobachtete Bewegung, sichtbarer Spielstand und eigene Kartenbestände.
+- Statische sichtbare Gebäudegeometrie und erlaubte Absetzfelder aus der
+  **separat rekonstruierten öffentlichen Hypothese**, nicht der tatsächlichen
+  privaten Simulationsszene; kein tatsächlicher Legalitätsmasken-Input.
+- Vergangene eigene Befehle, danach das getrennte nächste Aktionslabel.
+  Ein nach öffentlicher Maske unzulässiges Lehrerlabel wird nicht exportiert
+  (aber der Originalangriff für die Verifikation vollständig nachgespielt).
+- Keine nativen Instanz-IDs, exakte Lebenspunkte/Levels, Ziel-IDs, verdeckte
+  Fallen oder Teslas vor Beobachtungsbeleg, keine privaten Zauberzonen.
+  Sichtbare Gegner und Tesla-Reveal nur mit bestehender Viewer-Evidenz.
+- Provenienz, Basis, Familie und Endergebnis stehen separat im Manifest.
+  Eine Episode wird erst nach gleicher Sternzahl, Zerstörung und gleichem
+  Endtick sowie ohne Zurückweisungen übernommen. Keine Testbasen.
+
+```bash
+python training/teacher_corpus.py --runs results/training/strength/replay01 \
+  results/training/strength/replay03 --out results/training/strength/corpus04
+python training/teacher_observations.py --corpus results/training/strength/corpus04 \
+  --out results/training/strength/public_teacher01 --visible-combat
+```
+
+Das Ergebnis ist ein idealisierter Screen-Proxy (kein Kamerabild, keine
+reale Bild-Erkennungsqualität). Die Lehrerlabels stammen weiterhin aus
+privilegierter Suche und können auf öffentlichen Zuständen mehrdeutig sein.
+Noch kein generalisierendes Netz trainieren: erst die technische Pipeline
+prüfen, die Anzahl tatsächlich exportierter Beispiele und maskierter Labels
+berichten, danach weitere Trainingsfamilien und eine echte, nach Layout
+getrennte Evaluation der reaktiven Policy aufbauen.

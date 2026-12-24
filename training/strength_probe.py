@@ -17,7 +17,9 @@ from lalo_tactics import Controller, Layout, WARDEN
 from lalo_env import TROOP_KINDS
 from tactical import FREEZE_RADIUS, HASTE_RADIUS, ROOT_RADIUS
 
-DEVELOPMENT = tuple(f"Base{i:02}" for i in range(4, 17))
+from lookahead import TRAINING_BASES
+
+DEVELOPMENT = TRAINING_BASES
 BALLOON = 4_000_005
 
 

@@ -11,6 +11,7 @@ from time import perf_counter
 
 BASES = ("Base07", "Base10")
 VALIDATION_BASES = ("Base17", "Base18", "Base19")
+TRAINING_BASES = tuple(f"Base{i:02}" for i in range(4, 17))
 
 
 def public_layout(layout, profiles, tables):
@@ -30,11 +31,13 @@ def public_layout(layout, profiles, tables):
             {"format": "defense_spec", "positions": positions})
 
 
-def public_setup(engine, name, *, castle_hypothesis=None, validation=False):
+def public_setup(engine, name, *, castle_hypothesis=None, validation=False, training=False):
     """Optimistic hypothesis: no traps/Teslas. Castle defaults unless a synthetic
     roster is supplied. Never copy the actual hidden roster from the layout.
     """
-    allowed = VALIDATION_BASES if validation else BASES
+    if training and validation:
+        raise ValueError("Training and validation are separate")
+    allowed = TRAINING_BASES if training else (VALIDATION_BASES if validation else BASES)
     if name not in allowed:
         raise ValueError(f"Only {allowed} allowed")
     from check_env import DATA, load_base, apply_levels, load
