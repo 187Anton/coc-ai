@@ -6,8 +6,7 @@ import json
 from pathlib import Path
 from time import perf_counter as clock
 
-from engine_live import Battle
-from engine_probe import revision
+from engine_probe import Battle, revision
 from phase_search import BASES, effective, validate_source
 import replay_search as r
 
