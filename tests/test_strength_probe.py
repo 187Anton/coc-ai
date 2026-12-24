@@ -70,3 +70,39 @@ class ProtectionTests(unittest.TestCase):
             self.assertTrue((args.out/'Base07/itzu/protected/best_replay.json').exists())
             with self.assertRaises(ValueError):
                 paired.compare(env.engine, 'Base20', args)
+
+
+class RouteTests(unittest.TestCase):
+    def test_route_cost_penalizes_exposure(self):
+        from lalo_tactics import route_cost
+        defense = dict(id=1, name='Air Defense', x=9, y=9, width=2, height=2)
+        base = SimpleNamespace(profiles={1: dict(range=8, min=0)}, air_threat=lambda i: 100)
+        exposed = route_cost((4, 10), [defense], base)
+        base.profiles[1]['range'] = 1
+        self.assertGreater(exposed, route_cost((4, 10), [defense], base))
+        self.assertEqual(route_cost((4, 10), [], base), 0)
+
+    def test_route_cost_penalizes_directional_threat(self):
+        from lalo_tactics import route_cost
+        defense = dict(id=1, name='Firespitter', x=9, y=9, width=2, height=2,
+                       defense={'initial': 'east'})
+        base = SimpleNamespace(profiles={1: dict(range=8, min=0)}, air_threat=lambda i: 100)
+        self.assertGreater(route_cost((16, 10), [defense], base),
+                           route_cost((4, 10), [defense], base))
+
+    def test_route_paired_benchmark(self):
+        import json
+        import protection_probe as paired
+        env, _ = fixture('Base07')
+        with tempfile.TemporaryDirectory() as temp, redirect_stdout(StringIO()):
+            args = SimpleNamespace(out=Path(temp), methods=['selinho'], seed=301,
+                                   batch=2, variant='route')
+            result = paired.compare(env.engine, 'Base07', args)['selinho']
+            pairs = json.loads((args.out/'Base07/selinho/pairs.json').read_text())
+            for pair in pairs:
+                a, b = pair['baseline'], pair['routed']
+                self.assertEqual(a['params'], {k:v for k,v in b['params'].items() if k != 'route'})
+                self.assertEqual(b['protection_events'], [])
+                self.assertEqual(a['moves'][:7], b['moves'][:7])
+            self.assertIn('entry_changed', result)
+            self.assertTrue((args.out/'Base07/selinho/routed/best_replay.json').exists())

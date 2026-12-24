@@ -50,6 +50,51 @@ def path_cost(entry, targets, middle, profiles):
     return cost + 2 * math.dist(here, middle)
 
 
+def route_cost(entry, targets, base):
+    """Approximate nearest-target route, with exposure and Town Hall progress.
+
+    This is a geometric heuristic, not native target selection or a damage model.
+    Only currently live, caller-supplied targets are considered.
+    """
+    remaining = list(targets)
+    if not remaining:
+        return 0.
+    here = entry
+    hall = next((center(i) for i in remaining if i["name"] == "Town Hall"), None)
+    hall_distance = math.dist(here, hall) if hall else 0.
+    strengths = {i["id"]: base.air_threat(i) for i in remaining}
+    normalizer = median([v for v in strengths.values() if v > 0] or [1.])
+    cost = 0.
+    for _ in range(min(8, len(remaining))):
+        remaining.sort(key=lambda i: (math.dist(center(i), here), i["id"]))
+        target = remaining[0]
+        goal = center(target)
+        distance = math.dist(here, goal)
+        # Sample the path, including the target, where the group must spend time.
+        points = [tuple(a+(b-a)*f for a,b in zip(here, goal)) for f in (.25, .5, .75, 1.)]
+        exposure = 0.
+        for pos in points:
+            for i in remaining:
+                profile = base.profiles.get(i["id"], {})
+                d = math.dist(center(i), pos)
+                if strengths[i["id"]] and profile.get("min", 0) <= d <= profile.get("range", 0):
+                    # Keep extreme profile values from overwhelming every other term.
+                    exposure += min(5., strengths[i["id"]]/normalizer)
+                if cone(i, pos, base.profiles):
+                    exposure += 1.
+        cost += distance + .35 * (distance + 3.) * exposure / len(points)
+        if len(remaining) > 1:
+            other = center(remaining[1])
+            if math.dist(here, other) < distance + 2 and math.dist(goal, other) > 6:
+                cost += 3.
+        remaining.pop(0)
+        here = goal
+        if hall:
+            hall_distance = min(hall_distance, math.dist(here, hall))
+    # Prefer routes approaching the still-standing Hall; do not assume it falls.
+    return cost + 1.5 * hall_distance
+
+
 class Layout:
     def __init__(self, env, *, diagnostic_full=False):
         base = self.base = BaseMap(env.setup["scene"])
@@ -181,7 +226,9 @@ class Controller:
                 return 1, 0
             def cost(edge):
                 support = .45 * math.dist(edge, point(duke)) if self.stage and duke else 0
-                return path_cost(edge, targets, middle, self.base.profiles) + support
+                route = (route_cost(edge, targets, self.base) if p.get("route", False)
+                         else path_cost(edge, targets, middle, self.base.profiles))
+                return route + support
             self.entry = sorted(self.layout.edges, key=cost)[p["entry"] % len(self.layout.edges)]
             self.start = t
             return put("Ice Hound", self.entry)

@@ -321,3 +321,30 @@ bestätigen und erst anschließend Einzelbeiträge trennen bzw. öffentliche
 Beobachtung testen. Ohne Verbesserung die Hauptwelle und Zielpfade
 überarbeiten, nicht blind weitere Schutzschwellen optimieren. Replays werden
 wie im Strength-Benchmark auf identische Endwerte geprüft.
+
+### Gefahrenbewusste Einstiegsauswahl
+
+`protection01` (48 Paare): 15 Siege, 10 Niederlagen, 23 Gleichstände,
++0,021 Sterne und +0,458 Prozentpunkte Zerstörung im Mittel; keine Triples.
+In beiden Armen verlieren alle 48 Angriffe die Ballons vor dem Ende der
+Verteidigungen. Die Schutzvariante bleibt deshalb optional; keine Kombination
+mit der nächsten Variante ohne separaten Vergleich.
+
+`route` ersetzt ausschließlich die Rangfolge der Einstiegspunkte nach der
+Heldenphase. Sie schätzt die nächsten acht Verteidigungsziele geometrisch,
+bewertet Luftschaden entlang der Wege (Reichweite, Mindestreichweite,
+Flächenschaden, Gegenwind), entfernt hypothetisch abgearbeitete Ziele und
+bestraft fehlenden Fortschritt zum noch stehenden Rathaus. Die Gewichte und
+Schussbelastung sind ausdrücklich Heuristiken, keine native Schadensprognose.
+Der Warden bleibt Teil der normalen Lalo-Hauptarmee. Der Vergleich evaluiert
+keine Kombination mit `protection` und lässt die öffentliche Planung unverändert.
+
+```bash
+python training/protection_probe.py --variant route --batch 12 --seed 301 \
+  --out results/training/strength/route01
+```
+
+`entry_changed` zeigt, ob die neue Rangfolge tatsächlich den Einstieg verändert.
+Sterne und Triples sind vorrangig; bei ausbleibendem Fortschritt muss die
+Struktur der Truppeneinsätze bzw. die Suche nach vollständigen Angriffen
+überarbeitet werden, nicht lediglich das Routengewicht.
