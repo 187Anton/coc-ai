@@ -694,3 +694,51 @@ Vermischung mit alten Early-Stop-Scores.
   --bases Base15 Base11 --pairs 4 --workers 2 \
   --out results/training/strength/wave01
 ```
+
+### wave01: geringe und nicht unabhängige Verbesserungen
+
+32/32 gültig; keine Triples, beste Referenzen weiterhin 94/89 %.
+Control je 64,50 % im Mittel. Mass Base15 +0,75, Base11 +2,50
+Prozentpunkte; Cohesion -0,75/-0,25; Both +3,75/+1,75 (5 Siege,
+3 Niederlagen nach Sternen/Schaden). Mehrere Kontexte haben gleiche
+oder fast gleiche Resultate; acht Kontexte sind kein Beleg für acht
+unabhängige taktische Situationen. Ausschließlich für diesen Test
+berechnete Mittelwerte. Base11 Coverage nach 20 s steigt mit Cohesion
+von 34,4 % auf 60,2 %, trotzdem 3 Niederlagen. Keine globale Aktivierung
+der beiden Optionen. Warden-Abdeckung allein kein Optimierungsziel.
+
+Die echten Nutzeraufzeichnungen in data/attacks/anton_video_attack.json
+und base03.json verwenden schnelle erste Bündel von fünf/sieben
+Squad-Karten, danach weitere gebündelte Nachschubwellen. Die
+Repository-Aufzeichnungen sind vom Nutzer gemessene reale Triples;
+sie sind keine verifizierten Engine-Triples. Daher als Vorlagen
+getrennt von bis zu drei bestätigten Base08-Triples (strategic01).
+Keine Base01/Base03- oder reservierte Testbasis geladen.
+
+Template-Transfer: beste bestätigte Ziel-Eröffnung aus macro01
+beibehalten; gesamte Hound-/Hauptarmeesequenz jedes Donors mit
+relativen Zeitabständen in acht Orientierungen abbilden. Zusätzlich
+lokal am bisherigen Hound-Einstieg ausrichten, wenn die Verschiebung
+höchstens 8 Felder beträgt. Auf erlaubte Absetzpositionen projizieren,
+Abweichung messen, Warden-Guard. Nur bereits in Ziel-Eröffnung
+verwendete, kollidierende Zauber/Fähigkeiten dürfen entfallen;
+andere Inventarkonflikte ablehnen; jede Auslassung und maximale
+Zeitquantisierung explizit dokumentieren. Kein Ersatz fehlender
+Befehle, keine neu erfundenen Aktionen. Menschliche Zeiten zunächst
+wie bestehende Aktionsumgebung auf erreichbare Slots quantisiert.
+Jede einzigartige Befehlsfolge vollständig live mit Full-Horizon-
+Evaluator testen. Schlechtere und ungültige Fälle speichern, Top-
+Kandidaten und alle einzigartigen Triples erneut prüfen. Bekannte
+Full-Horizon-Kandidaten aus macro01, block01 und wave01 ausschließen.
+Ergebnisse nach Donor und Herkunft gruppieren. Das ist eine
+Übertragbarkeitsprobe bewährter Angriffsmuster auf Trainingsbasen,
+keine Aussage über zukünftige bildbasierte Leistung.
+
+```bash
+.venv/bin/python training/template_transfer.py \
+  --run results/training/strength/macro01 \
+  --teachers results/training/strength/strategic01 \
+  --exclude results/training/strength/block01 results/training/strength/wave01 \
+  --bases Base15 Base11 --prefixes 1 --donors 3 --verify 6 --workers 2 \
+  --out results/training/strength/transfer01
+```
