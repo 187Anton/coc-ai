@@ -31,6 +31,22 @@ class SearchTests(unittest.TestCase):
         self.assertLess(ward, squads[2])
         self.assertEqual(moves[ward][2:], list(layout.edges[3]))
 
+    def test_coordinated_wave_keeps_warden_with_initial_balloons(self):
+        env, _ = fixture('Base07')
+        layout = Layout(env, diagnostic_full=True)
+        args = SimpleNamespace(seed=301, batch=1)
+        p = search.m.candidates('itzu', len(layout.openings), args, 0, [])[0][1]
+        for gap in (.55, 1.1):
+            row = strength.fight(env, layout, 301, dict(p, entry_slot=3, burst=8, wave_gap=gap))
+            moves = row['moves']
+            ward = next(i for i, a in enumerate(moves) if a[1] == WARDEN)
+            squads = [i for i,a in enumerate(moves) if a[1] == SQUAD]
+            self.assertEqual(len(squads), 16)
+            self.assertLess(squads[1], ward)
+            self.assertLess(ward, squads[2])
+            self.assertGreaterEqual((moves[squads[2]][0]-moves[squads[1]][0])*.016, gap)
+            self.assertEqual(row['rejected'], [])
+
     def test_search_phases_and_replay(self):
         env, _ = fixture('Base07')
         # Keep the integration fixture small while exercising the entire search.
@@ -51,6 +67,13 @@ class SearchTests(unittest.TestCase):
             self.assertEqual(result['verified_distinct_triples'], 0)
             self.assertTrue((args.out/'Base07/best_replay.json').exists())
             self.assertTrue(all(r['privileged'] for r in rows))
+            wave_args = SimpleNamespace(out=Path(temp)/'wave', seed=501, wave_from=args.out,
+                                        wave_parents=2)
+            result = search.search(env.engine, 'Base07', wave_args)
+            self.assertEqual(result['overall']['games'], 6)
+            self.assertEqual(set(result['wave_pairs']), {'wave_0.55','wave_1.1'})
+            self.assertTrue(all(sum(v.values()) == 2 for v in result['wave_pairs'].values()))
+            self.assertTrue((wave_args.out/'Base07/wave_pairs.json').exists())
             with self.assertRaises(ValueError):
                 search.search(env.engine, 'Base20', args)
 

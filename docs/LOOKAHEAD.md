@@ -543,3 +543,43 @@ Noch kein generalisierendes Netz trainieren: erst die technische Pipeline
 prüfen, die Anzahl tatsächlich exportierter Beispiele und maskierter Labels
 berichten, danach weitere Trainingsfamilien und eine echte, nach Layout
 getrennte Evaluation der reaktiven Policy aufbauen.
+
+### Hauptwelle statt weiterer Schlussphasen-Optimierung
+
+Der native Export `public_teacher01` bestätigt alle 12 Triple-Episoden und
+2.323 Beobachtungs-/Aktionspaare, davon 1.723 Warteaktionen und 600 aktive
+Befehle; kein durch die öffentliche Maske ausgeschlossenes Label.
+
+`replay04` (vier weitere Trainingsbasen, je 144 lokale Versuche):
+Base05 bereits 100 % im Ausgangsangriff, 57 beobachtete Triples, drei
+verifiziert; Base08 90 → 93 %, Base11 77 → 80 %, Base15 79 → 81 %.
+Auf den letzten beiden bleiben zahlreiche intakte Verteidigungen; eine
+weitere ausschließlich auf Restgebäude gerichtete Suche ist deshalb nicht
+die erste Wahl. Fünf von acht untersuchten Trainingslayouts haben
+mindestens einen verifizierten Triple, insgesamt 114 verifizierte Varianten.
+
+`attack_search.py --wave-from` bildet neue vollständige Angriffe aus
+unterschiedlichen bestehenden Eröffnungs-/Einstiegsfamilien. Es wiederholt
+die Originale mit exakt gleicher Befehlsfolge und gleichem Ergebnis; danach
+testet es zwei koordinierte Varianten (`wave_gap` 0,55 bzw. 1,1 Sekunden).
+Zuerst zwei Ballongruppen nah am Einstieg, dann der Warden an der beobachteten
+Ballongruppe; danach dürfen Unterstützung und Zauber die weitere initiale
+Welle unterbrechen. Die weiteren initialen Ballongruppen werden von der
+Mitte aus mit Mindestabstand zwischen den Befehlen eingesetzt. Der übrige
+taktische Controller bleibt unverändert. Der Versuch testet die Kombination
+aus Formation, Priorisierung und Kadenz, nicht deren isolierte Wirkungen.
+Die Werte sind Suchparameter, keine optimierten Spielkonstanten.
+
+```bash
+python training/attack_search.py --wave-from results/training/strength/search03 \
+  --bases Base08 Base11 Base15 --wave-parents 12 --seed 501 \
+  --out results/training/strength/search04
+```
+
+108 vollständige Simulationen bei zwölf verfügbaren Eltern pro Basis.
+Die bisherigen Kandidaten verbleiben als Baselines und können zusammen
+mit den neuen Varianten anschließend in die Replay-Suche einfließen.
+`wave_pairs.json` berichtet die gepaarten Ergebnisse; unzulässige Befehle
+werden getrennt ausgewiesen. Keine Änderung der öffentlichen Planung,
+keine Test-/Validierungsbasen. Die lokale Fixture prüft Reihenfolge und
+gültige Befehle, ist jedoch kein Nachweis besserer Angriffsstärke.

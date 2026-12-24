@@ -28,7 +28,7 @@ FORMATIONS = (
 
 def key(params):
     p = dict(params)
-    for flag in ('route', 'protection', 'reinforce'):
+    for flag in ('route', 'protection', 'reinforce', 'wave_gap'):
         if not p.get(flag):
             p.pop(flag, None)
     if p.get('formation') == 'line':
@@ -139,29 +139,65 @@ def search(engine, name, args):
         m.write_json(folder/'games.json', rows)
         print(name, phase, phases.get(phase, {}), flush=True)
 
-    # Unchanged controller and both previously tested entry heuristics are
-    # competing starting points, rather than committing to either heuristic.
-    initial = [p for style in ('itzu', 'selinho') for _,p in
-               m.candidates(style, len(layout.openings), args, 0, [])]
-    run('baseline', initial)
-    run('route', [dict(p, route=True) for p in initial])
-    seeds = opening_seeds(rows, args.entry_elites)
-    print(name, 'selected openings', [(r['seed'], opening_rank(r)) for r in seeds], flush=True)
-    run('entry_sweep', [dict(row['params'], entry_slot=i)
-                        for row in seeds for i in range(len(layout.edges))])
-    seeds = elites(rows, args.formation_elites, entry_family)
-    run('formation', [dict(row['params'], entry_slot=layout.edges.index(row['entry']), **form)
-                      for row in seeds for form in FORMATIONS])
-    # Recompute elites between rounds; at least one full evaluation per mutant.
-    remaining = args.refine
-    while remaining:
-        batch = min(remaining, 12)
-        # Generator maintains an independent seen set so run() can still
-        # recognize uniqueness and count actual evaluations.
-        params = list(refine_candidates(rows, batch, rng, len(layout.openings),
-                                        layout.edges, set(seen)))
-        run('refine_'+str(args.refine-remaining), params)
-        remaining -= batch
+    wave_from = getattr(args, 'wave_from', None)
+    pairs = {}
+    if wave_from:
+        previous = json.loads((wave_from/name/'games.json').read_text())
+        if not previous or any(r.get('source') != 'attack_search' or r.get('privileged') is not True
+                               for r in previous):
+            raise ValueError('Require private attack_search candidates')
+        parents = elites([r for r in previous if not r['rejected'] and not r['params'].get('wave_gap')],
+                         args.wave_parents, entry_family)
+        if not parents:
+            raise ValueError('No valid wave parents')
+        run('wave_baseline', [r['params'] for r in parents])
+        baselines = {key(r['params']):r for r in rows}
+        for parent in parents:
+            row = baselines[key(parent['params'])]
+            if any(row[k] != parent[k] for k in ('stars','destruction','tick','moves','rejected')):
+                raise RuntimeError(f'{name}: baseline replay mismatch {parent["seed"]}')
+        for gap in (.55, 1.1):
+            phase = f'wave_{gap}'
+            run(phase, [dict(r['params'], wave_gap=gap) for r in parents])
+            comparisons = []
+            for row in rows:
+                if row['phase'] != phase:
+                    continue
+                p = dict(row['params'])
+                p.pop('wave_gap')
+                baseline = baselines[key(p)]
+                # Score quality first: faster equal-score attacks are not wins.
+                delta = (row['stars'],row['destruction'])
+                before = (baseline['stars'],baseline['destruction'])
+                comparisons.append(dict(baseline_seed=baseline['seed'], candidate_seed=row['seed'],
+                                        baseline=before, candidate=delta,
+                                        outcome='invalid' if row['rejected'] else 'win' if delta>before else 'loss' if delta<before else 'tie'))
+            pairs[phase] = comparisons
+        m.write_json(folder/'wave_pairs.json', pairs)
+    else:
+        # Unchanged controller and both previously tested entry heuristics are
+        # competing starting points, rather than committing to either heuristic.
+        initial = [p for style in ('itzu', 'selinho') for _,p in
+                   m.candidates(style, len(layout.openings), args, 0, [])]
+        run('baseline', initial)
+        run('route', [dict(p, route=True) for p in initial])
+        seeds = opening_seeds(rows, args.entry_elites)
+        print(name, 'selected openings', [(r['seed'], opening_rank(r)) for r in seeds], flush=True)
+        run('entry_sweep', [dict(row['params'], entry_slot=i)
+                            for row in seeds for i in range(len(layout.edges))])
+        seeds = elites(rows, args.formation_elites, entry_family)
+        run('formation', [dict(row['params'], entry_slot=layout.edges.index(row['entry']), **form)
+                          for row in seeds for form in FORMATIONS])
+        # Recompute elites between rounds; at least one full evaluation per mutant.
+        remaining = args.refine
+        while remaining:
+            batch = min(remaining, 12)
+            # Generator maintains an independent seen set so run() can still
+            # recognize uniqueness and count actual evaluations.
+            params = list(refine_candidates(rows, batch, rng, len(layout.openings),
+                                            layout.edges, set(seen)))
+            run('refine_'+str(args.refine-remaining), params)
+            remaining -= batch
 
     best = max(rows, key=m.rank)
     m.save_best(folder, env, best)
@@ -179,6 +215,9 @@ def search(engine, name, args):
         verified.append(row['seed'])
     result = dict(phases=phases, overall=summary(rows), verified_triple_seeds=verified,
                   verified_distinct_triples=len(verified), best_params=best['params'])
+    if pairs:
+        result['wave_pairs'] = {phase: {k:sum(r['outcome']==k for r in entries) for k in ('win','loss','tie','invalid')}
+                                for phase,entries in pairs.items()}
     m.write_json(folder/'summary.json', result)
     print(name, 'search summary', result, flush=True)
     return result
@@ -193,12 +232,23 @@ def main():
     parser.add_argument('--formation-elites', type=int, default=4)
     parser.add_argument('--refine', type=int, default=48)
     parser.add_argument('--seed', type=int, default=301)
+    parser.add_argument('--wave-from', type=Path, help='Retest diverse existing plans with coordinated wave cadence')
+    parser.add_argument('--wave-parents', type=int, default=12)
     args = parser.parse_args()
     if min(args.batch, args.entry_elites, args.formation_elites) < 1 or args.refine < 0 or len(set(args.bases)) != len(args.bases):
         parser.error('Positive search budgets, nonnegative refine and unique bases required')
+    if args.wave_parents < 1:
+        parser.error('Positive wave parent count required')
+    if args.wave_from:
+        manifest = json.loads((args.wave_from/'summary.json').read_text())
+        current_engine = revision(ENGINE_DIR)
+        if (not current_engine or manifest.get('engine') != current_engine or manifest.get('status') != 'completed'
+                or manifest.get('privileged') is not True or manifest.get('split') != 'training'
+                or not set(args.bases) <= set(manifest['bases'])):
+            parser.error('Require a completed private training attack search from the current engine revision')
     args.out.mkdir(parents=True, exist_ok=False)
     result = dict(status='running', privileged=True, split='training', engine=revision(ENGINE_DIR),
-                  project=revision(m.REPO), settings={k:v for k,v in vars(args).items() if k != 'out'}, bases={})
+                  project=revision(m.REPO), settings={k:str(v) if isinstance(v, Path) else v for k,v in vars(args).items() if k != 'out'}, bases={})
     m.write_json(args.out/'summary.json', result)
     try:
         m.torch.set_num_threads(1)

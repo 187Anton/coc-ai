@@ -249,11 +249,26 @@ class Controller:
         sent = self.used.get(SQUAD, 0)
         size = staged_count(blockers, age, p["burst"]) if self.stage else p["burst"]
         concentrated = p.get("formation") == "concentrated"
+        wave_gap = p.get("wave_gap", 0)
+        # Experimental cadence: the first two squads establish the actual
+        # balloon wave. Warden follows them, never the opening heroes.
+        if wave_gap and sent >= 2 and loons and can(WARDEN):
+            return put(WARDEN, front)
+
+        def initial_squad():
+            theta = self.base.ring_angle(self.entry)
+            offset = (sent - (size-1)/2) * p["spacing"]
+            if concentrated or wave_gap:
+                offset = ((sent+1)//2) * (1 if sent % 2 else -1) * p["spacing"]
+            return put(SQUAD, (self.entry[0]-math.sin(theta)*offset, self.entry[1]+math.cos(theta)*offset))
+
+        if wave_gap and age >= 1.5 and sent < min(2, size) and can(SQUAD):
+            return initial_squad()
         # Opt-in experimental policy: support the initial wave before continuing
         # the burst, and interrupt scheduled actions for urgent protection.
         if p.get("protection", False):
             warden = heroes[WARDEN]
-            if age >= 2.4 and sent >= 2 and can(WARDEN) and (not concentrated or loons):
+            if age >= 2.4 and sent >= 2 and can(WARDEN) and (not (concentrated or wave_gap) or loons):
                 self.protection_events.append([env.battle.tick, "early_warden"])
                 return put(WARDEN, self.entry)
             if warden and balloon_actors:
@@ -277,15 +292,11 @@ class Controller:
         # balloon wave, then build outwards from the entry instead of one side.
         if concentrated and age >= 1.5 and sent >= 2 and loons and can(WARDEN):
             return put(WARDEN, self.entry)
-        if age >= 1.5 and sent < size and can(SQUAD):
-            theta = self.base.ring_angle(self.entry)
-            offset = (sent - (size-1)/2) * p["spacing"]
-            if concentrated:
-                offset = ((sent+1)//2) * (1 if sent % 2 else -1) * p["spacing"]
-            return put(SQUAD, (self.entry[0]-math.sin(theta)*offset, self.entry[1]+math.cos(theta)*offset))
+        if not wave_gap and age >= 1.5 and sent < size and can(SQUAD):
+            return initial_squad()
         for when, name in [(2.4, WARDEN), (3, "Inferno Dragon"), (4, PRINCE), (5, "Air Troop Launcher")]:
             if age >= when and can(name):
-                if concentrated and name == WARDEN and not loons:
+                if (concentrated or wave_gap) and name == WARDEN and not loons:
                     continue
                 return put(name, self.entry)
         close = [a for a in foes if math.dist(front, point(a)) <= 9]
@@ -317,6 +328,10 @@ class Controller:
             if near and ready("Haste", 7) and ((together and support_close) or age > 43 or not warden):
                 return put("Haste", tuple((x+y)/2 for x,y in zip(front, center(near[0]))))
 
+        # Do not let the remaining initial squads monopolize the action slot:
+        # due support, poison and protective casts above can interrupt the wave.
+        if wave_gap and age >= 1.5 and sent < size and ready(SQUAD, wave_gap):
+            return initial_squad()
         if sent >= p["burst"] and ready(SQUAD, p["interval"]) and age >= 6:
             if p.get("reinforce") and loons:
                 # Reinforce the live group from the nearest legal deployment cell.
