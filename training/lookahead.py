@@ -29,8 +29,10 @@ def public_layout(layout, profiles, tables):
             {"format": "defense_spec", "positions": positions})
 
 
-def public_setup(engine, name):
-    """Optimistic hypothesis: no traps/Teslas. Castle uses engine defaults."""
+def public_setup(engine, name, *, castle_hypothesis=None):
+    """Optimistic hypothesis: no traps/Teslas. Castle defaults unless a synthetic
+    roster is supplied. Never copy the actual hidden roster from the layout.
+    """
     if name not in BASES:
         raise ValueError(f"Only {BASES} allowed")
     from check_env import DATA, load_base, apply_levels, load
@@ -38,6 +40,8 @@ def public_setup(engine, name):
 
     layout, profiles = load_base(DATA / "bases" / (name + ".json"))
     layout, profiles = public_layout(layout, profiles, catalogue()[1])
+    if castle_hypothesis is not None:
+        profiles["castle"] = deepcopy(castle_hypothesis)
     army = apply_levels(load("armies/lalo_army.json"), load("armies/anton_levels.json"),
                         engine.library.catalogue())
     setup = engine.prepare(layout, army, th=19, mode="max", modifier="legend_three",

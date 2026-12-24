@@ -99,6 +99,23 @@ Mit dem gleichen Seed und Budget wie in `comparison02` prüfen:
 
 Vergleiche danach Sterne, Zerstörung, Planungszeit und `identical_action_traces` sowie die öffentliche gegenüber der vollständigen Auswertung. Der Transferfehler durch unbekannte Fallen und Verteidigungszustände bleibt offen; mehrere unabhängige öffentliche Hypothesen sind der nächste Architekturbaustein, wenn dieser Fehler bestehen bleibt. Keine Testbasis Base20/Base21 zur Parameterauswahl verwenden.
 
+## Experiment: robuste Portfolio-Auswahl
+
+`comparison03` reduzierte die Gesamtplanungszeit der sechs Angriffe von 165,47 s auf 91,79 s. Auf Base10 wurden auf der öffentlichen Hypothese zweimal drei Sterne erzielt, in der vollständigen Auswertung blieb jedoch nur einmal ein Zweisterne-Angriff. Deshalb vergleichen wir jetzt eine Auswahl des besten Plans auf einem Szenario mit einer Auswahllogik über mehrere plausible öffentliche Szenarien.
+
+`stress_plans.py` nutzt die bereits gespeicherten Befehlsfolgen aus den bisherigen Vergleichsläufen. Es erzeugt drei unabhängige Hypothesen für den unbekannten Clanburginhalt (Standard, gemischt, Luftdruck) mit der bestehenden Engine. Alle drei Varianten werden aus dem öffentlichen Layout erstellt; die tatsächliche unbekannte Clanburgbesetzung, Fallen und Teslas werden nicht übernommen. Pro Befehlsfolge sind drei vollständige Replays erforderlich, aber keine erneute Makrosuche und kein Training. Identische Befehlsfolgen werden dedupliziert.
+
+Die robuste Auswahl maximiert zuerst die schlechteste Sternzahl unter den Szenarien, danach mittlere Sterne, schlechteste und mittlere Zerstörung. Die Referenzauswahl nutzt nur die Standardhypothese. Erst nach Festlegung der Gewinner werden die gespeicherten vollständigen Endergebnisse geladen. Dies ist ein explorativer Vergleich auf bereits verwendeten Entwicklungsbasen und keine unabhängige Validierung. Die Szenarien stellen keine Wahrscheinlichkeitsverteilung und modellieren noch keine unbekannten Fallenpositionen dar.
+
+```bash
+.venv/bin/python training/stress_plans.py \
+  --runs results/training/lookahead/comparison02 results/training/lookahead/comparison03 \
+  --methods itzu lookahead lookahead_v2 \
+  --out results/training/lookahead/stress01.json
+```
+
+`best_public` und `best_robust` sind die IDs der jeweiligen Kandidaten in `candidates`. Prüfe, wie oft sich die Auswahl unterscheidet und ob sich die tatsächlich bisher erreichte Sternzahl verbessert. Wenn die Clanburg-Szenarien die Transferlücke nicht erklären, müssen wir die Interaktionen mit verborgenen Hindernissen gesondert untersuchen. Nicht einfach die Auswahlgewichte an den bekannten vollständigen Ergebnissen optimieren.
+
 ## Abgrenzung und offene Aufgaben
 
 1. Native Reproduzierbarkeit und Laufzeit messen, insbesondere spät im Kampf und mit repräsentativem Befehlspräfix.

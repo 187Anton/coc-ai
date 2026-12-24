@@ -11,6 +11,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "training"))
 import compare_plans
 import audit_plans
+import stress_plans
 import engine_probe
 import lookahead
 from lalo_env import PLACE_TICKS
@@ -84,12 +85,24 @@ class ExperimentTests(unittest.TestCase):
             v2 = audit["lookahead_v2"]["rows"][0]
             self.assertGreater(v2["search"]["decisions_with_trace_data"], 0)
             self.assertEqual(v2["predicted"], v2["actual"])
+            stress = stress_plans.select(env.engine, [args.out], "Base10", args.methods)
+            self.assertEqual(len(set(stress["hypothesis_hashes"].values())), 3)
+            self.assertGreaterEqual(len(stress["candidates"]), 1)
+            self.assertIn("actual", stress["candidates"][stress["best_robust"]])
             # The audit must refuse a changed public hypothesis, rather than silently
             # attribute a new layout's result to the old plan.
             from unittest.mock import patch
             with patch.object(audit_plans, "digest", return_value="different"):
                 with self.assertRaisesRegex(ValueError, "public layout/document changed"):
                     audit_plans.audit(env.engine, args.out, "Base10", args.methods)
+
+    def test_robust_rank_ignores_actual_and_prefers_worst_case_stars(self):
+        high = {"default": {"stars": 3, "destruction": 100, "skipped": 0},
+                "mixed": {"stars": 1, "destruction": 90, "skipped": 0}}
+        stable = {"default": {"stars": 2, "destruction": 75, "skipped": 0},
+                  "mixed": {"stars": 2, "destruction": 70, "skipped": 0}}
+        self.assertGreater(stress_plans.public_rank(high), stress_plans.public_rank(stable))
+        self.assertGreater(stress_plans.robust_rank(stable), stress_plans.robust_rank(high))
 
     def test_delta(self):
         with tempfile.TemporaryDirectory() as temp:
