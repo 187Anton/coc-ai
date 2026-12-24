@@ -71,9 +71,11 @@ class SearchTests(unittest.TestCase):
             layout.edges = layout.edges[:3]
             layout.openings = layout.openings[:3]
             return layout
-        with tempfile.TemporaryDirectory() as temp, redirect_stdout(StringIO()), patch.object(search, 'Layout', small_layout):
+        with (tempfile.TemporaryDirectory() as temp, redirect_stdout(StringIO()),
+              patch.object(search, 'Layout', small_layout),
+              patch.object(search.m.LaloEnv, '_nothing_left', side_effect=AssertionError('early stop in full horizon'))):
             args = SimpleNamespace(out=Path(temp), seed=301, batch=1, entry_elites=1,
-                                   formation_elites=1, refine=2)
+                                   formation_elites=1, refine=2, full_horizon=True)
             result = search.search(env.engine, 'Base07', args)
             rows = json.loads((args.out/'Base07/games.json').read_text())
             self.assertEqual(len({search.key(r['params']) for r in rows}), len(rows))
@@ -84,14 +86,14 @@ class SearchTests(unittest.TestCase):
             self.assertTrue((args.out/'Base07/best_replay.json').exists())
             self.assertTrue(all(r['privileged'] for r in rows))
             wave_args = SimpleNamespace(out=Path(temp)/'wave', seed=501, wave_from=args.out,
-                                        wave_parents=2)
+                                        wave_parents=2, full_horizon=True)
             result = search.search(env.engine, 'Base07', wave_args)
             self.assertEqual(result['overall']['games'], 6)
             self.assertEqual(set(result['wave_pairs']), {'wave_0.55','wave_1.1'})
             self.assertTrue(all(sum(v.values()) == 2 for v in result['wave_pairs'].values()))
             self.assertTrue((wave_args.out/'Base07/wave_pairs.json').exists())
             opening_args = SimpleNamespace(out=Path(temp)/'opening', seed=601,
-                                           opening_from=args.out, opening_keep=2)
+                                           opening_from=args.out, opening_keep=2, full_horizon=True)
             result = search.search(env.engine, 'Base07', opening_args)
             info = result['opening_search']
             self.assertEqual(info['selected'], 4)
@@ -100,6 +102,15 @@ class SearchTests(unittest.TestCase):
             self.assertTrue((opening_args.out/'Base07/opening_probes.json').exists())
             with self.assertRaises(ValueError):
                 search.search(env.engine, 'Base20', args)
+
+    def test_invalid_high_score_cannot_be_elite(self):
+        valid = dict(seed=1, stars=2, destruction=80, tick=100, rejected=[], moves=[[1, 'x', 2, 3]], entry=(1, 2))
+        invalid = dict(valid, seed=2, stars=3, destruction=100, rejected=['x'])
+        self.assertEqual(search.elites([invalid, valid], 2, lambda r:r['seed']), [valid])
+        report = search.summary([valid, invalid])
+        self.assertEqual(report['valid_best'], [2, 80])
+        self.assertEqual(report['valid_triples'], 0)
+        self.assertEqual(report['invalid_games'], 1)
 
     def test_canonical_key(self):
         self.assertEqual(search.key(dict(entry_slot=3, entry=1, route=True)),

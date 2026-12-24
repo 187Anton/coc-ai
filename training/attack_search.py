@@ -44,7 +44,7 @@ def key(params):
 def elites(rows, count, diversity):
     """Best completed runs, preserving different opening/entry families."""
     found, seen = [], set()
-    for row in sorted(rows, key=m.rank, reverse=True):
+    for row in sorted((r for r in rows if not r['rejected']), key=m.rank, reverse=True):
         identity = diversity(row)
         if identity in seen:
             continue
@@ -74,7 +74,8 @@ def opening_seeds(rows, count):
     candidates = elites(rows, count, opening_family)
     if count > 1:
         seen = {opening_family(r) for r in candidates[:-1]}
-        eligible = [r for r in rows if opening_family(r) not in seen and r['diagnostic']['opening'] is not None]
+        eligible = [r for r in rows if not r['rejected'] and opening_family(r) not in seen
+                    and r['diagnostic']['opening'] is not None]
         if eligible and len(candidates) == count:
             candidates[-1] = max(eligible, key=opening_rank)
     return candidates
@@ -93,6 +94,8 @@ def refine_candidates(rows, count, rng, openings, edges, seen):
     # Pin the actual entry, even for an original heuristic row.
     choices.pop('entry')
     candidates = elites(rows, 12, entry_family)
+    if not candidates:
+        raise RuntimeError('No valid refinement parents')
     for _ in range(count):
         for attempt in range(250):
             parent = rng.choice(candidates)
@@ -198,9 +201,15 @@ def opening_branch(env, layout, previous, keep, run, rows, folder):
 
 def summary(rows):
     best = max(rows, key=m.rank)
+    valid = [r for r in rows if not r['rejected']]
     return dict(m.summary(rows), mean_stars=sum(r['stars'] for r in rows)/len(rows),
                 best_seed=best['seed'], max_damage=max(r['destruction'] for r in rows),
-                distinct_entries=len({tuple(r['entry']) for r in rows}))
+                distinct_entries=len({tuple(r['entry']) for r in rows}),
+                valid_games=len(valid), invalid_games=len(rows)-len(valid),
+                valid_best=list(m.rank(max(valid, key=m.rank))[:2]) if valid else None,
+                valid_mean_damage=sum(r['destruction'] for r in valid)/len(valid) if valid else None,
+                valid_triples=sum((r['stars'], r['destruction']) == (3, 100) for r in valid),
+                valid_unique_orders=len({tuple(tuple(a) for a in r['moves']) for r in valid}))
 
 
 def search(engine, name, args):
@@ -208,6 +217,7 @@ def search(engine, name, args):
         raise ValueError('Privileged search is restricted to training bases')
     setup, _ = m.prepare(engine, 'bases/'+name+'.json')
     env = m.LaloEnv(engine, setup)
+    env.full_horizon = getattr(args, 'full_horizon', False)
     layout = Layout(env, diagnostic_full=True)
     folder = args.out / name
     folder.mkdir(parents=True)
@@ -335,6 +345,8 @@ def main():
     parser.add_argument('--formation-elites', type=int, default=4)
     parser.add_argument('--refine', type=int, default=48)
     parser.add_argument('--seed', type=int, default=301)
+    parser.add_argument('--full-horizon', action='store_true',
+                        help='Use native completion/end tick instead of the heuristic early stop')
     expansion = parser.add_mutually_exclusive_group()
     expansion.add_argument('--wave-from', type=Path, help='Retest diverse existing plans with coordinated wave cadence')
     expansion.add_argument('--opening-from', type=Path, help='Probe all opening lines and test promising prefixes')
@@ -353,8 +365,11 @@ def main():
                 or manifest.get('privileged') is not True or manifest.get('split') != 'training'
                 or not set(args.bases) <= set(manifest['bases'])):
             parser.error('Require a completed private training attack search from the current engine revision')
+        if args.full_horizon != (manifest.get('evaluation') == 'native_full_horizon'):
+            parser.error('Source and new search must use the same evaluation mode')
     args.out.mkdir(parents=True, exist_ok=False)
     result = dict(status='running', privileged=True, split='training', engine=revision(ENGINE_DIR),
+                  evaluation='native_full_horizon' if args.full_horizon else 'heuristic_early_stop',
                   project=revision(m.REPO), settings={k:str(v) if isinstance(v, Path) else v for k,v in vars(args).items() if k != 'out'}, bases={})
     m.write_json(args.out/'summary.json', result)
     try:

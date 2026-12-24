@@ -6,6 +6,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'training'))
 import replay_search as search
@@ -30,6 +31,7 @@ class ReplaySearchTests(unittest.TestCase):
 
     def test_original_replay_and_refinement(self):
         env,_=fixture('Base07')
+        env.full_horizon=True
         layout=Layout(env,diagnostic_full=True)
         params=search.m.candidates('itzu',len(layout.openings),SimpleNamespace(seed=301,batch=1),0,[])[0][1]
         row=strength.fight(env,layout,301,params)
@@ -44,8 +46,9 @@ class ReplaySearchTests(unittest.TestCase):
             src=root/'source'/'Base07'
             src.mkdir(parents=True)
             (src/'games.json').write_text(json.dumps([row]))
-            args=SimpleNamespace(run=root/'source',out=root/'new',seed=401,parents=1,budget=3)
-            result=search.search(env.engine,'Base07',args)
+            args=SimpleNamespace(run=root/'source',out=root/'new',seed=401,parents=1,budget=3,full_horizon=True)
+            with patch.object(search.m.LaloEnv, '_nothing_left', side_effect=AssertionError('early stop in full horizon')):
+                result=search.search(env.engine,'Base07',args)
             self.assertEqual(result['trials'],3)
             self.assertGreaterEqual(tuple(result['best']),tuple(result['baseline']))
             self.assertTrue((args.out/'Base07'/'best_replay.json').exists())

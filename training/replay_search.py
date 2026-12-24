@@ -357,6 +357,7 @@ def search(engine, name, args):
     ranking = finish_rank if finish else m.rank
     setup,_ = m.prepare(engine, 'bases/'+name+'.json')
     env = m.LaloEnv(engine, setup)
+    env.full_horizon = getattr(args, 'full_horizon', False)
     combat_layout = Layout(env, diagnostic_full=True) if combat else None
     folder = args.out/name
     folder.mkdir(parents=True)
@@ -528,8 +529,10 @@ def main():
     current_engine=revision(ENGINE_DIR)
     if not current_engine or manifest.get('status')!='completed' or manifest.get('privileged') is not True or manifest.get('split')!='training' or manifest.get('engine')!=current_engine:
         parser.error('Require a completed private training attack search from the current engine revision')
+    args.full_horizon = manifest.get('evaluation') == 'native_full_horizon'
     args.out.mkdir(parents=True,exist_ok=False)
-    result=dict(status='running',privileged=True,split='training',engine=current_engine,project=revision(m.REPO),source_run=str(input_run),continuation=bool(args.continue_from),combat=args.combat,bases={})
+    result=dict(evaluation='native_full_horizon' if args.full_horizon else 'heuristic_early_stop',
+                status='running',privileged=True,split='training',engine=current_engine,project=revision(m.REPO),source_run=str(input_run),continuation=bool(args.continue_from),combat=args.combat,bases={})
     m.write_json(args.out/'summary.json',result)
     try:
         m.torch.set_num_threads(1)

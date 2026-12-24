@@ -774,3 +774,33 @@ dann nahe am Triple liegende Trainingsbasen (vorerst ohne Base11/15).
 Die Bestandsaufnahme entscheidet, welche maximal vier Basen im nächsten
 budgetierten `attack_search.py`-Durchlauf Kandidaten liefern sollen. Sie
 belegt noch keine Generalisierung und kostet keine Engine-Simulationen.
+
+### coverage01: breit statt tiefer auf den zwei Problem-Basen
+
+6/13 Entwicklungsbasen mit gespeicherten Triple-Replays: Base04 (3),
+Base05 (4), Base07 (77), Base08 (2), Base10 (28), Base12 (3).
+117 unterschiedliche aufgezeichnete Sequenzen, davon 105 allein auf
+Base07/10; keine 117 unabhängigen Strategien. Base06/09/13/14/16 ohne
+abgeschlossenen passenden Lauf. Base11/15 jeweils 14 Läufe ohne Triple.
+Drei Audit-Warnungen bleiben zu prüfen. Keine Aussagen zu Testbasen.
+
+Nächster Lauf: vier bisher unerschlossene Basen mit bestehender
+Mehrphasen-Suche, drei diverse Eröffnungsfamilien, alle verfügbaren
+Einstiegssektoren für diese Familien, vier diverse Formationseliten und
+24 adaptive Mutanten. Maximal 168 Vollsimulationen pro Basis (vor
+Parameter-Deduplizierung), zusätzliche Best- und Triple-Replays.
+`--full-horizon` deaktiviert das vorzeitige heuristische Ende auch bei
+Kandidatengenerierung und Nachspielen. Der Modus steht im Manifest;
+Replay-Suche übernimmt ihn vom Quelllauf. Alte Läufe bleiben als
+Early-Stop markiert; deren Erweiterung nicht mit neuem Modus mischen.
+Zusätzlich gültige Kandidaten getrennt ausweisen und nur gültige
+Kandidaten als Eltern zulassen. Der Controller selbst bleibt unverändert.
+Base16 folgt danach; keine reservierten Basen.
+
+```bash
+.venv/bin/python training/attack_search.py \
+  --bases Base06 Base09 Base13 Base14 \
+  --batch 12 --entry-elites 3 --formation-elites 4 --refine 24 \
+  --seed 1701 --full-horizon \
+  --out results/training/strength/broad01
+```
