@@ -1,46 +1,52 @@
 # COC-AI
 
-Wo sollte ein Lalo-Angriff auf einer unbekannten Rathaus-19-Basis beginnen? Lohnt es sich, zuerst das Rathaus auszuschalten, oder öffnet ein früher Angriff auf die Luftabwehr den besseren Weg für Lavahunde und Ballons?
+COC-AI trains a model to select attack plans for Town Hall 19 bases in Clash of Clans. It currently focuses on Lalo attacks, which use Lava Hounds and Balloons.
 
-Das Ziel ist eine KI, die solche Entscheidungen in Clash of Clans allein anhand des Bildschirms trifft und während des Angriffs auf den Kampfverlauf reagiert. **Aktuell trainiert sie offline in der Clash Battle Engine.** Der Layout-Editor erkennt Basen aus Bildern. Die laufende Schlacht über Bildschirmbilder zu verfolgen und zu steuern ist noch offen.
+The goal is to plan and adjust attacks using only information visible on screen. Training and evaluation currently run offline in the Clash Battle Engine. The layout editor can read base screenshots before an attack. Reading the screen and controlling an attack during a live battle are still open tasks.
 
-## Was V4 lernt
+## How V4 works
 
-1. Der [Planer](training/continuous_strategy.py) erzeugt mögliche Angriffe. Er variiert unter anderem die Einstiegsseite, das erste Ziel und die Flugroute der Ballons.
-2. Ein Modell lernt aus den Ergebnissen früherer Angriffe, welche Pläne zum sichtbaren Aufbau der Basis passen. Bei der Validierung wählt es standardmäßig aus 18 Vorschlägen. Wir messen sowohl die erste Wahl allein als auch eine Suche mit zwei Simulationen.
-3. Ein regelbasierter [Controller](training/observe_plans.py) führt den gewählten Plan aus und reagiert auf das Kampfgeschehen. Die Engine liefert dafür eine vereinfachte Sicht auf die Schlacht. Verdeckte Fallen und noch unsichtbare Teslas bleiben der Steuerung verborgen.
+The [planner](training/continuous_strategy.py) generates attack plans with different entry points, initial targets and intended Balloon routes. The model learns from previous attacks to rank these plans based on the visible base layout.
 
-## Wie gut funktioniert die Auswahl?
+During validation, the model ranks 18 plans by default. One evaluation runs its top choice directly. Another simulates the two highest-ranked plans and picks the one with the better simulated result.
 
-Der [Datensatz](training/multi_data.py) umfasst **18 Grundlayouts** für V4. Base04 bis Base16 dienen zum Lernen, Base17 bis Base19 zur laufenden Validierung. Base20 und Base21 bleiben für den Abschlusstest reserviert.
+A [rule-based controller](training/observe_plans.py) executes the selected plan and reacts to events during the battle. It receives a simplified view of the battle from the engine. Hidden traps and unrevealed Teslas are excluded from that view.
 
-Zwischenstand von `run04` nach 20 Runden auf denselben drei Validierungsbasen, jeweils mit zwei Simulationen pro Auswahl. Beide Verfahren verwenden denselben Controller.
+## Validation results
 
-| Auswahl der simulierten Pläne | Ø Zerstörung | Ø Sterne |
+V4 uses [18 base layouts](training/multi_data.py). Base04–Base16 are used for training, Base17–Base19 for validation and Base20–Base21 are reserved for the final test.
+
+The table shows averages over the first 20 rounds of `run04`. Both methods used the same controller and simulated two plans per attack. The only difference was how they chose those two plans.
+
+| Plan selection | Average destruction | Average stars |
 | --- | ---: | ---: |
-| V4 nach Modellbewertung | 68,48 % | 1,52 |
-| Zufällige Auswahl | 64,33 % | 1,67 |
+| Top two plans ranked by V4 | 68.48% | 1.52 |
+| Two plans chosen at random | 64.33% | 1.67 |
 
-V4 erreichte **4,15 Prozentpunkte mehr Zerstörung, aber 0,15 Sterne weniger**. Für die Spielwertung zählen zuerst die Sterne. Ein Vorteil auf unbekannten Basen ist damit bisher nicht belegt. Die 20 Runden zeigen, wie sich das Modell auf drei Layouts entwickelt hat. Sie ergeben keine 60 unabhängigen Tests.
+V4 averaged 4.15 percentage points more destruction and 0.15 fewer stars. Stars take priority over destruction in the game. All 20 rounds used the same three validation bases, so these results do not establish an advantage on new layouts.
 
-Seit dieser Messung kombiniert der Planer jedes der sechs Angriffsziele mit beiden Angriffsstilen. Zwei weitere Vergleiche prüfen einen einzelnen zufälligen Plan und eine Zufallssuche, die beide Planarten berücksichtigt. Wie sich diese Änderungen auswirken, ist noch offen.
+Since `run04`, the planner has been updated to pair each of its six objectives with both attack styles. The evaluation now also tests a single random plan and a random pair drawn from two different types of plans. The results above predate these changes.
 
-**Nächster Versuch** → [V4 auf zehn neuen RH19-Basen gegen die Zufallssuche prüfen (#1)](https://github.com/187Anton/coc-ai/issues/1)
+[Issue #1](https://github.com/187Anton/coc-ai/issues/1) tracks the next comparison on ten new Town Hall 19 bases.
 
-## Eine Basis hinzufügen
+## Adding a base
+
+Run these commands from the repository root to check the current dataset and open the [layout editor](editor/README.md). Both commands work without the battle engine.
 
 ```sh
 python3 training/multi_data.py
 python3 editor/server.py --open
 ```
 
-Der erste Befehl prüft die vorhandenen Datensätze und zeigt die Gruppen. Der zweite öffnet den [Layout-Editor](editor/README.md). Beides funktioniert ohne Battle Engine.
+An OpenLayout link contains a layout ID. The editor can import exact positions if a matching layout is already available locally. Image recognition requires local templates in `drafts/vorlagen.js`, which are not included in this repository.
 
-Ein OpenLayout-Link liefert eine ID. Exakte Positionen kann der Editor übernehmen, wenn lokal bereits ein passender Datensatz vorliegt. Für die Bilderkennung werden private Vorlagen in `drafts/vorlagen.js` benötigt. [Layout Bridge fürs iPad](iPad/README.md) bündelt Link und Screenshots für die Übertragung zum Mac. Die [Anleitung für neue Basen](docs/NEUE-BASIS.md) erklärt, was vor dem Export zu prüfen ist.
+[Layout Bridge for iPad](iPad/README.md) packages the link and screenshots for transfer to a Mac. The [base import guide](docs/NEUE-BASIS.md) covers the checks to make before exporting a layout. Both guides are in German.
 
-## V4 im Codespace starten
+## Running V4 in a Codespace
 
-Das Training setzt die separat eingerichtete [Engine-Umgebung](docs/SETUP.md) mit dem privaten Squads-Fork voraus. Nach der einmaligen Einrichtung mit `bash training/setup.sh` startet dieser Befehl einen neuen Lauf in einem freien Ausgabeordner.
+Training requires the private Squads fork of the Clash Battle Engine. Follow the [engine setup guide](docs/SETUP.md) in German, then run `bash training/setup.sh` once to create the Python environment.
+
+Use a new output directory for each run.
 
 ```sh
 .venv/bin/python training/continuous.py --minutes 120 --seed 2405 \
@@ -48,6 +54,12 @@ Das Training setzt die separat eingerichtete [Engine-Umgebung](docs/SETUP.md) mi
   --out results/training/continuous/run05
 ```
 
-Im Ausgabeordner stehen die Runden in `report.json` und die Zusammenfassung in `summary.json`. Für `--resume` müssen Code, Engine und Konfiguration zum gespeicherten Lauf passen. Für einen Versionswechsel siehe [Trainingsverfahren](docs/PLANNER_VNEXT.md).
+The output directory contains per-round results in `report.json` and an overview in `summary.json`. To continue a run with `--resume`, use the same code revision, engine and settings. See the [training notes](docs/PLANNER_VNEXT.md) for details on switching versions.
 
-Die [Angriffslogik](attack/), das [Training](training/), die [Basis- und Angriffsdaten](data/) und die [Tests](tests/) sind getrennt abgelegt. Frühere Versuche und ausgewählte Ergebnisse liegen im [Archiv](archive/).
+## Repository layout
+
+- [attack/](attack/) contains the attack logic.
+- [training/](training/) contains the training and evaluation scripts.
+- [data/](data/) contains base layouts and recorded attack plans.
+- [tests/](tests/) contains automated tests.
+- [archive/](archive/) contains earlier experiments and selected results.

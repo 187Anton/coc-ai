@@ -1121,7 +1121,7 @@ not a demonstration that PPO can never work.
 The following command documents the original run04 configuration. The
 current schedule pairs every objective with both styles and adds
 `strategy_random_standalone` and `strategy_mixed_control`. Use a new output
-directory after switching revisions. See the [current example](../README.md#v4-im-codespace-starten).
+directory after switching revisions. See the [current example](../README.md#running-v4-in-a-codespace).
 
 ```bash
 .venv/bin/python training/continuous.py --minutes 120 --seed 2404 \
