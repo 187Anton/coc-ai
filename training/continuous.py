@@ -31,7 +31,7 @@ from engine_probe import revision, ENGINE_DIR, digest
 from multi_data import GROUPS
 from lalo_tactics import Layout
 
-SCHEMA=1
+SCHEMA=2
 
 
 def rank(row):
@@ -219,45 +219,98 @@ def atomic_torch(path,content):
     tmp=path.with_suffix('.partial');torch.save(content,tmp);os.replace(tmp,path)
 
 
+def teacher_candidates(records,cards,limit):
+    """Best outcome first, diverse deployment families next, unique effective scripts."""
+    rows=sorted((x for x in records if x[4].get('valid') and x[4].get('actions')),
+                key=lambda x:rank(x[4]),reverse=True)
+    if not rows:return []
+    best=rows[0][4];seen=set();families=set();diverse=[];similar=[]
+    for item in rows:
+        row=item[4]
+        if row['stars']!=best['stars'] or row['destruction']<best['destruction']-8:continue
+        commands=p.effective(row['actions'],cards)
+        if commands in seen:continue
+        seen.add(commands)
+        # Compare actual first deployments of important groups, not parameters.
+        family=[]
+        for name in ('Archer Queen','Dragon Duke','Balloon Squad'):
+            cell=next((cell for _,card,cell in commands if cards[card]['name']==name),None)
+            family.append(None if cell is None else (cell%50//10,cell//50//10))
+        family=tuple(family)
+        if family in families:similar.append(item)
+        else:diverse.append(item);families.add(family)
+    return (diverse+similar)[:limit]
+
+
 def train_policy(store,native,args,cycle,deadline):
     checkpoint=args.out/f'policy_{cycle:05}.pt'
     if checkpoint.exists():return torch.load(checkpoint,map_location='cpu',weights_only=True)
     prev=args.out/f'policy_{cycle-1:05}.pt'
-    # Select one training teacher per visited base, rotating across them each round.
-    records=list(store.experiences());groups={}
-    for ident,base,setup,c,row in records:
-        if row.get('valid') and row.get('actions') and (base not in groups or rank(row)>rank(groups[base][2])):groups[base]=(ident,setup,row)
-    names=sorted(groups);chosen=(names[cycle%len(names):]+names[:cycle%len(names)])[:args.teachers] if names else []
-    samples=[];teacher_ids=[];model=None
+    if not prev.exists():prev=args.out/'policy_initial.pt'
+    groups={}
+    for item in store.experiences():
+        if item[4].get('valid') and item[4].get('actions'):groups.setdefault(item[1],[]).append(item)
+    episodes={};teacher_ids=[];model=None;sample_count=0;wait_count=0
     torch.manual_seed(args.seed+cycle)
-    for base in chosen:
+    names=sorted(groups)
+    selfplay=set((names[cycle%len(names):]+names[:cycle%len(names)])[:3]) if names else set()
+    for base in names:
         if monotonic()>=deadline:return None
-        ident,setup,row=groups[base];env,_,actual_setup=setup_for(native,base)
-        if setup!=actual_setup:raise ValueError('Training teacher setup mismatch')
+        env,_,actual_setup=setup_for(native,base)
         public=m.LaloEnv(native,l.public_setup(native,base,training=True));public.full_horizon=True
         if model is None:
             model=policy.new_model(public.cards)
             if prev.exists():model.load_state_dict(torch.load(prev,map_location='cpu',weights_only=True)['weights'])
-        lesson=store.lesson(ident)
-        if lesson is None:
-            frames=policy.replay_lesson(env,public,row,args.seed)
-            if frames:lesson=store.lesson(ident,dict(static=policy.static_input(public),decisions=frames))
-        if lesson:
-            samples.extend(policy.lesson_samples(public,lesson['decisions']));teacher_ids.append(ident)
-        # Reinject the previous public policy as a training candidate, with
-        # actual score kept in the same archive. No privileged input to policy.
-        if prev.exists() and monotonic()<deadline:
+        view=policy.View(None,public)
+        eligible=[x for x in groups[base] if x[2]==actual_setup]
+        chosen=teacher_candidates(eligible,env.cards,args.teachers)
+        for ident,_,setup,c,row in chosen:
+            if monotonic()>=deadline:return None
+            lesson=store.lesson(ident)
+            if lesson is None:
+                frames=policy.replay_lesson(env,public,row,args.seed)
+                if frames:lesson=store.lesson(ident,dict(static=policy.static_input(public),decisions=frames))
+            if lesson:
+                if lesson['static']!=policy.static_input(public):raise ValueError('Cached public teacher setup mismatch')
+                frames=lesson['decisions']
+                if not frames:continue
+                episodes.setdefault(base,[]).append((view,frames));teacher_ids.append(ident)
+                sample_count+=len(frames);wait_count+=sum(public.cards[r['card']]['kind']=='wait' for r in frames)
+        if prev.exists() and base in selfplay and monotonic()<deadline:
             c=dict(kind='policy',operator='public_policy',cycle=cycle)
-            pid=digest([base,setup,'policy',cycle])
+            pid=digest([base,actual_setup,'policy-v2',args.seed,cycle])
             if store.get(pid) is None:
                 generated=policy.rollout(env,public,model,args.seed+cycle,temperature=.7)
                 generated['privileged']=True
-                store.add(pid,base,setup,c,generated)
-    if model is None or not samples:raise ValueError('No replay-confirmed public training samples available')
+                store.add(pid,base,actual_setup,c,generated)
+    if model is None or not sample_count:raise ValueError('No replay-confirmed public training samples available')
     if monotonic()>=deadline:return None
-    loss=policy.train(model,samples,args.seed+cycle,steps=args.policy_steps)
-    state=dict(weights=model.state_dict(),settings=model.settings,cycle=cycle,teacher_ids=teacher_ids,samples=len(samples),loss=loss)
+    loss=policy.train(model,[],args.seed+cycle,steps=args.policy_steps,episodes=episodes)
+    state=dict(weights=model.state_dict(),settings=model.settings,cycle=cycle,teacher_ids=teacher_ids,
+               samples=sample_count,teacher_bases=len(episodes),wait_fraction=wait_count/sample_count,loss=loss)
     atomic_torch(checkpoint,state);return state
+
+
+def policy_champion(out,store):
+    """Select for deployment only, not for teacher labels; retain earlier best."""
+    reports=store.reports()
+    if not reports:return None
+    winner=max(reports,key=lambda x:(x['metrics']['standalone']['mean_stars'],x['metrics']['standalone']['mean_damage']))
+    return winner['cycle'],winner['metrics']['standalone']
+
+
+def inherit_policy(source,out):
+    reports=json.loads((source/'report.json').read_text())
+    if not reports:raise ValueError('Source has no completed policy rounds')
+    winner=max(reports,key=lambda x:(x['metrics']['standalone']['mean_stars'],x['metrics']['standalone']['mean_damage']))
+    info=dict(cycle=winner['cycle'],metrics=winner['metrics']['standalone'])
+    checkpoint=source/f"policy_{winner['cycle']:05}.pt"
+    if (source/'best_policy.json').is_file() and (source/'policy_best.pt').is_file():
+        info=json.loads((source/'best_policy.json').read_text())
+        checkpoint=source/'policy_best.pt'
+    state=torch.load(checkpoint,map_location='cpu',weights_only=True)
+    atomic_torch(out/'policy_initial.pt',state)
+    return info
 
 
 def validate(store,native,args,cycle,state,deadline):
@@ -308,7 +361,9 @@ def validate(store,native,args,cycle,state,deadline):
                     rows.append(cached)
                 value=dict(max(rows,key=rank),simulations=len(rows),fixed_reference=True)
             modes[mode]=store.evaluation(cycle,base,mode,value)
-        result[base]={mode:dict(score=[max(0,rank(row)[0]),rank(row)[1]],valid=row['valid'],simulations=row['simulations']) for mode,row in modes.items()}
+        result[base]={mode:dict(score=[max(0,rank(row)[0]),rank(row)[1]],valid=row['valid'],simulations=row['simulations'],
+                               action_counts=dict(Counter(env.cards[card]['name'] for card,_ in row.get('actions',[]))),
+                               reason=row.get('reason')) for mode,row in modes.items()}
     return result
 
 
@@ -317,23 +372,37 @@ def main():
     ap.add_argument('--history',type=Path,default=Path('results/training/strength'))
     ap.add_argument('--minutes',type=float,default=60);ap.add_argument('--budget',type=int,default=6)
     ap.add_argument('--pool',type=int,default=18);ap.add_argument('--search-budget',type=int,default=2)
-    ap.add_argument('--offline-budget',type=int,default=16);ap.add_argument('--teachers',type=int,default=3)
-    ap.add_argument('--policy-steps',type=int,default=24);ap.add_argument('--seed',type=int,default=2401)
+    ap.add_argument('--offline-budget',type=int,default=16);ap.add_argument('--teachers',type=int,default=3,help='Maximum distinct teachers per training base')
+    ap.add_argument('--policy-steps',type=int,default=96);ap.add_argument('--seed',type=int,default=2401)
+    ap.add_argument('--from-run',type=Path,help='Inherit training archive and best standalone checkpoint from a completed run')
+    ap.add_argument('--patience',type=int,default=8,help='Stop after this many complete rounds without new records')
     ap.add_argument('--resume',action='store_true');args=ap.parse_args()
-    if args.minutes<=0 or min(args.budget,args.search_budget,args.teachers,args.policy_steps)<1 or args.pool<args.budget*2 or args.offline_budget<=args.search_budget:ap.error('Invalid budgets')
+    if args.minutes<=0 or min(args.budget,args.search_budget,args.teachers,args.policy_steps,args.patience)<1 or args.pool<args.budget*2 or args.offline_budget<=args.search_budget:ap.error('Invalid budgets')
     deadline=monotonic()+args.minutes*60
     engine=revision(ENGINE_DIR);project=revision(m.REPO)
     if not engine or not project:ap.error('Require known engine and project revisions')
     if args.resume and not (args.out/'experience.sqlite').is_file():ap.error('No checkpoint to resume')
+    if args.from_run and args.from_run.resolve()==args.out.resolve():ap.error('Source and destination must differ')
     args.out.mkdir(parents=True,exist_ok=args.resume)
     config=dict(schema=SCHEMA,engine=engine,project=project,seed=args.seed,budget=args.budget,pool=args.pool,
-                search_budget=args.search_budget,offline_budget=args.offline_budget,teachers=args.teachers,policy_steps=args.policy_steps,
-                bases={name:[f'Base{i:02}' for i in nums] for name,nums in GROUPS.items()})
+                search_budget=args.search_budget,offline_budget=args.offline_budget,teachers=args.teachers,policy_steps=args.policy_steps,patience=args.patience,
+                bases={name:[f'Base{i:02}' for i in nums] for name,nums in GROUPS.items()},source=str(args.from_run.resolve()) if args.from_run else None)
     store=Store(args.out/'experience.sqlite',config)
     try:
-        if not store.reports():print('History import',store.import_history(args.history,engine),flush=True)
+        if args.from_run:
+            print('Inherited',store.inherit_training(args.from_run/'experience.sqlite',config),flush=True)
+            if not (args.out/'policy_initial.pt').exists() or not (args.out/'initial_policy.json').exists():
+                info=inherit_policy(args.from_run,args.out)
+                (args.out/'initial_policy.json').write_text(json.dumps(info,indent=2))
+                print('Initial policy',info,flush=True)
+        elif not store.reports():print('History import',store.import_history(args.history,engine),flush=True)
         torch.set_num_threads(1)
         with m.Engine(1) as native:
+            if args.from_run and not store.reports():
+                for base in l.TRAINING_BASES:
+                    env,_,current=setup_for(native,base)
+                    known={row[0] for row in store.db.execute('SELECT DISTINCT setup FROM experience WHERE base=?',(base,))}
+                    if known and known!={current}:raise ValueError(f'Inherited setup mismatch: {base}')
             while monotonic()<deadline:
                 reports=store.reports();cycle=len(reports)+1;training={}
                 for base in l.TRAINING_BASES:
@@ -363,11 +432,21 @@ def main():
                 stagnant=0 if improved else reports[-1]['stagnation_rounds']+1
                 flags=Counter()
                 for v in training.values():flags.update(v['failure_flags'])
-                report=dict(cycle=cycle,training=training,validation=validation,metrics=metrics,best_training=best_training,ranker_comparison=comparison,observed_failure_flags=dict(flags.most_common()),policy=dict(samples=state['samples'],loss=state['loss'],teachers=state['teacher_ids']),stagnation_rounds=stagnant)
+                report=dict(cycle=cycle,training=training,validation=validation,metrics=metrics,best_training=best_training,ranker_comparison=comparison,observed_failure_flags=dict(flags.most_common()),policy=dict(samples=state['samples'],loss=state['loss'],teachers=state['teacher_ids'],teacher_bases=state['teacher_bases'],wait_fraction=state['wait_fraction']),stagnation_rounds=stagnant)
                 store.report(cycle,report)
+                champion=policy_champion(args.out,store)
+                initial=args.out/'initial_policy.json'
+                best_cycle,best_metrics=champion
+                if initial.exists():
+                    old=json.loads(initial.read_text())['metrics']
+                    if (old['mean_stars'],old['mean_damage'])>(best_metrics['mean_stars'],best_metrics['mean_damage']):
+                        best_cycle,best_metrics=0,old
+                best_file=args.out/('policy_initial.pt' if best_cycle==0 else f'policy_{best_cycle:05}.pt')
+                atomic_torch(args.out/'policy_best.pt',torch.load(best_file,map_location='cpu',weights_only=True))
+                (args.out/'best_policy.json').write_text(json.dumps(dict(cycle=best_cycle,metrics=best_metrics),indent=2))
                 tmp=args.out/'report.partial';tmp.write_text(json.dumps(store.reports(),indent=2));os.replace(tmp,args.out/'report.json')
                 print('ROUND',cycle,json.dumps(dict(metrics=metrics,ranker_comparison=comparison,stagnation_rounds=stagnant,policy=report['policy'])),flush=True)
-                if stagnant>=3:print('Stagnation: three completed rounds without training archive or validation improvement; stop.',flush=True);break
+                if stagnant>=args.patience:print(f'Stagnation: {stagnant} completed rounds without training archive or validation improvement; stop.',flush=True);break
     finally:
         counts=dict(experiences=store.db.execute('SELECT COUNT(*) FROM experience').fetchone()[0],
                     historical=store.db.execute('SELECT COUNT(*) FROM legacy').fetchone()[0],

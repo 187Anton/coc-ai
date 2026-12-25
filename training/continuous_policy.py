@@ -100,11 +100,30 @@ def lesson_samples(public,rows):
              view.cards[r['card']]['kind'] not in ('wait','hero_ability')) for r in rows]
 
 
-def train(model,samples,seed,steps=24):
-    if not samples:return None
-    rng=random.Random(seed);optimizer=torch.optim.AdamW(model.parameters(),lr=3e-4);model.train();losses=[]
+def training_sample(view,row):
+    card,cell=row['card'],row['cell']
+    return (*view.encode(row['frame']),view.cell_mask(card),card,cell,
+            view.cards[card]['kind'] not in ('wait','hero_ability'))
+
+
+def train(model,samples,seed,steps=24,*,episodes=None):
+    """Sample bases, then episodes, then decisions; cap wait sampling at 50%.
+    Encoding on demand keeps memory bounded even for a large replay archive.
+    """
+    if not samples and not episodes:return None
+    rng=random.Random(seed);optimizer=torch.optim.AdamW(model.parameters(),lr=2e-4);model.train();losses=[]
+    if episodes:
+        balanced={}
+        for base,items in episodes.items():
+            balanced[base]=[(view,[r for r in rows if view.cards[r['card']]['kind']=='wait'],
+                              [r for r in rows if view.cards[r['card']]['kind']!='wait']) for view,rows in items]
+        bases=list(balanced)
+        def draw():
+            view,wait,act=rng.choice(balanced[rng.choice(bases)])
+            choices=wait if wait and (not act or rng.random()<min(.5,len(wait)/(len(wait)+len(act)))) else act
+            return training_sample(view,rng.choice(choices))
     for _ in range(steps):
-        batch=rng.choices(samples,k=min(32,len(samples)))
+        batch=[draw() for _ in range(32)] if episodes else rng.choices(samples,k=min(32,len(samples)))
         image,nums,mask,cellmask,card,cell,spatial=zip(*batch)
         tensor=lambda x:torch.from_numpy(np.stack(x))
         card=torch.tensor(card);cell=torch.tensor(cell);spatial=torch.tensor(spatial)

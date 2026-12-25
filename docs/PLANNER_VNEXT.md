@@ -1001,3 +1001,47 @@ Run from repository root:
 ```
 
 Local wiring tests: `python -m unittest discover -s tests -p test_continuous.py`.
+
+### Continuous learning V2: archive-based imitation
+
+V1 found a consistent ranking advantage across 25 completed rounds (337 vs
+161 triples at 1938 logical evaluation slots per arm), but did not expand the
+six training bases with confirmed triples. Standalone validation peaked at
+1.67 stars / 63.33% in round 14, then regressed to zero stars / 25% in round 25.
+A lower imitation loss did not reliably translate to better live performance.
+
+V2 changes the learning stage, not the tactical candidates or ranker:
+- `--from-run` copies training experiences, setup records, historical seeds and
+  cached public lessons into a **new** archive, checks engine/split and actual
+  setup fingerprints before fitting, and loads the source checkpoint with
+  best standalone validation. No validation outcomes are imported as
+  training data; the old run stays unchanged.
+- Choose up to three distinct high-quality teachers **per base** rather than
+  rotating three total, prefer diverse Queen/Duke/balloon deployment sectors,
+  retain teachers within eight damage points and the same star tier as the
+  best. Exact duplicate commands are excluded. Balance minibatches by base
+  and episode and cap wait sampling at 50%; this is a training distribution
+  choice, not a deployment rule. Frames are encoded only for sampled
+  decisions to bound memory. Replay-confirmation and public masks remain.
+- 96 gradient batches per round by default, lower learning rate (2e-4).
+  Persist and report the best standalone checkpoint separately from the
+  latest. The best source checkpoint remains eligible for deployment.
+  Previous policy exploration is still limited to three training bases per
+  round to preserve simulation budget.
+- Stagnation patience is now configurable (default eight rounds).
+  Validation action counts help distinguish idling, rejected commands and
+  ineffective attacks. Test bases remain untouched.
+
+Example:
+
+```bash
+.venv/bin/python training/continuous.py --minutes 120 --seed 2402 \
+  --from-run results/training/continuous/run01 \
+  --out results/training/continuous/run02
+```
+
+Resume with the same command plus `--resume`. Reports contain latest and
+best policy separately (`best_policy.json`, `policy_best.pt`). Source and
+destination must be separate; prior V1 runs are not directly resumed with V2.
+The best source checkpoint is chosen on validation, not test; repeated
+validation selection can overfit and is not an independent test result.

@@ -74,6 +74,33 @@ class Store:
                             counts['imported']+=n
         return counts
 
+    def inherit_training(self,source,config):
+        """Copy training material only. Source DB remains untouched."""
+        marker=self.db.execute("SELECT value FROM meta WHERE key='inherited'").fetchone()
+        if marker:return unpack(marker[0])
+        src=sqlite3.connect(Path(source).resolve().as_uri()+'?mode=ro',uri=True)
+        try:
+            old=unpack(src.execute("SELECT value FROM meta WHERE key='config'").fetchone()[0])
+            if old.get('schema') not in (1,2) or old.get('engine')!=config['engine'] or old.get('bases')!=config['bases']:
+                raise ValueError('Inherited archive engine/schema/base split mismatch')
+            counts={}
+            with self.db:
+                for table in ('legacy','experience','setups'):
+                    rows=src.execute(f'SELECT * FROM {table}')
+                    n=0
+                    for row in rows:
+                        if row[1] not in TRAINING_BASES:raise ValueError('Non-training row in source archive')
+                        n+=self.db.execute(f"INSERT OR IGNORE INTO {table} VALUES({','.join('?' for _ in row)})",row).rowcount
+                    counts[table]=n
+                n=0
+                for row in src.execute('SELECT * FROM lessons'):
+                    if self.db.execute('SELECT 1 FROM experience WHERE id=?',(row[0],)).fetchone():
+                        n+=self.db.execute('INSERT OR IGNORE INTO lessons VALUES(?,?)',row).rowcount
+                counts['lessons']=n
+                self.db.execute("INSERT INTO meta VALUES('inherited',?)",(pack(counts),))
+            return counts
+        finally:src.close()
+
     def legacy(self,base):
         if base not in TRAINING_BASES:raise ValueError('Training only')
         for ident,raw in self.db.execute('SELECT id,payload FROM legacy WHERE base=?',(base,)):

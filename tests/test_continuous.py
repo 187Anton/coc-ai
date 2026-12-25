@@ -38,6 +38,50 @@ class ContinuousTests(unittest.TestCase):
             st.close()
             with self.assertRaises(ValueError):c.Store(path,{'engine':'different'})
 
+    def test_inherit_training_only(self):
+        with TemporaryDirectory() as d:
+            config=dict(schema=1,engine='fixture',bases={'training':['Base04'],'validation':['Base17']})
+            source=c.Store(Path(d)/'source',config)
+            source.add('a','Base04','s',{},dict(valid=True))
+            source.setup('s','Base04',{'example':1})
+            source.lesson('a',{'decisions':[1]})
+            source.evaluation(1,'Base17','standalone',{'valid':True})
+            source.report(1,{'value':1})
+            source.close()
+            target=c.Store(Path(d)/'target',dict(config,schema=2))
+            counts=target.inherit_training(Path(d)/'source',dict(config,schema=2))
+            self.assertEqual(counts['experience'],1)
+            self.assertEqual(counts['lessons'],1)
+            self.assertIsNone(target.evaluation(1,'Base17','standalone'))
+            self.assertEqual(target.reports(),[])
+            self.assertEqual(target.inherit_training(Path(d)/'source',dict(config,schema=2)),counts)
+            target.close()
+            wrong=c.Store(Path(d)/'wrong',dict(config,engine='different'))
+            with self.assertRaises(ValueError):
+                wrong.inherit_training(Path(d)/'source',dict(config,engine='different'))
+            wrong.close()
+
+    def test_inherit_best_checkpoint_not_latest(self):
+        with TemporaryDirectory() as d:
+            src=Path(d)/'source';dst=Path(d)/'target'
+            src.mkdir();dst.mkdir()
+            rows=[dict(cycle=i,metrics={'standalone':dict(mean_stars=stars,mean_damage=damage)})
+                  for i,stars,damage in [(1,1,55),(2,2,70),(3,0,20)]]
+            (src/'report.json').write_text(json.dumps(rows))
+            for i in range(1,4):torch.save({'cycle':i},src/f'policy_{i:05}.pt')
+            result=c.inherit_policy(src,dst)
+            self.assertEqual(result['cycle'],2)
+            self.assertEqual(torch.load(dst/'policy_initial.pt',weights_only=True)['cycle'],2)
+
+    def test_teacher_diversity_and_quality(self):
+        cards=[dict(name='wait',kind='wait',source=16),dict(name='Archer Queen',kind='hero')]
+        def row(name,cell,damage):
+            return name,'Base04','s',{},dict(valid=True,stars=2,destruction=damage,tick=1000,actions=[(1,cell)])
+        rows=[row('best',10,95),row('duplicate',10,94),row('same-sector',11,94),
+              row('different',450,91),row('weak',500,70)]
+        selected=c.teacher_candidates(rows,cards,3)
+        self.assertEqual([x[0] for x in selected],['best','different','same-sector'])
+
     def test_integrated_fixture(self):
         torch.set_num_threads(1)
         env,_=fixture('Base04')
