@@ -1,0 +1,125 @@
+"""Transactional experience/archive for the continuous private training loop."""
+import json
+import sqlite3
+import zlib
+from pathlib import Path
+from engine_probe import digest
+from lookahead import TRAINING_BASES
+
+
+def pack(value):
+    return zlib.compress(json.dumps(value, separators=(',', ':'), allow_nan=False).encode(), 3)
+
+
+def unpack(value):
+    return json.loads(zlib.decompress(value))
+
+
+class Store:
+    def __init__(self,path,config):
+        self.db=sqlite3.connect(path)
+        self.db.execute('PRAGMA journal_mode=WAL')
+        self.db.executescript('''
+        CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value BLOB);
+        CREATE TABLE IF NOT EXISTS legacy(id TEXT PRIMARY KEY, base TEXT, origin TEXT, payload BLOB);
+        CREATE TABLE IF NOT EXISTS experience(id TEXT PRIMARY KEY, base TEXT, setup TEXT, candidate BLOB, payload BLOB);
+        CREATE INDEX IF NOT EXISTS experience_base ON experience(base,setup);
+        CREATE TABLE IF NOT EXISTS batches(cycle INTEGER, base TEXT, payload BLOB, done INTEGER DEFAULT 0, PRIMARY KEY(cycle,base));
+        CREATE TABLE IF NOT EXISTS evaluations(cycle INTEGER, base TEXT, mode TEXT, payload BLOB, PRIMARY KEY(cycle,base,mode));
+        CREATE TABLE IF NOT EXISTS setups(id TEXT PRIMARY KEY, base TEXT, payload BLOB);
+        CREATE TABLE IF NOT EXISTS lessons(id TEXT PRIMARY KEY, payload BLOB);
+        CREATE TABLE IF NOT EXISTS rounds(cycle INTEGER PRIMARY KEY, payload BLOB);
+        ''')
+        current=self.db.execute("SELECT value FROM meta WHERE key='config'").fetchone()
+        if current and unpack(current[0])!=config:
+            raise ValueError('Resume configuration/engine/project changed; use a new output directory')
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO meta VALUES('config',?)",(pack(config),))
+
+    def close(self): self.db.close()
+
+    def import_history(self,root,engine):
+        counts={'imported':0,'skipped_runs':0,'malformed':0}
+        if not root.is_dir():return counts
+        for path in sorted(root.glob('*/summary.json')):
+            try: manifest=json.loads(path.read_text())
+            except (OSError,ValueError):counts['malformed']+=1;continue
+            if not (manifest.get('status')=='completed' and manifest.get('privileged') is True
+                    and manifest.get('split')=='training' and manifest.get('engine')==engine):
+                counts['skipped_runs']+=1;continue
+            for base in TRAINING_BASES:
+                if base not in manifest.get('bases',{}):continue
+                folder=path.parent/base
+                # Explicit schema families; never treat apparent native batch scores as labels.
+                paths=[src for pattern in ('best.json','games.json','parents.json','trials.json','trials.jsonl','exploration.jsonl','refinement.json','references.json') for src in folder.rglob(pattern)]
+                for src in sorted(set(paths)):
+                    try:
+                        raw=([json.loads(l) for l in src.read_text().splitlines() if l.strip()] if src.suffix=='.jsonl' else json.loads(src.read_text()))
+                        rows=raw if isinstance(raw,list) else [raw]
+                    except (OSError,ValueError):counts['malformed']+=1;continue
+                    with self.db:
+                        for ix,row in enumerate(rows):
+                            if not isinstance(row,dict):continue
+                            if isinstance(row.get('live'),dict):
+                                row=dict(row['live'],privileged=row.get('privileged',row['live'].get('privileged',True)),
+                                         historical_candidate={k:v for k,v in row.items() if k not in ('live','batch')})
+                                if not row.get('actions') and row.get('valid') is False:
+                                    row['actions']=row['historical_candidate'].get('actions',[])
+                            if (row.get('privileged') is not True or not isinstance(row.get('actions'),list)
+                                    or (row.get('valid') is not False and not all(type(row.get(k)) is int for k in ('stars','destruction','tick')))):continue
+                            origin=f'{src}:{ix}'
+                            ident=digest([base,row.get('actions'),row.get('stars'),row.get('destruction'),row.get('tick')])
+                            saved=dict(row,legacy_evaluation=manifest.get('evaluation','unknown'),legacy_source=origin)
+                            n=self.db.execute('INSERT OR IGNORE INTO legacy VALUES(?,?,?,?)',(ident,base,origin,pack(saved))).rowcount
+                            counts['imported']+=n
+        return counts
+
+    def legacy(self,base):
+        if base not in TRAINING_BASES:raise ValueError('Training only')
+        for ident,raw in self.db.execute('SELECT id,payload FROM legacy WHERE base=?',(base,)):
+            yield ident,unpack(raw)
+
+    def get(self,ident):
+        row=self.db.execute('SELECT payload FROM experience WHERE id=?',(ident,)).fetchone()
+        return unpack(row[0]) if row else None
+
+    def add(self,ident,base,setup,candidate,row):
+        if base not in TRAINING_BASES:raise ValueError('Training experience only')
+        with self.db:self.db.execute('INSERT OR IGNORE INTO experience VALUES(?,?,?,?,?)',(ident,base,setup,pack(candidate),pack(row)))
+
+    def experiences(self,base=None,setup=None):
+        if base is not None and base not in TRAINING_BASES:raise ValueError('Training only')
+        if base is None:query,args='SELECT id,base,setup,candidate,payload FROM experience',()
+        else:query,args='SELECT id,base,setup,candidate,payload FROM experience WHERE base=? AND setup=?',(base,setup)
+        for ident,b,s,c,r in self.db.execute(query,args):yield ident,b,s,unpack(c),unpack(r)
+
+    def batch(self,cycle,base):
+        row=self.db.execute('SELECT payload,done FROM batches WHERE cycle=? AND base=?',(cycle,base)).fetchone()
+        return (unpack(row[0]),bool(row[1])) if row else (None,False)
+
+    def save_batch(self,cycle,base,plan,done=False):
+        with self.db:self.db.execute('INSERT OR REPLACE INTO batches VALUES(?,?,?,?)',(cycle,base,pack(plan),int(done)))
+
+    def evaluation(self,cycle,base,mode,value=None):
+        if value is not None:
+            with self.db:self.db.execute('INSERT OR REPLACE INTO evaluations VALUES(?,?,?,?)',(cycle,base,mode,pack(value)))
+            return value
+        row=self.db.execute('SELECT payload FROM evaluations WHERE cycle=? AND base=? AND mode=?',(cycle,base,mode)).fetchone()
+        return unpack(row[0]) if row else None
+
+    def setup(self,ident,base,value):
+        if base not in TRAINING_BASES:raise ValueError('Training only')
+        with self.db:self.db.execute('INSERT OR IGNORE INTO setups VALUES(?,?,?)',(ident,base,pack(value)))
+
+    def lesson(self,ident,value=None):
+        if value is not None:
+            with self.db:self.db.execute('INSERT OR IGNORE INTO lessons VALUES(?,?)',(ident,pack(value)))
+            return value
+        row=self.db.execute('SELECT payload FROM lessons WHERE id=?',(ident,)).fetchone()
+        return unpack(row[0]) if row else None
+
+    def reports(self):
+        return [unpack(r[0]) for r in self.db.execute('SELECT payload FROM rounds ORDER BY cycle')]
+
+    def report(self,cycle,value):
+        with self.db:self.db.execute('INSERT OR REPLACE INTO rounds VALUES(?,?)',(cycle,pack(value)))

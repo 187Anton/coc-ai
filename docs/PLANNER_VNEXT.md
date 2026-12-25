@@ -927,3 +927,77 @@ Ausschließlich Full-Horizon-Trainingsbasen, öffentlicher Controller unverände
   --bases Base06 Base09 Base13 Base14 --parents 3 \
   --out results/training/strength/survival01
 ```
+
+## Continuous learning V1
+
+The supported entry point is now `training/continuous.py`. It orchestrates
+existing generators and the re-usable LaloNet rather than adding another
+tactical controller. Native full-horizon live evaluation is the authority;
+the earlier ReplayPool endpoint discrepancy rules out using batch scores as
+training labels.
+
+- Each round traverses Base04–16. New concepts (independent strategic
+  geometry and original macro styles), genome mutation and phase script
+  mutation share one candidate pool. Same-setup historical scripts are
+  offered as seeds, then rescored live. An identical known effective script
+  is skipped before simulation; genomes are deduplicated by parameters and
+  independent geometry (their eventual reactive commands are unknowable
+  before simulation).
+- Two selectors choose the same number of candidates from the same frozen
+  pool: random control and regularized hashed-feature regression. At least
+  one third (rounded down, minimum one) of slots share model-independent
+  exploration. Cold start before 12 scored observations is marked separately.
+  Shared candidates run only once, counted in both logical budgets; wall
+  costs need not be identical. Report aggregates exclude cold-start batches.
+  The ranker is fit from all current-setup training outcomes, including
+  invalid proposals. It is not a screen policy.
+- SQLite (`experience.sqlite`, WAL) stores exact setup, candidate/parent,
+  outcome and reproducible actions, diagnostics, frozen batches, public
+  teacher frames/labels, isolated validation and round reports. Import
+  supports completed privileged training manifests of the same engine, not
+  unverified batch predictions. Legacy scores remain historical (sometimes
+  early terminated) and are never ranker labels. Unknown schemas are not
+  silently interpreted. Older neural checkpoints used different, potentially
+  privileged features and are not loaded.
+- Once per round LaloNet learns from replay-confirmed best training
+  sequences on rotating training bases, using the existing conservative
+  public observation projection and public deployment geometry. Subsequent
+  rounds also archive previous-policy rollouts. The neural policy is
+  reactive, but the input is a screen-compatible engine proxy, not captured
+  screenshots. Enemy and Tesla vision is deliberately disabled in V1.
+  The old PPO algorithm is not yet re-enabled; this first loop uses imitation
+  learning and supervised candidate ranking.
+- Base17–19 are validation only (no model fitting, mutation parents, or
+  teacher sampling from this group). Metrics: greedy standalone policy,
+  policy candidates selected on a public hypothesis with a fixed simulation
+  count and evaluated once on the true board, and a larger fixed privileged
+  portfolio including independent geometry and local mutations. The last is
+  a finite offline reference, not a mathematical optimum. It is cached
+  across rounds. Base20–21 and all other holdouts are never opened; variants
+  of each layout remain in that layout's group (V1 uses turn zero only).
+- Checkpoints: each scored candidate, frozen allocation, teacher episode,
+  policy weights, validation candidate and round. The time limit is checked
+  between simulations/teacher replays and training steps as a group, not
+  an interruption of native calls. `--resume` takes the same output path and
+  settings, with a different `--minutes` if desired. Changes in engine,
+  source commit, or configuration require a new run. Stop after three
+  completed rounds with no best training score or validation score
+  improvement. `report.json` contains completed round metrics and
+  per-operator outcomes; `progress.json` shows counts on exit.
+- Budget defaults: 6 candidates per selector per training base, 18 proposal
+  slots, 2 public search candidates, 16 offline reference simulations per
+  validation base (only first round), 3 rotating teachers, 24 gradient
+  batches. One native worker in V1. Time-dependent throughput requires a
+  real Codespace measurement; the fixture tests prove wiring, not strength.
+
+Run from repository root:
+
+```bash
+.venv/bin/python training/continuous.py --minutes 120 \
+  --out results/training/continuous/run01
+# resume:
+.venv/bin/python training/continuous.py --minutes 120 \
+  --out results/training/continuous/run01 --resume
+```
+
+Local wiring tests: `python -m unittest discover -s tests -p test_continuous.py`.

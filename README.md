@@ -94,3 +94,10 @@ Danach lernt das Netz aus seinen eigenen Kämpfen weiter (Abbruch und `--resume`
 ```
 
 Hier zählt die Spalte „Schnitt“. Das beste Netz liegt danach in `net_best.pt` im `--out`-Ordner.
+
+### Kontinuierliches Training (V1)
+
+`python training/continuous.py --minutes 120 --out results/training/continuous/run01`
+startet Suche, Erfahrungsspeicher, Kandidatenbewertung und reaktives
+Imitationslernen mit getrennten Validierungsmetriken. Fortsetzen mit denselben
+Parametern und `--resume`. Details und Grenzen in [PLANNER_VNEXT.md](docs/PLANNER_VNEXT.md#continuous-learning-v1).
