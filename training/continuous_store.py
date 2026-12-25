@@ -28,6 +28,7 @@ class Store:
         CREATE TABLE IF NOT EXISTS evaluations(cycle INTEGER, base TEXT, mode TEXT, payload BLOB, PRIMARY KEY(cycle,base,mode));
         CREATE TABLE IF NOT EXISTS setups(id TEXT PRIMARY KEY, base TEXT, payload BLOB);
         CREATE TABLE IF NOT EXISTS lessons(id TEXT PRIMARY KEY, payload BLOB);
+        CREATE TABLE IF NOT EXISTS policy_rollouts(id TEXT PRIMARY KEY, payload BLOB);
         CREATE TABLE IF NOT EXISTS rounds(cycle INTEGER PRIMARY KEY, payload BLOB);
         ''')
         current=self.db.execute("SELECT value FROM meta WHERE key='config'").fetchone()
@@ -81,7 +82,7 @@ class Store:
         src=sqlite3.connect(Path(source).resolve().as_uri()+'?mode=ro',uri=True)
         try:
             old=unpack(src.execute("SELECT value FROM meta WHERE key='config'").fetchone()[0])
-            if old.get('schema') not in (1,2) or old.get('engine')!=config['engine'] or old.get('bases')!=config['bases']:
+            if old.get('schema') not in (1,2,3) or old.get('engine')!=config['engine'] or old.get('bases')!=config['bases']:
                 raise ValueError('Inherited archive engine/schema/base split mismatch')
             counts={}
             with self.db:
@@ -97,6 +98,12 @@ class Store:
                     if self.db.execute('SELECT 1 FROM experience WHERE id=?',(row[0],)).fetchone():
                         n+=self.db.execute('INSERT OR IGNORE INTO lessons VALUES(?,?)',row).rowcount
                 counts['lessons']=n
+                n=0
+                if old.get('schema')==3:
+                    for row in src.execute('SELECT * FROM policy_rollouts'):
+                        if self.db.execute('SELECT 1 FROM experience WHERE id=?',(row[0],)).fetchone():
+                            n+=self.db.execute('INSERT OR IGNORE INTO policy_rollouts VALUES(?,?)',row).rowcount
+                counts['policy_rollouts']=n
                 self.db.execute("INSERT INTO meta VALUES('inherited',?)",(pack(counts),))
             return counts
         finally:src.close()
@@ -143,6 +150,16 @@ class Store:
             with self.db:self.db.execute('INSERT OR IGNORE INTO lessons VALUES(?,?)',(ident,pack(value)))
             return value
         row=self.db.execute('SELECT payload FROM lessons WHERE id=?',(ident,)).fetchone()
+        return unpack(row[0]) if row else None
+
+    def policy_rollout(self,ident,base=None,setup=None,candidate=None,game=None,trajectory=None):
+        if trajectory is not None:
+            if base not in TRAINING_BASES:raise ValueError('Training only')
+            with self.db:
+                self.db.execute('INSERT OR IGNORE INTO experience VALUES(?,?,?,?,?)',(ident,base,setup,pack(candidate),pack(game)))
+                self.db.execute('INSERT OR IGNORE INTO policy_rollouts VALUES(?,?)',(ident,pack(trajectory)))
+            return trajectory
+        row=self.db.execute('SELECT payload FROM policy_rollouts WHERE id=?',(ident,)).fetchone()
         return unpack(row[0]) if row else None
 
     def reports(self):

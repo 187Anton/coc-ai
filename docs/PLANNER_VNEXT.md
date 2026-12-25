@@ -1045,3 +1045,44 @@ best policy separately (`best_policy.json`, `policy_best.pt`). Source and
 destination must be separate; prior V1 runs are not directly resumed with V2.
 The best source checkpoint is chosen on validation, not test; repeated
 validation selection can overfit and is not an independent test result.
+
+### Continuous learning V3: paired public-proxy PPO
+
+V2 reached 7/13 training bases with verified triples (Base15 added), and
+improved the best standalone validation score to 2 stars / 66.33%. The
+standalone policy remained unstable across 32 rounds despite lower imitation
+loss. V3 retains the search/ranker and broad imitation stage and adds a
+small on-policy reinforcement-learning stage.
+
+- Reuses the existing `improve.py` advantage estimator and PPO clipping,
+  curiosity and approximate-KL guard. A small value head estimates returns
+  from detached public actor features, with checkpointed critic weights.
+  Actors sample masked joint card/position probabilities at temperature 0.7;
+  the same probabilities are used in PPO updates. The full episode's
+  simulator score changes provide rewards; invalid choices terminate and
+  are penalized instead of being silently replaced using private masks.
+- Eight fresh on-policy training games per round across rotating training
+  bases, 32 minibatch updates by default with a small actor learning rate.
+  Only newly sampled trajectories from the round's imitation checkpoint
+  train PPO. All outcomes and public decision frames are stored transactionally,
+  including unsuccessful episodes. Old trajectories are archived, never
+  accidentally mixed into on-policy updates.
+- The pure-imitation checkpoint and the post-PPO checkpoint both play the
+  same three validation bases (greedy, no search). `imitation_only` versus
+  `standalone` measures immediate PPO effect under equal evaluation conditions,
+  **not** equal training compute. The candidate ranker comparison remains
+  equal-budget. The best standalone checkpoint from either mode is preserved
+  for deployment; validation results do not train the policy.
+- BC and final policy checkpoints, rollout data and evaluation slots survive
+  interruption. The model still receives the conservative public engine
+  proxy, not captured screenshots. Test bases are not opened.
+- `summary.json` includes the aggregate paired comparison and recent rounds;
+  `report.json` retains full detail. `--ppo-games 0` disables the new stage.
+
+```bash
+.venv/bin/python training/continuous.py --minutes 120 --seed 2403 \
+  --from-run results/training/continuous/run02 \
+  --out results/training/continuous/run03
+```
+
+Append `--resume` to continue with the same parameters.

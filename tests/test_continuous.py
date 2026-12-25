@@ -82,6 +82,33 @@ class ContinuousTests(unittest.TestCase):
         selected=c.teacher_candidates(rows,cards,3)
         self.assertEqual([x[0] for x in selected],['best','different','same-sector'])
 
+    def test_ppo_probability_and_checkpoint(self):
+        torch.set_num_threads(1)
+        env,_=fixture('Base04')
+        public=c.m.LaloEnv(env.engine,c.l.public_setup(env.engine,'Base04',training=True))
+        env.full_horizon=public.full_horizon=True
+        model=c.policy.new_model(public.cards);critic=c.ppo.critic_head()
+        game,trajectory=c.ppo.collect(env,public,model,critic,42)
+        self.assertTrue(trajectory['decisions'])
+        view=c.policy.View(None,public)
+        row=trajectory['decisions'][0]
+        image,nums,mask,cellmask,card,cell,spatial=c.policy.training_sample(view,row)
+        summary,fields=model.look(torch.from_numpy(image)[None],torch.from_numpy(nums)[None])
+        logp,_=c.ppo.probabilities(model,summary,fields,torch.from_numpy(mask)[None],
+                                   torch.tensor([card]),torch.tensor([cell]),torch.from_numpy(cellmask)[None],torch.tensor([spatial]))
+        self.assertAlmostEqual(float(logp.detach()),row['old_logp'],places=4)
+        stats=c.ppo.update(model,critic,[(view,trajectory)],42,steps=2)
+        self.assertGreater(stats['updates'],0)
+        self.assertEqual(stats['transitions'],len(trajectory['decisions']))
+        with TemporaryDirectory() as d:
+            st=c.Store(Path(d)/'archive',{})
+            with self.assertRaises(ValueError):
+                st.policy_rollout('b','Base17','s',{},game,trajectory)
+            st.policy_rollout('a','Base04','s',{},game,trajectory)
+            self.assertEqual(st.policy_rollout('a'),trajectory)
+            self.assertEqual(st.get('a'),json.loads(json.dumps(game)))
+            st.close()
+
     def test_integrated_fixture(self):
         torch.set_num_threads(1)
         env,_=fixture('Base04')
@@ -93,12 +120,17 @@ class ContinuousTests(unittest.TestCase):
             self.assertEqual(first['control']['games'],2)
             self.assertEqual(first['learned']['games'],2)
             self.assertEqual(first,c.batch(st,env.engine,'Base04',1,args,deadline))
-            state=c.train_policy(st,env.engine,args,1,deadline)
+            bc=c.train_policy(st,env.engine,args,1,deadline)
+            args.ppo_games=1;args.ppo_steps=1
+            with patch.object(c.l,'TRAINING_BASES',('Base04',)):
+                state=c.reinforce_policy(st,env.engine,args,1,bc,deadline)
+                self.assertEqual(state['ppo']['games'],1)
+                self.assertEqual(c.reinforce_policy(st,env.engine,args,1,bc,deadline)['ppo'],state['ppo'])
             self.assertGreater(state['samples'],0)
             self.assertTrue(st.lesson(state['teacher_ids'][0])['decisions'])
             with patch.object(c.l,'VALIDATION_BASES',('Base17',)):
-                result=c.validate(st,env.engine,args,1,state,deadline)
-            self.assertEqual(set(result['Base17']),{'standalone','public_budgeted','offline_oracle'})
+                result=c.validate(st,env.engine,args,1,state,deadline,bc)
+            self.assertEqual(set(result['Base17']),{'standalone','public_budgeted','offline_oracle','imitation_only'})
             self.assertTrue(all(b=='Base04' for _,b,*_ in st.experiences()))
             st.close()
 

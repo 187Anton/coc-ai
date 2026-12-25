@@ -26,12 +26,13 @@ import phase_search as p
 import replay_search as r
 import lookahead as l
 import continuous_policy as policy
+import continuous_ppo as ppo
 from continuous_store import Store
 from engine_probe import revision, ENGINE_DIR, digest
 from multi_data import GROUPS
 from lalo_tactics import Layout
 
-SCHEMA=2
+SCHEMA=3
 
 
 def rank(row):
@@ -243,7 +244,7 @@ def teacher_candidates(records,cards,limit):
 
 
 def train_policy(store,native,args,cycle,deadline):
-    checkpoint=args.out/f'policy_{cycle:05}.pt'
+    checkpoint=args.out/f'policy_bc_{cycle:05}.pt'
     if checkpoint.exists():return torch.load(checkpoint,map_location='cpu',weights_only=True)
     prev=args.out/f'policy_{cycle-1:05}.pt'
     if not prev.exists():prev=args.out/'policy_initial.pt'
@@ -253,7 +254,7 @@ def train_policy(store,native,args,cycle,deadline):
     episodes={};teacher_ids=[];model=None;sample_count=0;wait_count=0
     torch.manual_seed(args.seed+cycle)
     names=sorted(groups)
-    selfplay=set((names[cycle%len(names):]+names[:cycle%len(names)])[:3]) if names else set()
+    selfplay=set((names[cycle%len(names):]+names[:cycle%len(names)])[:3]) if names and not getattr(args,'ppo_games',0) else set()
     for base in names:
         if monotonic()>=deadline:return None
         env,_,actual_setup=setup_for(native,base)
@@ -291,12 +292,49 @@ def train_policy(store,native,args,cycle,deadline):
     atomic_torch(checkpoint,state);return state
 
 
+def reinforce_policy(store,native,args,cycle,bc,deadline):
+    checkpoint=args.out/f'policy_{cycle:05}.pt'
+    if checkpoint.exists():return torch.load(checkpoint,map_location='cpu',weights_only=True)
+    model=policy.LaloNet(**bc['settings']);model.load_state_dict(bc['weights'])
+    if args.ppo_games==0:
+        atomic_torch(checkpoint,bc);return bc
+    critic=ppo.critic_head()
+    prev=args.out/f'policy_{cycle-1:05}.pt'
+    if not prev.exists():prev=args.out/'policy_initial.pt'
+    if prev.exists():
+        previous=torch.load(prev,map_location='cpu',weights_only=True)
+        if 'critic' in previous:critic.load_state_dict(previous['critic'])
+    names=list(l.TRAINING_BASES);episodes=[];games=[]
+    for i in range(args.ppo_games):
+        if monotonic()>=deadline:return None
+        base=names[((cycle-1)*args.ppo_games+i)%len(names)]
+        env,_,setup=setup_for(native,base)
+        public=m.LaloEnv(native,l.public_setup(native,base,training=True));public.full_horizon=True
+        seed=args.seed+cycle*100003+i*101
+        ident=digest([base,setup,'ppo-v3',args.seed,cycle,i])
+        traj=store.policy_rollout(ident)
+        if traj is None:
+            game,traj=ppo.collect(env,public,model,critic,seed)
+            store.policy_rollout(ident,base,setup,dict(kind='policy',operator='ppo',cycle=cycle,seed=seed),game,traj)
+        else:game=store.get(ident)
+        if traj['static']!=policy.static_input(public):raise ValueError('PPO public setup mismatch')
+        episodes.append((policy.View(None,public),traj));games.append(game)
+    if monotonic()>=deadline:return None
+    stats=ppo.update(model,critic,episodes,args.seed+cycle,steps=args.ppo_steps)
+    stats.update(games=len(games),valid=sum(bool(g['valid']) for g in games),
+                 mean_damage=mean(rank(g)[1] for g in games),mean_stars=mean(max(0,rank(g)[0]) for g in games),
+                 mean_reward=mean(traj['reward'] for _,traj in episodes))
+    state=dict(bc,weights=model.state_dict(),critic=critic.state_dict(),ppo=stats)
+    atomic_torch(checkpoint,state);return state
+
+
 def policy_champion(out,store):
     """Select for deployment only, not for teacher labels; retain earlier best."""
     reports=store.reports()
     if not reports:return None
-    winner=max(reports,key=lambda x:(x['metrics']['standalone']['mean_stars'],x['metrics']['standalone']['mean_damage']))
-    return winner['cycle'],winner['metrics']['standalone']
+    options=[(r['cycle'],mode,r['metrics'][mode]) for r in reports
+             for mode in ('standalone','imitation_only') if mode in r['metrics']]
+    return max(options,key=lambda x:(x[2]['mean_stars'],x[2]['mean_damage']))
 
 
 def inherit_policy(source,out):
@@ -313,18 +351,21 @@ def inherit_policy(source,out):
     return info
 
 
-def validate(store,native,args,cycle,state,deadline):
+def validate(store,native,args,cycle,state,deadline,bc=None):
     model=policy.LaloNet(**state['settings']);model.load_state_dict(state['weights']);model.eval()
     result={}
+    baseline=None
+    if bc is not None and state.get('ppo'):
+        baseline=policy.LaloNet(**bc['settings']);baseline.load_state_dict(bc['weights']);baseline.eval()
     for base in l.VALIDATION_BASES:
         env,layout,setup=setup_for(native,base);public=m.LaloEnv(native,l.public_setup(native,base,validation=True));public.full_horizon=True
         modes={};seed=400001+int(base[-2:])*100
-        for mode in ('standalone','public_budgeted','offline_oracle'):
+        for mode in ('standalone','public_budgeted','offline_oracle')+(('imitation_only',) if baseline is not None else ()):
             old=store.evaluation(cycle,base,mode)
             if old is not None:modes[mode]=old;continue
             if monotonic()>=deadline:return None
-            if mode=='standalone':
-                row=policy.rollout(env,public,model,seed);value=dict(row,simulations=1)
+            if mode in ('standalone','imitation_only'):
+                row=policy.rollout(env,public,model if mode=='standalone' else baseline,seed);value=dict(row,simulations=1)
             elif mode=='public_budgeted':
                 # Choose ONLY on the reconstructed public hypothesis. Actual
                 # layout never participates in candidate selection.
@@ -367,17 +408,46 @@ def validate(store,native,args,cycle,state,deadline):
     return result
 
 
+def compact_report(reports):
+    if not reports:return {}
+    latest=reports[-1];paired=[r for r in reports if 'imitation_only' in r['metrics']]
+    ranker={}
+    for arm in ('control','learned'):
+        stats=[r['ranker_comparison'][arm] for r in reports if r['ranker_comparison'][arm]['games']]
+        count=sum(x['games'] for x in stats)
+        ranker[arm]=dict(games=count,triples=sum(x['triples'] for x in stats),
+                         mean_damage=sum(x['games']*x['mean_damage'] for x in stats)/count if count else None)
+    result=dict(rounds=len(reports),latest=latest['metrics'],best_training=latest['best_training'],
+                training_triple_bases=sum(v[0]==3 for v in latest['best_training'].values()),
+                ranker=ranker,recent=[dict(cycle=r['cycle'],metrics=r['metrics']) for r in reports[-8:]])
+    if paired:
+        # Comparison of equal evaluation conditions, not equal training cost.
+        pairs=[(r['metrics']['standalone'],r['metrics']['imitation_only']) for r in paired]
+        key=lambda x:(x['mean_stars'],x['mean_damage'])
+        result['ppo_comparison']=dict(rounds=len(pairs),
+            mean_damage_before=mean(b['mean_damage'] for _,b in pairs),
+            mean_damage_after=mean(a['mean_damage'] for a,_ in pairs),
+            mean_stars_before=mean(b['mean_stars'] for _,b in pairs),
+            mean_stars_after=mean(a['mean_stars'] for a,_ in pairs),
+            wins=sum(key(a)>key(b) for a,b in pairs),losses=sum(key(a)<key(b) for a,b in pairs),
+            ties=sum(key(a)==key(b) for a,b in pairs),
+            training_games=sum(r['policy']['ppo']['games'] for r in paired))
+    return result
+
+
 def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--out',type=Path,required=True)
     ap.add_argument('--history',type=Path,default=Path('results/training/strength'))
     ap.add_argument('--minutes',type=float,default=60);ap.add_argument('--budget',type=int,default=6)
     ap.add_argument('--pool',type=int,default=18);ap.add_argument('--search-budget',type=int,default=2)
     ap.add_argument('--offline-budget',type=int,default=16);ap.add_argument('--teachers',type=int,default=3,help='Maximum distinct teachers per training base')
+    ap.add_argument('--ppo-games',type=int,default=8,help='On-policy training rollouts per round; zero disables PPO')
+    ap.add_argument('--ppo-steps',type=int,default=32)
     ap.add_argument('--policy-steps',type=int,default=96);ap.add_argument('--seed',type=int,default=2401)
     ap.add_argument('--from-run',type=Path,help='Inherit training archive and best standalone checkpoint from a completed run')
     ap.add_argument('--patience',type=int,default=8,help='Stop after this many complete rounds without new records')
     ap.add_argument('--resume',action='store_true');args=ap.parse_args()
-    if args.minutes<=0 or min(args.budget,args.search_budget,args.teachers,args.policy_steps,args.patience)<1 or args.pool<args.budget*2 or args.offline_budget<=args.search_budget:ap.error('Invalid budgets')
+    if args.minutes<=0 or args.ppo_games<0 or args.ppo_steps<1 or min(args.budget,args.search_budget,args.teachers,args.policy_steps,args.patience)<1 or args.pool<args.budget*2 or args.offline_budget<=args.search_budget:ap.error('Invalid budgets')
     deadline=monotonic()+args.minutes*60
     engine=revision(ENGINE_DIR);project=revision(m.REPO)
     if not engine or not project:ap.error('Require known engine and project revisions')
@@ -385,7 +455,7 @@ def main():
     if args.from_run and args.from_run.resolve()==args.out.resolve():ap.error('Source and destination must differ')
     args.out.mkdir(parents=True,exist_ok=args.resume)
     config=dict(schema=SCHEMA,engine=engine,project=project,seed=args.seed,budget=args.budget,pool=args.pool,
-                search_budget=args.search_budget,offline_budget=args.offline_budget,teachers=args.teachers,policy_steps=args.policy_steps,patience=args.patience,
+                search_budget=args.search_budget,offline_budget=args.offline_budget,teachers=args.teachers,policy_steps=args.policy_steps,patience=args.patience,ppo_games=args.ppo_games,ppo_steps=args.ppo_steps,
                 bases={name:[f'Base{i:02}' for i in nums] for name,nums in GROUPS.items()},source=str(args.from_run.resolve()) if args.from_run else None)
     store=Store(args.out/'experience.sqlite',config)
     try:
@@ -410,14 +480,16 @@ def main():
                     if report is None:break
                     training[base]=report
                 if len(training)!=len(l.TRAINING_BASES):break
-                state=train_policy(store,native,args,cycle,deadline)
+                bc=train_policy(store,native,args,cycle,deadline)
+                if bc is None:break
+                state=reinforce_policy(store,native,args,cycle,bc,deadline)
                 if state is None:break
-                validation=validate(store,native,args,cycle,state,deadline)
+                validation=validate(store,native,args,cycle,state,deadline,bc)
                 if validation is None:break
                 metrics={mode:dict(mean_stars=mean(v[mode]['score'][0] for v in validation.values()),
                                     mean_damage=mean(v[mode]['score'][1] for v in validation.values()),
                                     triples=sum(v[mode]['score']==[3,100] for v in validation.values()))
-                         for mode in ('standalone','public_budgeted','offline_oracle')}
+                         for mode in next(iter(validation.values()))}
                 archive={}
                 for _,base,_,_,row in store.experiences():
                     archive[base]=max(archive.get(base,(-1,0)),rank(row)[:2])
@@ -426,26 +498,28 @@ def main():
                 comparison={arm:dict(games=sum(v[arm]['games'] for v in ready),triples=sum(v[arm]['triples'] for v in ready),
                                      mean_damage=mean(v[arm]['mean_damage'] for v in ready) if ready else None,
                                      mean_stars=mean(v[arm]['mean_stars'] for v in ready) if ready else None) for arm in ('control','learned')}
-                modes=('standalone','public_budgeted')
+                modes=('standalone','public_budgeted')+(('imitation_only',) if 'imitation_only' in metrics else ())
                 improved=not reports or any(tuple(v)>max((tuple(x['best_training'].get(b,[-1,0])) for x in reports),default=(-1,0)) for b,v in archive.items())
                 improved |= any((metrics[k]['mean_stars'],metrics[k]['mean_damage'])>max(((x['metrics'][k]['mean_stars'],x['metrics'][k]['mean_damage']) for x in reports),default=(-1,-1)) for k in modes)
                 stagnant=0 if improved else reports[-1]['stagnation_rounds']+1
                 flags=Counter()
                 for v in training.values():flags.update(v['failure_flags'])
-                report=dict(cycle=cycle,training=training,validation=validation,metrics=metrics,best_training=best_training,ranker_comparison=comparison,observed_failure_flags=dict(flags.most_common()),policy=dict(samples=state['samples'],loss=state['loss'],teachers=state['teacher_ids'],teacher_bases=state['teacher_bases'],wait_fraction=state['wait_fraction']),stagnation_rounds=stagnant)
+                report=dict(cycle=cycle,training=training,validation=validation,metrics=metrics,best_training=best_training,ranker_comparison=comparison,observed_failure_flags=dict(flags.most_common()),policy=dict(samples=state['samples'],loss=state['loss'],teachers=state['teacher_ids'],teacher_bases=state['teacher_bases'],wait_fraction=state['wait_fraction'],ppo=state.get('ppo')),stagnation_rounds=stagnant)
                 store.report(cycle,report)
                 champion=policy_champion(args.out,store)
                 initial=args.out/'initial_policy.json'
-                best_cycle,best_metrics=champion
+                best_cycle,best_mode,best_metrics=champion
                 if initial.exists():
                     old=json.loads(initial.read_text())['metrics']
                     if (old['mean_stars'],old['mean_damage'])>(best_metrics['mean_stars'],best_metrics['mean_damage']):
-                        best_cycle,best_metrics=0,old
-                best_file=args.out/('policy_initial.pt' if best_cycle==0 else f'policy_{best_cycle:05}.pt')
+                        best_cycle,best_mode,best_metrics=0,'inherited',old
+                best_file=args.out/('policy_initial.pt' if best_cycle==0 else f'policy_bc_{best_cycle:05}.pt' if best_mode=='imitation_only' else f'policy_{best_cycle:05}.pt')
                 atomic_torch(args.out/'policy_best.pt',torch.load(best_file,map_location='cpu',weights_only=True))
-                (args.out/'best_policy.json').write_text(json.dumps(dict(cycle=best_cycle,metrics=best_metrics),indent=2))
+                (args.out/'best_policy.json').write_text(json.dumps(dict(cycle=best_cycle,mode=best_mode,metrics=best_metrics),indent=2))
                 tmp=args.out/'report.partial';tmp.write_text(json.dumps(store.reports(),indent=2));os.replace(tmp,args.out/'report.json')
-                print('ROUND',cycle,json.dumps(dict(metrics=metrics,ranker_comparison=comparison,stagnation_rounds=stagnant,policy=report['policy'])),flush=True)
+                tmp=args.out/'summary.partial';tmp.write_text(json.dumps(compact_report(store.reports()),indent=2));os.replace(tmp,args.out/'summary.json')
+                print('ROUND',cycle,json.dumps(dict(metrics=metrics,ranker_comparison=comparison,stagnation_rounds=stagnant,
+                    policy={k:v for k,v in report['policy'].items() if k!='teachers'})),flush=True)
                 if stagnant>=args.patience:print(f'Stagnation: {stagnant} completed rounds without training archive or validation improvement; stop.',flush=True);break
     finally:
         counts=dict(experiences=store.db.execute('SELECT COUNT(*) FROM experience').fetchone()[0],
