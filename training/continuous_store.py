@@ -82,7 +82,7 @@ class Store:
         src=sqlite3.connect(Path(source).resolve().as_uri()+'?mode=ro',uri=True)
         try:
             old=unpack(src.execute("SELECT value FROM meta WHERE key='config'").fetchone()[0])
-            if old.get('schema') not in (1,2,3) or old.get('engine')!=config['engine'] or old.get('bases')!=config['bases']:
+            if old.get('schema') not in (1,2,3,4) or old.get('engine')!=config['engine'] or old.get('bases')!=config['bases']:
                 raise ValueError('Inherited archive engine/schema/base split mismatch')
             counts={}
             with self.db:
@@ -99,7 +99,7 @@ class Store:
                         n+=self.db.execute('INSERT OR IGNORE INTO lessons VALUES(?,?)',row).rowcount
                 counts['lessons']=n
                 n=0
-                if old.get('schema')==3:
+                if old.get('schema') in (3,4):
                     for row in src.execute('SELECT * FROM policy_rollouts'):
                         if self.db.execute('SELECT 1 FROM experience WHERE id=?',(row[0],)).fetchone():
                             n+=self.db.execute('INSERT OR IGNORE INTO policy_rollouts VALUES(?,?)',row).rowcount
@@ -126,6 +126,11 @@ class Store:
         if base is None:query,args='SELECT id,base,setup,candidate,payload FROM experience',()
         else:query,args='SELECT id,base,setup,candidate,payload FROM experience WHERE base=? AND setup=?',(base,setup)
         for ident,b,s,c,r in self.db.execute(query,args):yield ident,b,s,unpack(c),unpack(r)
+
+    def strategic_experiences(self):
+        for ident,b,s,c,r in self.db.execute("SELECT id,base,setup,candidate,payload FROM experience WHERE id LIKE 'public-%'"):
+            if b not in TRAINING_BASES:raise ValueError('Non-training strategic experience')
+            yield ident,b,s,unpack(c),unpack(r)
 
     def batch(self,cycle,base):
         row=self.db.execute('SELECT payload,done FROM batches WHERE cycle=? AND base=?',(cycle,base)).fetchone()

@@ -27,12 +27,13 @@ import replay_search as r
 import lookahead as l
 import continuous_policy as policy
 import continuous_ppo as ppo
+import continuous_strategy as strategy
 from continuous_store import Store
 from engine_probe import revision, ENGINE_DIR, digest
 from multi_data import GROUPS
 from lalo_tactics import Layout
 
-SCHEMA=3
+SCHEMA=4
 
 
 def rank(row):
@@ -354,6 +355,7 @@ def inherit_policy(source,out):
 def validate(store,native,args,cycle,state,deadline,bc=None):
     model=policy.LaloNet(**state['settings']);model.load_state_dict(state['weights']);model.eval()
     result={}
+    strategic_weights=strategy.fit(store,fit_ranker) if getattr(args,'strategy_budget',0) else None
     baseline=None
     if bc is not None and state.get('ppo'):
         baseline=policy.LaloNet(**bc['settings']);baseline.load_state_dict(bc['weights']);baseline.eval()
@@ -402,6 +404,10 @@ def validate(store,native,args,cycle,state,deadline,bc=None):
                     rows.append(cached)
                 value=dict(max(rows,key=rank),simulations=len(rows),fixed_reference=True)
             modes[mode]=store.evaluation(cycle,base,mode,value)
+        if getattr(args,'strategy_budget',0):
+            strategic=strategy.validate_base(store,env,public,base,setup,cycle,args,deadline,feature,strategic_weights,rank)
+            if strategic is None:return None
+            modes.update(strategic)
         result[base]={mode:dict(score=[max(0,rank(row)[0]),rank(row)[1]],valid=row['valid'],simulations=row['simulations'],
                                action_counts=dict(Counter(env.cards[card]['name'] for card,_ in row.get('actions',[]))),
                                reason=row.get('reason')) for mode,row in modes.items()}
@@ -420,6 +426,18 @@ def compact_report(reports):
     result=dict(rounds=len(reports),latest=latest['metrics'],best_training=latest['best_training'],
                 training_triple_bases=sum(v[0]==3 for v in latest['best_training'].values()),
                 ranker=ranker,recent=[dict(cycle=r['cycle'],metrics=r['metrics']) for r in reports[-8:]])
+    strategic=[r for r in reports if 'strategy_search' in r['metrics']]
+    if strategic:
+        keys=('strategy_standalone','strategy_search_control','strategy_search')
+        result['strategic_comparison']={k:dict(
+            mean_damage=mean(r['metrics'][k]['mean_damage'] for r in strategic),
+            mean_stars=mean(r['metrics'][k]['mean_stars'] for r in strategic),
+            triples=sum(r['metrics'][k]['triples'] for r in strategic)) for k in keys}
+        key=lambda x:(x['mean_stars'],x['mean_damage'])
+        pairs=[(r['metrics']['strategy_search'],r['metrics']['strategy_search_control']) for r in strategic]
+        result['strategic_comparison']['paired_search']=dict(rounds=len(pairs),
+            wins=sum(key(a)>key(b) for a,b in pairs),losses=sum(key(a)<key(b) for a,b in pairs),
+            ties=sum(key(a)==key(b) for a,b in pairs))
     if paired:
         # Comparison of equal evaluation conditions, not equal training cost.
         pairs=[(r['metrics']['standalone'],r['metrics']['imitation_only']) for r in paired]
@@ -441,13 +459,14 @@ def main():
     ap.add_argument('--minutes',type=float,default=60);ap.add_argument('--budget',type=int,default=6)
     ap.add_argument('--pool',type=int,default=18);ap.add_argument('--search-budget',type=int,default=2)
     ap.add_argument('--offline-budget',type=int,default=16);ap.add_argument('--teachers',type=int,default=3,help='Maximum distinct teachers per training base')
-    ap.add_argument('--ppo-games',type=int,default=8,help='On-policy training rollouts per round; zero disables PPO')
+    ap.add_argument('--strategy-budget',type=int,default=4,help='Public-reactive strategy training games per base; zero disables')
+    ap.add_argument('--ppo-games',type=int,default=0,help='On-policy training rollouts per round; zero disables PPO')
     ap.add_argument('--ppo-steps',type=int,default=32)
     ap.add_argument('--policy-steps',type=int,default=96);ap.add_argument('--seed',type=int,default=2401)
     ap.add_argument('--from-run',type=Path,help='Inherit training archive and best standalone checkpoint from a completed run')
     ap.add_argument('--patience',type=int,default=8,help='Stop after this many complete rounds without new records')
     ap.add_argument('--resume',action='store_true');args=ap.parse_args()
-    if args.minutes<=0 or args.ppo_games<0 or args.ppo_steps<1 or min(args.budget,args.search_budget,args.teachers,args.policy_steps,args.patience)<1 or args.pool<args.budget*2 or args.offline_budget<=args.search_budget:ap.error('Invalid budgets')
+    if args.minutes<=0 or not 0<=args.strategy_budget<=args.pool or args.ppo_games<0 or args.ppo_steps<1 or min(args.budget,args.search_budget,args.teachers,args.policy_steps,args.patience)<1 or args.pool<args.budget*2 or args.search_budget>args.pool or args.offline_budget<=args.search_budget:ap.error('Invalid budgets')
     deadline=monotonic()+args.minutes*60
     engine=revision(ENGINE_DIR);project=revision(m.REPO)
     if not engine or not project:ap.error('Require known engine and project revisions')
@@ -455,7 +474,7 @@ def main():
     if args.from_run and args.from_run.resolve()==args.out.resolve():ap.error('Source and destination must differ')
     args.out.mkdir(parents=True,exist_ok=args.resume)
     config=dict(schema=SCHEMA,engine=engine,project=project,seed=args.seed,budget=args.budget,pool=args.pool,
-                search_budget=args.search_budget,offline_budget=args.offline_budget,teachers=args.teachers,policy_steps=args.policy_steps,patience=args.patience,ppo_games=args.ppo_games,ppo_steps=args.ppo_steps,
+                search_budget=args.search_budget,offline_budget=args.offline_budget,teachers=args.teachers,policy_steps=args.policy_steps,patience=args.patience,ppo_games=args.ppo_games,ppo_steps=args.ppo_steps,strategy_budget=args.strategy_budget,
                 bases={name:[f'Base{i:02}' for i in nums] for name,nums in GROUPS.items()},source=str(args.from_run.resolve()) if args.from_run else None)
     store=Store(args.out/'experience.sqlite',config)
     try:
@@ -480,6 +499,13 @@ def main():
                     if report is None:break
                     training[base]=report
                 if len(training)!=len(l.TRAINING_BASES):break
+                strategic_training={}
+                if args.strategy_budget:
+                    for base in l.TRAINING_BASES:
+                        sr=strategy.train_base(store,native,base,cycle,args,deadline,setup_for,feature,fit_ranker,record_score)
+                        if sr is None:break
+                        strategic_training[base]=sr
+                    if len(strategic_training)!=len(l.TRAINING_BASES):break
                 bc=train_policy(store,native,args,cycle,deadline)
                 if bc is None:break
                 state=reinforce_policy(store,native,args,cycle,bc,deadline)
@@ -498,14 +524,29 @@ def main():
                 comparison={arm:dict(games=sum(v[arm]['games'] for v in ready),triples=sum(v[arm]['triples'] for v in ready),
                                      mean_damage=mean(v[arm]['mean_damage'] for v in ready) if ready else None,
                                      mean_stars=mean(v[arm]['mean_stars'] for v in ready) if ready else None) for arm in ('control','learned')}
-                modes=('standalone','public_budgeted')+(('imitation_only',) if 'imitation_only' in metrics else ())
+                modes=tuple(k for k in metrics if k!='offline_oracle')
                 improved=not reports or any(tuple(v)>max((tuple(x['best_training'].get(b,[-1,0])) for x in reports),default=(-1,0)) for b,v in archive.items())
                 improved |= any((metrics[k]['mean_stars'],metrics[k]['mean_damage'])>max(((x['metrics'][k]['mean_stars'],x['metrics'][k]['mean_damage']) for x in reports),default=(-1,-1)) for k in modes)
                 stagnant=0 if improved else reports[-1]['stagnation_rounds']+1
                 flags=Counter()
                 for v in training.values():flags.update(v['failure_flags'])
-                report=dict(cycle=cycle,training=training,validation=validation,metrics=metrics,best_training=best_training,ranker_comparison=comparison,observed_failure_flags=dict(flags.most_common()),policy=dict(samples=state['samples'],loss=state['loss'],teachers=state['teacher_ids'],teacher_bases=state['teacher_bases'],wait_fraction=state['wait_fraction'],ppo=state.get('ppo')),stagnation_rounds=stagnant)
+                report=dict(cycle=cycle,training=training,strategic_training=strategic_training,validation=validation,metrics=metrics,best_training=best_training,ranker_comparison=comparison,observed_failure_flags=dict(flags.most_common()),policy=dict(samples=state['samples'],loss=state['loss'],teachers=state['teacher_ids'],teacher_bases=state['teacher_bases'],wait_fraction=state['wait_fraction'],ppo=state.get('ppo')),stagnation_rounds=stagnant)
+                if args.strategy_budget:
+                    weights=strategy.fit(store,fit_ranker)
+                    if weights is not None:
+                        target=args.out/f'strategy_ranker_{cycle:05}.json'
+                        tmp=target.with_suffix('.partial')
+                        tmp.write_text(json.dumps(dict(cycle=cycle,weights=weights.tolist(),pool=args.pool,search_budget=args.search_budget)))
+                        os.replace(tmp,target)
                 store.report(cycle,report)
+                if args.strategy_budget:
+                    winners=[(r['cycle'],mode,r['metrics'][mode]) for r in store.reports()
+                             for mode in ('strategy_standalone','strategy_search')]
+                    k,mode,score=max(winners,key=lambda x:(x[2]['mean_stars'],x[2]['mean_damage']))
+                    path=args.out/f'strategy_ranker_{k:05}.json'
+                    if path.exists():
+                        value=dict(json.loads(path.read_text()),mode=mode,metrics=score)
+                        tmp=args.out/'best_strategy.partial';tmp.write_text(json.dumps(value,indent=2));os.replace(tmp,args.out/'best_strategy.json')
                 champion=policy_champion(args.out,store)
                 initial=args.out/'initial_policy.json'
                 best_cycle,best_mode,best_metrics=champion

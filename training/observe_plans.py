@@ -27,7 +27,7 @@ class PublicView:
     """Compatibility interface for Controller, independent of the actual battle."""
 
     def __init__(self, public, *, visible_combat=False):
-        if public.setup.get("public_hypothesis") not in (*BASES, *lookahead.VALIDATION_BASES):
+        if public.setup.get("public_hypothesis") not in (*lookahead.TRAINING_BASES, *lookahead.VALIDATION_BASES):
             raise ValueError("Require public setup")
         self.visible_combat = visible_combat
         self._revealed = {}

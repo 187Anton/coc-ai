@@ -1086,3 +1086,47 @@ small on-policy reinforcement-learning stage.
 ```
 
 Append `--resume` to continue with the same parameters.
+
+### Continuous learning V4: train a public strategic selector
+
+V3 produced a negative immediate PPO comparison: 9 wins, 14 losses, mean
+destruction 40.96% before vs 39.29% after, mean stars 0.65 vs 0.49. The ranker
+still improved training candidate selection (114 vs 34 triples at 1794
+evaluation slots per arm); archive coverage remained 7/13 bases.
+
+V4 retains the existing training loop, candidate search and imitation policy,
+but redirects the default PPO budget toward learning the selection of complete
+attack concepts. The already-existing reactive controller executes the selected
+concept using only the public projection, including explicitly observed combat
+and revealed Teslas. It does not expose hidden traps or unrevealed actors.
+The high-level ranker fits **only actual outcomes of public-reactive strategies**;
+private offline macro scores are not training labels for this second ranker.
+Training uses four such trials per base per round, half model-independent
+exploration, with existing independent geometry and genome generators.
+Public-reactive successes can also enter the shared teacher archive.
+
+On each held-out validation base, a fixed public candidate pool supports:
+- strategy_standalone: highest estimated outcome, no simulation search;
+- strategy_search_control: random candidates, public simulation selection;
+- strategy_search: learned candidates, same public simulation budget and
+  same reactive execution. Candidate selection never reads actual validation
+  results. Fixed deterministic candidate simulations and outcome records are
+  cached across rounds, with logical evaluation budgets reported.
+The prior neural-policy and oracle metrics remain separate. Learned strategic
+weights are checkpointed and the best validation strategy preserved separately
+from the neural policy. Existing test bases remain unopened. PPO is available
+via --ppo-games but off by default; this is a measured architecture decision,
+not a demonstration that PPO can never work.
+
+```bash
+.venv/bin/python training/continuous.py --minutes 120 --seed 2404 \
+  --budget 4 --strategy-budget 4 \
+  --from-run results/training/continuous/run03 \
+  --out results/training/continuous/run04
+```
+
+The smaller offline budget redirects simulation time toward public strategies.
+Append --resume with all other arguments unchanged. Read summary.json and
+best_strategy.json after a completed round. V4 still uses a simulator-derived
+public proxy, not captured screenshots; the strategy controller is hybrid
+(learned selection, existing tactical execution), not end-to-end neural control.

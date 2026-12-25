@@ -109,6 +109,26 @@ class ContinuousTests(unittest.TestCase):
             self.assertEqual(st.get('a'),json.loads(json.dumps(game)))
             st.close()
 
+    def test_public_strategy_training_and_validation(self):
+        env,_=fixture('Base04')
+        with TemporaryDirectory() as d:
+            st=c.Store(Path(d)/'archive',{})
+            args=SimpleNamespace(seed=42,pool=6,strategy_budget=2,search_budget=2)
+            deadline=c.monotonic()+120
+            train=c.strategy.train_base(st,env.engine,'Base04',1,args,deadline,
+                        c.setup_for,c.feature,c.fit_ranker,c.record_score)
+            self.assertEqual(train['games'],2)
+            self.assertEqual(len(list(st.strategic_experiences())),2)
+            self.assertEqual(train,c.strategy.train_base(st,env.engine,'Base04',1,args,deadline,
+                        c.setup_for,c.feature,c.fit_ranker,c.record_score))
+            actual,_,setup=c.setup_for(env.engine,'Base17')
+            public,_=c.strategy.public_env(env.engine,'Base17',False)
+            metrics=c.strategy.validate_base(st,actual,public,'Base17',setup,1,args,deadline,c.feature,None,c.rank)
+            self.assertEqual(set(metrics),{'strategy_standalone','strategy_search','strategy_search_control'})
+            self.assertEqual(metrics['strategy_search']['simulations'],metrics['strategy_search_control']['simulations'])
+            self.assertEqual(len(list(st.strategic_experiences())),2)
+            st.close()
+
     def test_integrated_fixture(self):
         torch.set_num_threads(1)
         env,_=fixture('Base04')

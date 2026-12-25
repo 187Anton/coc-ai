@@ -1,0 +1,158 @@
+"""Public-only high-level strategy selection using the existing reactive controller.
+
+The model selects whole attack concepts, not hidden states or individual clicks.
+Training rewards come from actual outcomes; validation is never a training label.
+"""
+from copy import copy
+import random
+import math
+from time import monotonic
+from types import SimpleNamespace
+import numpy as np
+
+import multi3 as m
+import attack_search as a
+import strategic_search as s
+import lookahead as l
+from lalo_tactics import Layout
+from observe_plans import reactive
+from engine_probe import digest
+from base_map import center
+
+
+def public_env(native,base,training):
+    env=m.LaloEnv(native,l.public_setup(native,base,training=training,validation=not training))
+    env.full_horizon=True
+    return env,Layout(env)
+
+
+def relative_features(layout,candidate):
+    """Interactions between a proposed opening and this visible village.
+
+    Static building counts alone are identical for every candidate on one
+    base; these route-relative distances make base-dependent ranking possible.
+    """
+    plan=candidate.get('plan') or layout.openings[candidate['params']['opening']]
+    defenses=[b for b in layout.base.buildings if layout.defense(b)]
+    hall=next((center(b) for b in layout.base.buildings if b['name']=='Town Hall'),layout.base.center)
+    out=[]
+    for name in ('duke','queen','quake'):
+        point=plan[name];distances=[math.dist(point,center(b)) for b in defenses]
+        out.extend([math.dist(point,hall)/50,min(distances,default=50)/50,
+                    sum(d<=5 for d in distances)/10,sum(d<=10 for d in distances)/20,
+                    sum(d<=10 and b['name']=='Air Defense' for b,d in zip(defenses,distances))/4])
+    out.extend([math.dist(plan['duke'],plan['queen'])/50,
+                math.dist(plan['queen'],plan.get('queen_aim',plan['quake']))/50])
+    return out
+
+
+def candidates(public,layout,base,setup,seed,count,feature,known=()):
+    rng=random.Random(seed);seen=set(known);pool=[]
+    for i in range(count*16):
+        style=('itzu','selinho')[i%2]
+        params=m.candidates(style,len(layout.openings),SimpleNamespace(seed=rng.randrange(2**30),batch=1),0,[])[0][1]
+        params['opening']=rng.randrange(len(layout.openings))
+        params.update(rng.choice(({},)+a.FORMATIONS))
+        c=dict(kind='macro',operator='fresh',params=params)
+        if i%3==1:
+            concept=s.CONCEPTS[(i//3)%len(s.CONCEPTS)]
+            try:plan=s.geometry(layout,concept,rng.randrange(96))
+            except (ValueError,IndexError):continue
+            params.update(opening=0,entry_slot=plan['entry_slot'])
+            c.update(operator='concept:'+concept,plan=plan)
+        ident='public-'+digest([base,setup,a.key(params),c.get('plan')])
+        if ident in seen:continue
+        seen.add(ident)
+        features=feature(public,layout,c)+relative_features(layout,c)
+        # Keep distinct label domain: full-information offline results are not
+        # labels for a public-reactive policy.
+        c.update(id=ident,kind='public_macro',public_features=features)
+        pool.append(c)
+        if len(pool)==count:return pool
+    raise RuntimeError('Strategic candidate pool exhausted')
+
+
+def order(pool,weights,seed):
+    indices=list(range(len(pool)));random.Random(seed).shuffle(indices)
+    if weights is None:return indices
+    return sorted(indices,key=lambda i:float(np.dot(pool[i]['public_features'],weights)),reverse=True)
+
+
+def fit(store,fit_ranker):
+    return fit_ranker((ident,b,setup,dict(features=c['public_features']),r)
+                      for ident,b,setup,c,r in store.strategic_experiences())
+
+
+def play(actual,public,layout,candidate):
+    local=copy(layout)
+    if candidate.get('plan'):local.openings=[candidate['plan']]
+    result=reactive(actual,public,local,candidate['params'],visible_combat=True)
+    valid=not result['skipped'] and not result['rejected']
+    return dict(result,actions=result['planned'] if valid else [],valid=valid,privileged=True)
+
+
+def train_base(store,native,base,cycle,args,deadline,setup_for,feature,fit_ranker,record_score):
+    actual,_,setup=setup_for(native,base);public,layout=public_env(native,base,True)
+    key='strategy:'+base;plan,done=store.batch(cycle,key)
+    if done:return plan['report']
+    if plan is None:
+        known={i for i,b,h,_,_ in store.strategic_experiences() if b==base and h==setup}
+        seed=args.seed+cycle*100003+int(base[-2:])*1039
+        pool=candidates(public,layout,base,setup,seed,args.pool,feature,known)
+        weights=fit(store,fit_ranker)
+        random_order=order(pool,None,seed);ranked=order(pool,weights,seed)
+        # Fixed 50% independent exploration; exploit the remaining slots.
+        explore=random_order[:max(1,args.strategy_budget//2)]
+        chosen=(explore+[i for i in ranked if i not in explore])[:args.strategy_budget]
+        plan=dict(setup=setup,pool=pool,chosen=chosen,ranker_ready=weights is not None)
+        store.save_batch(cycle,key,plan)
+    if plan['setup']!=setup:raise ValueError('Strategic setup changed on resume')
+    results=[]
+    for i in plan['chosen']:
+        c=plan['pool'][i];row=store.get(c['id'])
+        if row is None:
+            if monotonic()>=deadline:return None
+            row=play(actual,public,layout,c)
+            store.add(c['id'],base,setup,c,row)
+        results.append(row)
+    report=dict(record_score(results),ranker_ready=plan['ranker_ready'])
+    plan['report']=report;store.save_batch(cycle,key,plan,done=True)
+    return report
+
+
+def validate_base(store,actual,public,base,setup,cycle,args,deadline,feature,weights,rank):
+    layout=Layout(public);seed=600001+int(base[-2:])*101
+    # Fixed unseen pool for comparable repeated validation. Model is fitted
+    # only on training rows. Never select by actual validation outcome.
+    pool=candidates(public,layout,base,setup,seed,args.pool,feature)
+    ranked=order(pool,weights,seed);random_order=order(pool,None,seed)
+    result={}
+    for mode,indices,simulate in (
+        ('strategy_standalone',ranked[:1],False),
+        ('strategy_search_control',random_order[:args.search_budget],True),
+        ('strategy_search',ranked[:args.search_budget],True)):
+        old=store.evaluation(cycle,base,mode)
+        if old is not None:result[mode]=old;continue
+        if monotonic()>=deadline:return None
+        if simulate:
+            predictions=[]
+            for i in indices:
+                slot='strategy_hypothesis:'+pool[i]['id']
+                pred=store.evaluation(0,base,slot)
+                if pred is None:
+                    if monotonic()>=deadline:return None
+                    pred=store.evaluation(0,base,slot,play(public,public,layout,pool[i]))
+                predictions.append((i,pred))
+            i,pred=max(predictions,key=lambda x:rank(x[1]))
+        else:i=indices[0];pred=None
+        if monotonic()>=deadline:return None
+        slot='strategy_actual:'+pool[i]['id']
+        # Cache only the fixed candidate's actual score; never expose it to
+        # the selection procedure above, including on resume.
+        actual_result=store.evaluation(0,base,slot)
+        if actual_result is None:actual_result=store.evaluation(0,base,slot,play(actual,public,layout,pool[i]))
+        value=dict(actual_result,simulations=(len(indices) if simulate else 0)+1,
+                   candidate=pool[i]['id'],hypothesis_score=list(rank(pred)[:2]) if pred else None,
+                   ranker_ready=weights is not None)
+        result[mode]=store.evaluation(cycle,base,mode,value)
+    return result
