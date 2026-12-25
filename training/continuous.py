@@ -385,13 +385,15 @@ def validate(store,native,args,cycle,state,deadline,bc=None):
                 # Fixed, larger privileged portfolio: no validation experience
                 # feeds the ranker or teacher archive. Not a real-game policy.
                 rng=random.Random(seed);rows=[]
+                concepts = strategy.concept_schedule(seed)
                 for i in range(args.offline_budget):
                     if monotonic()>=deadline:return None
-                    params=m.candidates(('itzu','selinho')[i%2],len(layout.openings),SimpleNamespace(seed=rng.randrange(2**30),batch=1),0,[])[0][1]
+                    concept, style = next(concepts) if i%3==1 else (None, ('itzu','selinho')[i%2])
+                    params=m.candidates(style,len(layout.openings),SimpleNamespace(seed=rng.randrange(2**30),batch=1),0,[])[0][1]
                     params['opening']=rng.randrange(len(layout.openings));params.update(rng.choice(({},)+a.FORMATIONS))
                     candidate=dict(kind='macro',params=params)
-                    if i%3==1:
-                        plan=s.geometry(layout,s.CONCEPTS[i%len(s.CONCEPTS)],i)
+                    if concept is not None:
+                        plan=s.geometry(layout,concept,i)
                         candidate.update(plan=plan)
                     elif i%3==2:
                         best=max(rows,key=rank)
@@ -410,7 +412,9 @@ def validate(store,native,args,cycle,state,deadline,bc=None):
             modes.update(strategic)
         result[base]={mode:dict(score=[max(0,rank(row)[0]),rank(row)[1]],valid=row['valid'],simulations=row['simulations'],
                                action_counts=dict(Counter(env.cards[card]['name'] for card,_ in row.get('actions',[]))),
-                               reason=row.get('reason')) for mode,row in modes.items()}
+                               reason=row.get('reason'),
+                               **{k:row[k] for k in ('candidate','operator','style') if k in row})
+                      for mode,row in modes.items()}
     return result
 
 
@@ -429,6 +433,8 @@ def compact_report(reports):
     strategic=[r for r in reports if 'strategy_search' in r['metrics']]
     if strategic:
         keys=('strategy_standalone','strategy_search_control','strategy_search')
+        keys += tuple(k for k in ('strategy_random_standalone','strategy_mixed_control')
+                      if all(k in r['metrics'] for r in strategic))
         result['strategic_comparison']={k:dict(
             mean_damage=mean(r['metrics'][k]['mean_damage'] for r in strategic),
             mean_stars=mean(r['metrics'][k]['mean_stars'] for r in strategic),
@@ -473,7 +479,7 @@ def main():
     if args.resume and not (args.out/'experience.sqlite').is_file():ap.error('No checkpoint to resume')
     if args.from_run and args.from_run.resolve()==args.out.resolve():ap.error('Source and destination must differ')
     args.out.mkdir(parents=True,exist_ok=args.resume)
-    config=dict(schema=SCHEMA,engine=engine,project=project,seed=args.seed,budget=args.budget,pool=args.pool,
+    config=dict(schema=SCHEMA,concept_schedule=2,engine=engine,project=project,seed=args.seed,budget=args.budget,pool=args.pool,
                 search_budget=args.search_budget,offline_budget=args.offline_budget,teachers=args.teachers,policy_steps=args.policy_steps,patience=args.patience,ppo_games=args.ppo_games,ppo_steps=args.ppo_steps,strategy_budget=args.strategy_budget,
                 bases={name:[f'Base{i:02}' for i in nums] for name,nums in GROUPS.items()},source=str(args.from_run.resolve()) if args.from_run else None)
     store=Store(args.out/'experience.sqlite',config)

@@ -46,16 +46,30 @@ def relative_features(layout,candidate):
     return out
 
 
+def concept_schedule(seed):
+    """Keep 6 different objectives per 18 plans, swap styles in the next block."""
+    rng = random.Random(f"concepts:{seed}")
+    while True:
+        concepts = list(s.CONCEPTS)
+        rng.shuffle(concepts)
+        for offset in (0, 1):
+            for index, concept in enumerate(concepts):
+                yield concept, ('itzu', 'selinho')[(index + offset) % 2]
+
+
 def candidates(public,layout,base,setup,seed,count,feature,known=()):
     rng=random.Random(seed);seen=set(known);pool=[]
+    schedule=concept_schedule(seed)
     for i in range(count*16):
-        style=('itzu','selinho')[i%2]
+        # Two generic plans and one explicit objective. Avoid coupling the
+        # concept to the same style for every layout and training round.
+        slot = len(pool) % 3
+        concept, style = next(schedule) if slot == 1 else (None, 'itzu' if slot == 0 else 'selinho')
         params=m.candidates(style,len(layout.openings),SimpleNamespace(seed=rng.randrange(2**30),batch=1),0,[])[0][1]
         params['opening']=rng.randrange(len(layout.openings))
         params.update(rng.choice(({},)+a.FORMATIONS))
         c=dict(kind='macro',operator='fresh',params=params)
-        if i%3==1:
-            concept=s.CONCEPTS[(i//3)%len(s.CONCEPTS)]
+        if concept is not None:
             try:plan=s.geometry(layout,concept,rng.randrange(96))
             except (ValueError,IndexError):continue
             params.update(opening=0,entry_slot=plan['entry_slot'])
@@ -76,6 +90,19 @@ def order(pool,weights,seed):
     indices=list(range(len(pool)));random.Random(seed).shuffle(indices)
     if weights is None:return indices
     return sorted(indices,key=lambda i:float(np.dot(pool[i]['public_features'],weights)),reverse=True)
+
+
+def mixed_control(pool, shuffled, budget):
+    """Keep the blind draw, but ensure both proposal families are represented."""
+    chosen = shuffled[:budget]
+    if len(chosen) >= 2:
+        family = pool[chosen[0]]['operator'] == 'fresh'
+        if all((pool[i]['operator'] == 'fresh') == family for i in chosen):
+            for i in shuffled[budget:]:
+                if (pool[i]['operator'] == 'fresh') != family:
+                    chosen[-1] = i
+                    break
+    return chosen
 
 
 def fit(store,fit_ranker):
@@ -129,7 +156,9 @@ def validate_base(store,actual,public,base,setup,cycle,args,deadline,feature,wei
     result={}
     for mode,indices,simulate in (
         ('strategy_standalone',ranked[:1],False),
+        ('strategy_random_standalone',random_order[:1],False),
         ('strategy_search_control',random_order[:args.search_budget],True),
+        ('strategy_mixed_control',mixed_control(pool,random_order,args.search_budget),True),
         ('strategy_search',ranked[:args.search_budget],True)):
         old=store.evaluation(cycle,base,mode)
         if old is not None:result[mode]=old;continue
@@ -152,7 +181,8 @@ def validate_base(store,actual,public,base,setup,cycle,args,deadline,feature,wei
         actual_result=store.evaluation(0,base,slot)
         if actual_result is None:actual_result=store.evaluation(0,base,slot,play(actual,public,layout,pool[i]))
         value=dict(actual_result,simulations=(len(indices) if simulate else 0)+1,
-                   candidate=pool[i]['id'],hypothesis_score=list(rank(pred)[:2]) if pred else None,
+                   candidate=pool[i]['id'],operator=pool[i]['operator'],style=pool[i]['params']['style'],
+                   hypothesis_score=list(rank(pred)[:2]) if pred else None,
                    ranker_ready=weights is not None)
         result[mode]=store.evaluation(cycle,base,mode,value)
     return result

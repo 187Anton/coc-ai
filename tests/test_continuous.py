@@ -109,6 +109,27 @@ class ContinuousTests(unittest.TestCase):
             self.assertEqual(st.get('a'),json.loads(json.dumps(game)))
             st.close()
 
+    def test_strategy_concepts_cross_styles_and_reproduce(self):
+        env, _ = fixture('Base04')
+        public, layout = c.strategy.public_env(env.engine, 'Base04', True)
+        def pool(seed):
+            return c.strategy.candidates(public, layout, 'Base04', 'setup', seed, 36, c.feature)
+        rows = pool(123)
+        self.assertEqual(rows, pool(123))
+        def pairs(batch):
+            return [(v['operator'], v['params']['style']) for v in batch if 'plan' in v]
+        expected = {'concept:' + name for name in c.s.CONCEPTS}
+        for block in (rows[:18], rows[18:]):
+            self.assertCountEqual([name for name, _ in pairs(block)], expected)
+            self.assertEqual(sum(v['params']['style']=='itzu' for v in block), 9)
+        self.assertCountEqual(pairs(rows), [(n, s) for n in expected for s in ('itzu','selinho')])
+        self.assertNotEqual(dict(pairs(rows[:18])), dict(pairs(pool(456)[:18])))
+        shuffled = [0,2,1,3]
+        self.assertEqual(c.strategy.mixed_control(rows,shuffled,2), [0,1])
+        self.assertEqual(c.strategy.mixed_control(rows,shuffled,1), [0])
+        self.assertEqual(c.strategy.mixed_control(rows,shuffled,4), shuffled)
+        self.assertEqual(shuffled, [0,2,1,3])
+
     def test_public_strategy_training_and_validation(self):
         env,_=fixture('Base04')
         with TemporaryDirectory() as d:
@@ -124,7 +145,11 @@ class ContinuousTests(unittest.TestCase):
             actual,_,setup=c.setup_for(env.engine,'Base17')
             public,_=c.strategy.public_env(env.engine,'Base17',False)
             metrics=c.strategy.validate_base(st,actual,public,'Base17',setup,1,args,deadline,c.feature,None,c.rank)
-            self.assertEqual(set(metrics),{'strategy_standalone','strategy_search','strategy_search_control'})
+            self.assertEqual(set(metrics),{'strategy_standalone','strategy_search','strategy_search_control',
+                                           'strategy_mixed_control','strategy_random_standalone'})
+            self.assertEqual(metrics['strategy_random_standalone']['simulations'],1)
+            self.assertEqual(metrics['strategy_mixed_control']['simulations'],3)
+            self.assertEqual(metrics['strategy_search']['candidate'],metrics['strategy_search_control']['candidate'])
             self.assertEqual(metrics['strategy_search']['simulations'],metrics['strategy_search_control']['simulations'])
             self.assertEqual(len(list(st.strategic_experiences())),2)
             st.close()
