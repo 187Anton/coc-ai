@@ -80,7 +80,7 @@
     aside {
       min-width: 0;
     }
-    aside {
+    aside, .tools {
       background: #192126;
       border: 1px solid var(--line);
       border-radius: 16px;
@@ -117,11 +117,19 @@
       margin: 12px 0;
       overflow: auto;
     }
-    #list {
+    .tools {
+      grid-column: 1 / -1;
+    }
+    .tools .grow {
+      flex-basis: 210px;
+    }
+    #list, #diff {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 225px), 1fr));
+      align-content: start;
+      gap: 4px;
       overflow: auto;
-      min-height: 180px;
-      height: calc(100vh - 500px);
-      flex: auto;
+      max-height: 280px;
     }
     #list button {
       display: flex;
@@ -171,9 +179,8 @@
     }
     #settings {
       display: grid;
-      gap: 6px;
-      max-height: 46vh;
-      overflow: auto;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+      gap: 8px 24px;
       margin: 8px 0;
     }
     #settings .setting {
@@ -183,9 +190,28 @@
       align-items: center;
     }
     #settings .setting.wide {
-      grid-template-columns: 1fr;
-      border-top: 1px solid var(--line);
-      padding-top: 6px;
+      grid-column: 1 / -1;
+      grid-template-columns: minmax(0, 1fr);
+      border-block: 1px solid var(--line);
+      padding: 12px 0;
+      margin-bottom: 6px;
+    }
+    #settings .wide > small {
+      font-weight: 650;
+      color: var(--mint);
+    }
+    #settings .wide button {
+      width: auto;
+    }
+    #settings .wide .row > input[type="search"],
+    #settings .wide select {
+      flex: 1 1 220px;
+    }
+    #settings .wide [role="alert"] {
+      color: #ffd88c;
+    }
+    #settings .wide [role="alert"]:empty {
+      display: none;
     }
     #settings select,
     #settings input,
@@ -206,13 +232,18 @@
       main {
         grid-template-columns: 1fr;
       }
-      #list {
-        height: 250px;
-      }
+
       header strong {
         width: 100%;
       }
     }
+    #webimport { margin: 14px auto 0; padding: 0 3%; max-width: 1390px; }
+    #baseurl { flex: 1 1 300px; }
+    #webimport a { color: var(--mint); }
+    #webstatus { color: #c4cfd5; display: block; margin-top: 5px; }
+    #quality { color: #ffce75; margin-top: 6px; }
+    #quality:not([hidden]) { display:block; }
+    #wallpreview img { width: min(100%, 620px); border-radius: 10px; }
   </style>
   <header>
     <strong><span>COC-AI</span>　Layout-Editor</strong
@@ -254,6 +285,33 @@
     accept="image/png,image/jpeg,image/webp"
   />
   <input hidden type="file" id="json" accept=".json" />
+  <form id="webimport">
+    <div class="row">
+      <label for="baseurl"><b>Basis per Link</b></label>
+      <input id="baseurl" type="url" required maxlength="2048" placeholder="Supercell OpenLayout oder RH19-Basisseite" />
+      <select id="cataloglinks" aria-label="RH19-Katalog" hidden></select>
+      <button id="getbase" class="primary">Link laden</button>
+      <a id="gamepage" hidden target="_blank" rel="noopener noreferrer">In Clash öffnen ↗</a>
+      <a id="originpage" hidden target="_blank" rel="noopener noreferrer">Original ansehen ↗</a>
+    </div>
+    <small id="webstatus" role="status">RH19 · Supercell, clashofclans-layouts.com oder clash-bases.com. Einzelne Bilder mit ⌘V oder Strg+V einfügen.</small>
+    <small id="quality" role="status" hidden></small>
+    <details id="shiftgrid" hidden>
+      <summary>Versatz um ganze Felder korrigieren</summary>
+      <div class="row">
+        <small>Bild und Objekte gemeinsam verschieben</small>
+        <button type="button" data-shift="-1,0">Links</button>
+        <button type="button" data-shift="1,0">Rechts</button>
+        <button type="button" data-shift="0,-1">Oben</button>
+        <button type="button" data-shift="0,1">Unten</button>
+        <small>Rückgängig mit der Gegenrichtung.</small>
+      </div>
+    </details>
+    <details id="wallpreview" hidden>
+      <summary>Zweites Bild prüfen</summary>
+      <img id="secondphoto" alt="Zweite Aufnahme der verlinkten Basis" />
+    </details>
+  </form>
   <main>
     <section>
       <div class="row">
@@ -342,19 +400,21 @@
           <p id="libinfo"></p>
           <button id="teach">Aus dieser Basis lernen</button>
           <p>
-            Erst wenn alles im Raster stimmt. Die neue Datei vorlagen.js in den
+            Für das Training alle vier Ansichten laden und Mauern und Fallen
+            vollständig prüfen. Die neue Datei vorlagen.js in den
             Ordner drafts legen (alte ersetzen) und die Seite neu laden. Sie
             enthält Bildausschnitte, also privat halten.
           </p>
         </details>
       </div>
-      <hr />
+    </aside>
+    <section class="tools">
       <details id="modes">
         <summary id="modesummary" style="cursor: pointer"></summary>
         <p>
           Was offen bleibt, würfelt die Engine aus. Beim Auswählen wird das
           Gebäude im Raster gelb umrandet. Pfeile gelten so, wie du das Raster
-          gerade siehst.
+          gerade siehst. Erkannte Helden starten auf Maximallevel. Bitte die Level prüfen.
         </p>
         <div id="settings"></div>
         <label
@@ -368,19 +428,13 @@
           Platziert / Referenz. Beide RH19-Beispielbasen haben diese
           Stückzahlen. Andere Ausbaustände können abweichen.
         </p>
-        <div
-          id="diff"
-          style="max-height: 160px; overflow: auto; display: grid; gap: 3px"
-        ></div>
+        <div id="diff"></div>
       </details>
-      <h2>Gebäude & Fallen</h2>
-      <input
-        type="search"
-        id="search"
-        placeholder="Suchen, z. B. Inferno"
-        aria-label="Gebäude suchen"
-      />
+      <hr />
       <div class="row">
+        <h2>Gebäude & Fallen</h2>
+        <input type="search" class="grow" id="search"
+          placeholder="Suchen, z. B. Inferno" aria-label="Gebäude suchen" />
         <select id="group" class="grow">
           <option value="">Alle Kategorien</option>
           <option value="defense">Verteidigung</option>
@@ -404,11 +458,13 @@
         Der Entwurf enthält auch das Bild (privat halten). „Für die KI
         speichern“ enthält die platzierten Objekte und die Einstellungen.
       </p>
-    </aside>
+    </section>
   </main>
   <script id="catalogue" type="application/json">{"Army Camp":{"w":4,"h":4,"group":"army","level":14,"gid":1000000},"Town Hall":{"w":4,"h":4,"group":"hall","level":19,"gid":1000001},"Elixir Collector":{"w":3,"h":3,"group":"resource","level":18,"gid":1000002},"Elixir Storage":{"w":3,"h":3,"group":"resource","level":20,"gid":1000003},"Gold Mine":{"w":3,"h":3,"group":"resource","level":18,"gid":1000004},"Gold Storage":{"w":3,"h":3,"group":"resource","level":20,"gid":1000005},"Barracks":{"w":3,"h":3,"group":"army","level":19,"gid":1000006},"Laboratory":{"w":3,"h":3,"group":"army","level":17,"gid":1000007},"Cannon":{"w":3,"h":3,"group":"defense","level":21,"gid":1000008},"Archer Tower":{"w":3,"h":3,"group":"defense","level":21,"gid":1000009},"Wall":{"w":1,"h":1,"group":"wall","level":20,"gid":1000010},"Wizard Tower":{"w":3,"h":3,"group":"defense","level":17,"gid":1000011},"Air Defense":{"w":3,"h":3,"group":"defense","level":17,"gid":1000012},"Mortar":{"w":3,"h":3,"group":"defense","level":18,"gid":1000013},"Clan Castle":{"w":3,"h":3,"group":"army","level":15,"gid":1000014},"Builders Hut":{"w":2,"h":2,"group":"other","level":9,"gid":1000015},"Hidden Tesla":{"w":2,"h":2,"group":"defense","level":18,"gid":1000019},"Spell Factory":{"w":3,"h":3,"group":"army","level":10,"gid":1000020},"X-Bow":{"w":3,"h":3,"group":"defense","level":14,"gid":1000021},"Barbarian King Altar":{"w":3,"h":3,"group":"other","level":1,"gid":1000022},"Dark Elixir Drill":{"w":3,"h":3,"group":"resource","level":12,"gid":1000023},"Dark Elixir Storage":{"w":3,"h":3,"group":"resource","level":14,"gid":1000024},"Archer Queen Altar":{"w":3,"h":3,"group":"other","level":1,"gid":1000025},"Dark Barracks":{"w":3,"h":3,"group":"army","level":13,"gid":1000026},"Inferno Tower":{"w":2,"h":2,"group":"defense","level":12,"gid":1000027},"Air Sweeper":{"w":2,"h":2,"group":"defense","level":7,"gid":1000028},"Dark Spell Factory":{"w":3,"h":3,"group":"army","level":8,"gid":1000029},"Grand Warden Altar":{"w":3,"h":3,"group":"other","level":1,"gid":1000030},"Eagle Artillery":{"w":4,"h":4,"group":"defense","level":7,"gid":1000031},"Bomb Tower":{"w":3,"h":3,"group":"defense","level":13,"gid":1000032},"Siege Workshop":{"w":4,"h":4,"group":"army","level":9,"gid":1000059},"BOBs Hut":{"w":2,"h":2,"group":"other","level":1,"gid":1000064},"Royal Champion Altar":{"w":3,"h":3,"group":"other","level":1,"gid":1000066},"Scattershot":{"w":3,"h":3,"group":"defense","level":7,"gid":1000067},"Pet House":{"w":3,"h":3,"group":"army","level":12,"gid":1000068},"Blacksmith":{"w":3,"h":3,"group":"army","level":10,"gid":1000070},"Hero Hall":{"w":4,"h":4,"group":"army","level":13,"gid":1000071},"Spell Tower":{"w":2,"h":2,"group":"defense","level":4,"gid":1000072},"Monolith":{"w":3,"h":3,"group":"defense","level":5,"gid":1000077},"Multi Gear Tower":{"w":3,"h":3,"group":"defense","level":4,"gid":1000079},"Multi Archer Tower":{"w":3,"h":3,"group":"defense","level":5,"gid":1000084},"Ricochet Cannon":{"w":3,"h":3,"group":"defense","level":5,"gid":1000085},"Revenge Tower":{"w":3,"h":3,"group":"defense","level":2,"gid":1000086},"Firespitter":{"w":3,"h":3,"group":"defense","level":3,"gid":1000089},"Helper Hut":{"w":3,"h":3,"group":"other","level":1,"gid":1000093},"Crafting Station":{"w":3,"h":3,"group":"defense","level":1,"gid":1000097},"Super Wizard Tower":{"w":3,"h":3,"group":"defense","level":2,"gid":1000102},"Guardian Building":{"w":3,"h":3,"group":"army","level":1,"gid":1000105},"Squad Barracks":{"w":3,"h":3,"group":"army","level":12,"gid":1000106},"Spiky Tower":{"w":3,"h":3,"group":"defense","level":2,"gid":1000107},"Firecracker Tower":{"w":3,"h":3,"group":"defense","level":2,"gid":1000108},"Bomb":{"w":1,"h":1,"group":"trap","level":14,"gid":12000000},"Spring Trap":{"w":1,"h":1,"group":"trap","level":14,"gid":12000001},"Giant Bomb":{"w":2,"h":2,"group":"trap","level":12,"gid":12000002},"Air Bomb":{"w":1,"h":1,"group":"trap","level":14,"gid":12000005},"Seeking Air Mine":{"w":1,"h":1,"group":"trap","level":8,"gid":12000006},"Skeleton Trap":{"w":1,"h":1,"group":"trap","level":6,"gid":12000008},"Tornado Trap":{"w":1,"h":1,"group":"trap","level":3,"gid":12000016},"Giga Bomb":{"w":2,"h":2,"group":"trap","level":4,"gid":12000020},"EmptyHeroFlag":{"w":2,"h":2,"group":"other","level":1,"gid":94000000}}</script>
   <!-- Erkennung und gelernte Vorlagen. Fehlt eine Datei, läuft der Editor ohne Erkennung weiter. -->
   <script src="recognize.js"></script>
+  <script src="tile-model.js"></script>
+  <script src="defense-model.js"></script>
   <script src="../drafts/vorlagen.js"></script>
   <script>
     "use strict";
@@ -491,8 +547,48 @@
     function status(s) {
       $("msg").textContent = s;
     }
+    const webPhotos = new WeakMap();
+    let layoutId = null;
+    const validSource = url => typeof url === "string" && /^https:\/\/(?:clash-bases|clashofclans-layouts)\.com\//.test(url);
+    const validLayoutId = id => typeof id === "string" && /^TH19:(HV|WB):[A-Za-z0-9_-]{32}$/.test(id);
+    function showGame(id) {
+      $("gamepage").hidden = !validLayoutId(id);
+      if (validLayoutId(id))
+        $("gamepage").href = "https://link.clashofclans.com/en?action=OpenLayout&id=" + encodeURIComponent(id);
+      else $("gamepage").removeAttribute("href");
+    }
+    function checkPicture() {
+      const current = webPhotos.get(photo);
+      let message = "";
+      if (current && !calibrating && points.length === 4 && !views.length && typeof createVision === "function") {
+        const {edges, missing, small} = createVision().coverage(photo, captureGeometry());
+        if (edges.length) message = "Bild abgeschnitten (" + edges.join(", ") + "). " +
+          missing + " Feldmitten außerhalb des Bildes. ";
+        if (current.estimated || edges.length) message += "Rasterlage geschätzt. Ganze Kacheln Versatz möglich. ";
+        if (small) message += "Niedrige Auflösung. ";
+        if (message) message += "Vor dem KI-Export mit einer vollständigen Aufnahme abgleichen.";
+      }
+      if (current?.mobile && views.length && typeof createVision === "function") {
+        const partial = views.filter(({n,img}) => {
+          const g = geoOf(n), k = img.width/captureWidth;
+          const area = createVision().coverage(img, {x:g.x*k, y:g.y*k, dx:g.dx*k, dy:g.dy*k});
+          return area.edges.length || area.small;
+        });
+        if (partial.length || current.estimated)
+          message = "Geschätztes Raster oder unvollständiges Bild. Die Drehungen vor dem KI-Export abgleichen.";
+      }
+      $("quality").hidden = !message;
+      $("quality").textContent = message;
+      return message;
+    }
     const gearKey = "Multi Gear Tower";
+    const heroNames = {
+      "Barbarian King": "König", "Archer Queen": "Königin",
+      "Grand Warden": "Wächter", "Royal Champion": "Gladiatorin",
+      "Minion Prince": "Prinz", "Dragon Duke": "Fürst", none: "Leer",
+    };
     function displayName(i) {
+      if (i.key === "EmptyHeroFlag" && i.setting) return heroNames[i.setting.id];
       if (i.key === "Mortar" && i.variant === "multi_mortar")
         return "Multi-Mörser";
       if (i.key === gearKey && i.variant === "fast_attack")
@@ -666,16 +762,25 @@
         );
       row.classList.add("wide");
       const save = (next) => setSetting([item], next.length ? next : undefined);
+      const chips = document.createElement("div");
+      chips.className = "row";
       for (const troop of roster) {
         const line = document.createElement("button");
         line.textContent =
           troop.count + " × " + (troopLabels[troop.name] || troop.name) + "  ✕";
         line.title = "Entfernen";
         line.onclick = () => save(roster.filter((t) => t !== troop));
-        row.append(line);
+        chips.append(line);
       }
       const add = document.createElement("div");
-      add.className = "setting";
+      add.className = "row";
+      const search = document.createElement("input");
+      search.type = "search";
+      search.id = "troopsearch";
+      search.placeholder = "Truppe suchen, z. B. Ballon";
+      search.setAttribute("aria-label", "Truppe suchen");
+      const error = document.createElement("small");
+      error.setAttribute("role", "alert");
       const count = document.createElement("input");
       count.type = "number";
       count.min = count.value = 1;
@@ -684,23 +789,59 @@
       const pick = document.createElement("select");
       pick.id = "troop";
       pick.setAttribute("aria-label", "Truppe");
-      for (const name of Object.keys(troops).sort((a, b) =>
-        (troopLabels[a] || a).localeCompare(troopLabels[b] || b),
-      ))
-        pick.append(new Option(troopLabels[name] || name, name));
       const plus = document.createElement("button");
       plus.id = "addtroop";
-      plus.textContent = "＋";
+      const normalize = (value) => value.toLowerCase().normalize("NFD")
+        .replace(/[\u0300-\u036f\s.-]/g, "");
+      const names = Object.keys(troops).sort((a, b) =>
+        (troopLabels[a] || a).localeCompare(troopLabels[b] || b, "de"),
+      );
+      function updateAction() {
+        error.textContent = "";
+        plus.disabled = !pick.value;
+        plus.textContent = roster.some((t) => t.name === pick.value)
+          ? "Anzahl ändern" : "Hinzufügen";
+      }
+      function filter() {
+        const query = normalize(search.value);
+        pick.replaceChildren();
+        for (const name of names) {
+          const label = troopLabels[name] || name;
+          if (normalize(name).includes(query) || normalize(label).includes(query))
+            pick.append(new Option(label + " · " + troops[name] + " Pl.", name));
+        }
+        pick.disabled = !pick.length;
+        if (pick.disabled) pick.append(new Option("Keine Treffer", ""));
+        updateAction();
+      }
+      search.oninput = filter;
+      pick.onchange = updateAction;
+      count.oninput = updateAction;
+      filter();
+      add.onkeydown = (event) => {
+        if (event.key === "Enter" && !event.isComposing &&
+            (event.target === search || event.target === count)) {
+          event.preventDefault();
+          plus.click();
+        }
+      };
       plus.onclick = () => {
         const next = roster
           .filter((t) => t.name !== pick.value)
           .concat({ name: pick.value, count: count.valueAsNumber });
-        if (!validSetting(castleKey, next))
-          status("Das passt nicht in die Clanburg (" + castleSpace + " Plätze).");
-        else save(next);
+        if (!validSetting(castleKey, next)) {
+          error.textContent = !count.value || !count.validity.valid
+            ? "Bitte eine ganze Anzahl ab 1 eingeben."
+            : "Das passt nicht in die Clanburg (" + castleUsed(next) + " / " + castleSpace + " Plätze).";
+          status(error.textContent);
+          return;
+        }
+        save(next);
+        $("troopsearch").focus({ preventScroll: true });
       };
-      add.append(count, pick, plus);
-      row.append(add);
+      add.append(search, pick, count, plus);
+      row.append(add, error);
+      if (roster.length) row.append(chips);
       return row;
     }
     function heroRow(text, item) {
@@ -771,7 +912,7 @@
         for (const item of same) {
           const text =
             (labels[key] || key) + " " + item.x + "/" + item.y;
-          if (key === castleKey) box.append(castleRow(item));
+          if (key === castleKey) box.prepend(castleRow(item));
           else if (key === "EmptyHeroFlag") box.append(heroRow(text, item));
           else {
             const row = settingRow(text, item);
@@ -1142,7 +1283,7 @@
     const validGeo = (g) =>
       g && ["x", "y", "dx", "dy"].every((k) => Number.isFinite(g[k])) && g.dx > 5 && g.dy > 5;
     function framePoints(n) {
-      const f = fit(),
+      const f = fit(views.find(v => v.n === n).img),
         g = geoOf(n),
         corners = [
           [g.x, g.y],
@@ -1154,7 +1295,7 @@
         const [x, y] = corners[(k + n) % 4];
         return {
           x: f.x + (f.w * x) / captureWidth,
-          y: f.y + (f.h * y) / captureHeight,
+          y: f.y + (f.w * y) / captureWidth,
         };
       });
     }
@@ -1166,18 +1307,22 @@
       );
       $("angles").hidden = !views.length;
     }
-    function showView(n) {
-      clearMatches();
+    function showView(n, keepSuggestions = false) {
+      // Detected suggestions live on the shared board. Manual wall samples
+      // belong only to the current photo and must be cleared on angle changes.
+      const retain = keepSuggestions && guessing && proposals.length;
+      if (!retain) clearMatches();
       active = n;
       const frame = views.find((v) => v.n === n);
       $("angle").value = String(n);
       warp(frame.img, framePoints(n));
       hover = drag = null;
-      status("");
+      status(retain ? proposals.length + " offene Vorschläge in Gelb. Klick übernimmt, Rechtsklick verwirft." : "");
       draw();
     }
-    $("angle").onchange = () => showView(+$("angle").value);
-    function frameCheck(img) {
+    $("angle").onchange = () => showView(+$("angle").value, true);
+    function frameCheck(img, mobile = false) {
+      if (mobile && img.width > img.height && img.width <= 6000 && img.width * img.height <= 18_000_000) return img;
       if (
         Math.abs(img.width / img.height - captureWidth / captureHeight) > 0.004
       )
@@ -1228,7 +1373,12 @@
           )
         )
           return;
+        if (!items.length && /^base[_ -]?\d+$/i.test(prefix))
+          $("name").value = prefix;
         photo = entries[0].img;
+        layoutId = null;
+        showGame(null);
+        $("quality").hidden = true;
         calibrating = false;
         dirty = true;
         syncViews(entries);
@@ -1244,9 +1394,10 @@
       }
     };
     function wallErrors({ n, img }) {
+      const geo = geoOf(n);
       const tmp = document.createElement("canvas");
       tmp.width = captureWidth;
-      tmp.height = captureHeight;
+      tmp.height = Math.round(img.height * captureWidth / img.width);
       const context = tmp.getContext("2d");
       context.drawImage(img, 0, 0, tmp.width, tmp.height);
       const data = context.getImageData(0, 0, tmp.width, tmp.height).data;
@@ -1256,8 +1407,8 @@
         let x = k % N,
           y = Math.floor(k / N);
         for (let r = 0; r < n; r++) [x, y] = [N - 1 - y, x];
-        const u = Math.round(originX + dxTile * (x - y)),
-          v = Math.round(originY - 17 + dyTile * (x + y + 1));
+        const u = Math.round(geo.x + geo.dx * (x - y)),
+          v = Math.round(geo.y + geo.dy * (x + y));
         const values = capSignature(data, u, v);
         let best = Infinity;
         for (const ref of capFeatures) {
@@ -1390,6 +1541,10 @@
     // Das Rechnen steht in recognize.js. Hier werden nur Bilder übergeben und Ergebnisse gesetzt.
     let library = window.COC_TEMPLATES || null,
       busy = false;
+    // Bestehende private Vorlagen bleiben unverändert. Neu gelernte Modelle
+    // werden wie die übrigen Vorlagen in vorlagen.js gespeichert.
+    if (library && !library.forest?.length && window.COC_TILE_MODEL)
+      library = { ...library, forest: window.COC_TILE_MODEL };
     function showLibrary() {
       const ready = typeof createVision === "function";
       $("detect").disabled = busy || !ready || !library;
@@ -1399,7 +1554,10 @@
           " Ansichten von " +
           new Set(library.objects.map((t) => t.key)).size +
           " Objekttypen. Gelernt aus: " +
-          library.sources.join(", ")
+          (library.sources || []).join(", ") +
+          ". Maueroberseiten: " + (library.caps?.length || 0) +
+          ". Feldmuster: " + library.cells.length + ". Klassifikator: " +
+          (library.forest?.length || 0) + " Trainingsbasen."
         : "Noch keine Vorlagen vorhanden.";
       $("detecthelp").textContent = !ready
         ? "recognize.js fehlt. Bitte den ganzen Ordner editor benutzen."
@@ -1409,8 +1567,8 @@
     }
     const pixels = (img) => {
       const c = document.createElement("canvas");
-      c.width = img.width;
-      c.height = img.height;
+      c.width = img.naturalWidth || img.width;
+      c.height = img.naturalHeight || img.height;
       const g = c.getContext("2d");
       g.drawImage(img, 0, 0);
       return {
@@ -1426,6 +1584,11 @@
         k = captureWidth / img.width;
       return g && { x: g.x * k, y: g.y * k, dx: g.dx * k, dy: g.dy * k };
     }
+    function estimatedGrid(img) {
+      if (typeof createVision !== "function") return null;
+      const g = createVision().periodicGrid(pixels(img)), k = captureWidth / img.width;
+      return g && {x:g.x*k, y:g.y*k, dx:g.dx*k, dy:g.dy*k};
+    }
     // Pixel und Raster aller Aufnahmen. Ohne Bildserie gelten die vier angeklickten Ecken.
     function captures() {
       if (views.length)
@@ -1438,24 +1601,20 @@
             geo: { x: g.x * k, y: g.y * k, dx: g.dx * k, dy: g.dy * k },
           };
         });
+      return [{n:0, image:pixels(photo), geo:captureGeometry()}];
+    }
+    function captureGeometry() {
       const f = fit(),
         k = photo.width / f.w,
         [a, b, c, d] = points,
         // Im Spiel ist eine Kachel immer genau 3/4 so hoch wie breit. Beide Messungen zusammen
         // gleichen ungenaue Klicks aus.
         half = ((b.x - d.x + (4 / 3) * (c.y - a.y)) * k) / (4 * N);
-      return [
-        {
-          n: 0,
-          image: pixels(photo),
-          geo: {
-            x: ((a.x + b.x + c.x + d.x) / 4 - f.x) * k,
-            y: ((a.y + b.y + c.y + d.y) / 4 - f.y) * k - N * half * 0.75,
-            dx: half,
-            dy: half * 0.75,
-          },
-        },
-      ];
+      return {
+        x: ((a.x + b.x + c.x + d.x) / 4 - f.x) * k,
+        y: ((a.y + b.y + c.y + d.y) / 4 - f.y) * k - N * half * 0.75,
+        dx: half, dy: half * 0.75,
+      };
     }
     // Läuft im Worker, also ohne Zugriff auf die Seite. Alles Nötige steht in "job".
     function workerMain(vision) {
@@ -1471,27 +1630,54 @@
             if (job.kind === "detect") {
               // Erst die Bodengrenze suchen, dann an den Gebäuden genau ausrichten. Klappt das
               // nicht, dient das bisherige Raster als Start.
-              const start = vision.findGrid(image);
-              if (start) fitted = vision.refine(image, start, old);
-              if (!fitted?.ok) fitted = vision.refine(image, geo, old);
+              const start = job.fromLink ? geo : vision.findGrid(image);
+              if (job.manualGrid) fitted = { geo, px: vision.normalise(image, geo), ok: true };
+              else if (start) fitted = vision.refine(image, start, old, job.fromLink);
+              if (!fitted?.ok && (!start || Math.abs(start.dx - geo.dx) > 0.01 ||
+                  Math.abs(start.x - geo.x) + Math.abs(start.y - geo.y) > 0.5))
+                fitted = vision.refine(image, geo, old);
             } else fitted = { geo, px: vision.normalise(image, geo), ok: true };
             shots.push({ n, ...fitted });
           }
-          if (job.kind === "detect")
-            postMessage({
-              found: vision.recognise(
+          if (job.kind === "detect") {
+            // Gleicher Zoom in mehreren Drehungen ist häufig. Die Geometrie
+            // nur als Startwert verwenden und am jeweiligen Bild überprüfen.
+            const anchor = shots.find((shot) => shot.ok);
+            if (anchor) {
+              for (let i = 0; i < shots.length; i++) {
+                if (shots[i].ok) continue;
+                tell("Raster mit anderer Ansicht abgleichen");
+                const fit = vision.refine(job.shots[i].image, anchor.geo, old);
+                if (fit.ok) shots[i] = { n: shots[i].n, ...fit };
+              }
+            }
+            const mask = job.wallImage && shots[0].ok
+              ? vision.wallLayer(job.shots[0].image, job.wallImage, shots[0].geo)
+              : null;
+            const found = vision.recognise(
                 shots,
                 old,
                 job.palette,
                 job.limits,
                 job.items,
                 (part) => tell("Gebäude suchen · " + Math.round(part * 100) + " %"),
-              ),
+                job.defense,
+                mask,
+              );
+            const readings = [];
+            const all = job.items.concat(found);
+            for (const item of all) {
+              if (item.setting !== undefined || !job.defense.model?.[item.key]) continue;
+              const hit = vision.readDefense(shots,item,job.defense.model,job.defense.directions);
+              if (hit) readings.push({ x:item.x, y:item.y, key:item.key, ...hit });
+            }
+            postMessage({
+              found, readings, usedWallLayer: !!mask,
               grids: shots.map(({ n, geo, ok }) => ({ n, geo, ok })),
             });
-          else {
-            tell("Vorlagen ausschneiden");
-            const fresh = vision.learn(shots, job.items, job.palette);
+          } else {
+            tell("Vorlagen und Klassifikator aktualisieren");
+            const fresh = vision.learn(shots, job.items, job.palette, job.complete);
             postMessage({ library: vision.save(old ? vision.merge(old, fresh) : fresh) });
           }
         } catch (err) {
@@ -1524,19 +1710,32 @@
       const before = items,
         shownPhoto = photo;
       try {
-        const { found, grids } = await runVision({
+        const source = webPhotos.get(photo);
+        const { found, grids, readings, usedWallLayer } = await runVision({
           kind: "detect",
+          fromLink: !!source && !source.mobile,
+          manualGrid: !!source?.manual,
+          wallImage: source?.second && pixels(source.second),
           shots: captures(),
           items,
           limits: reference,
+          defense: {model: window.COC_DEFENSE_MODEL, directions},
         });
         if (items !== before || photo !== shownPhoto)
           throw Error("Die Basis wurde inzwischen geändert. Bitte noch einmal erkennen.");
+        if (source && grids.some(g => !g.ok))
+          throw Error("Raster unsicher. Keine Platzierungen übernommen. Bei fehlenden Ecken eine vollständigere Aufnahme verwenden.");
+        if (source) {
+          $("webstatus").textContent = (source.mobile ? "Layout Bridge · " + grids.length + " Aufnahme(n). " : usedWallLayer ? "Mauerbild mit ausgewertet. " :
+            source.second ? "Zweites Bild nicht eindeutig als Mauerbild erkannt. " : "Einzelbild. ") +
+            "Entwurf prüfen, insbesondere Fallen, Rathaus, Mauern und Verteidigungsrichtungen.";
+        }
         // Nachgezogenes Raster übernehmen, damit Bild und Objekte zusammenpassen
         for (const { n, geo } of grids) {
           const view = views.find((v) => v.n === n);
           if (view) {
             const k = captureWidth / view.img.width;
+            delete view.errors;
             view.geo = { x: geo.x * k, y: geo.y * k, dx: geo.dx * k, dy: geo.dy * k };
           } else {
             const f = fit(),
@@ -1554,12 +1753,30 @@
           points = framePoints(0);
           showView(active);
         } else warp();
+        checkPicture();
+        // Manuelle Werte behalten. Bei doppelten Symbolen hat die klarere Flagge Vorrang.
+        const taken = new Set(items.map((i) => i.setting?.id));
+        const settings = new Map();
+        let heroes = 0;
+        for (const r of readings.sort((a,b) => b.score-a.score)) {
+          const flag = r.key === "EmptyHeroFlag";
+          if (flag && taken.has(r.value)) continue;
+          const value = flag ? {id:r.value,level:heroMax[r.value]} : r.value;
+          if (!validSetting(r.key,value)) continue;
+          if (flag) { taken.add(r.value); heroes++; }
+          settings.set(r.x + "," + r.y,value);
+        }
+        const applyReading = (i) => {
+          const value = settings.get(i.x + "," + i.y);
+          return value !== undefined && i.setting === undefined ? {...i,setting:value} : i;
+        };
         const plain = ({ key, level, x, y, variant }) =>
-            variant ? { key, level, x, y, variant } : { key, level, x, y },
+            applyReading(variant ? { key, level, x, y, variant } : { key, level, x, y }),
           safe = found.filter((i) => i.sure).map(plain),
           unsure = found.filter((i) => !i.sure).map(plain),
           number = (test) => safe.filter((i) => test(palette[i.key].group)).length;
-        if (safe.length) change(items.concat(safe));
+        const updated = items.map(applyReading);
+        if (safe.length || updated.some((i,k) => i !== items[k])) change(updated.concat(safe));
         if (unsure.length) {
           finding = guessing = true;
           proposals = unsure;
@@ -1573,15 +1790,23 @@
           .map(([k, count]) => (count > 1 ? count + " × " : "") + (labels[k] || k));
         const crooked = grids.filter((g) => !g.ok).length;
         status(
-          "Erkannt: " +
+          (grids.length === 4 && library.forest?.length >= 3
+            ? "Klassifikator aktiv. " : "Vorlagenvergleich. ") +
+          "Automatisch gesetzt: " +
             number((g) => g !== "wall" && g !== "trap") +
             " Gebäude, " +
             number((g) => g === "wall") +
             " Mauern, " +
             number((g) => g === "trap") +
             " Fallen. " +
+            (settings.size ? heroes + " Helden und " + (settings.size-heroes) +
+              " Richtungen erkannt. " : "") +
+            (heroes ? "Heldenlevel auf Maximum vorbelegt, bitte prüfen. " : "") +
             (unsure.length
-              ? unsure.length + " unsichere in Gelb: Klick übernimmt, Rechtsklick verwirft. "
+              ? unsure.length + " Vorschläge in Gelb (Mauern " +
+                unsure.filter((i) => i.key === "Wall").length + ", Fallen " +
+                unsure.filter((i) => palette[i.key].group === "trap").length +
+                "). Klick übernimmt, Rechtsklick verwirft. "
               : "") +
             (crooked
               ? "Achtung, bei " + crooked + " Bild(ern) ließ sich das Raster nicht sicher ausrichten. "
@@ -1592,6 +1817,7 @@
         );
       } catch (err) {
         status("Erkennung fehlgeschlagen · " + err.message);
+        if (webPhotos.has(photo)) $("webstatus").textContent = err.message;
       }
       draw();
     };
@@ -1605,11 +1831,23 @@
       draw();
     };
     $("teach").onclick = async () => {
+      if (guessing && proposals.length) {
+        status("Vor dem Lernen die gelben Vorschläge übernehmen oder verwerfen.");
+        return;
+      }
       clearMatches();
+      const previous = library;
       const name = $("name").value.trim() || "Basis",
         sources = (library?.sources || []).filter((s) => s !== name).concat(name);
       try {
-        const result = await runVision({ kind: "learn", shots: captures(), items });
+        const shots = captures();
+        const complete = shots.length === 4 && Object.keys(reference)
+          .filter((key) => key === "Wall" || palette[key].group === "trap")
+          .every((key) => items.filter((it) => it.key === key).length === reference[key]);
+        const before = items, source = photo;
+        const result = await runVision({ kind: "learn", shots, items, complete });
+        if (items !== before || source !== photo)
+          throw Error("Basis wurde während des Lernens geändert. Bitte erneut lernen.");
         library = { ...result.library, sources };
         saveFile(
           "vorlagen.js",
@@ -1619,7 +1857,13 @@
             ";\n",
           "text/javascript",
         );
-        status("Gelernt. vorlagen.js in den Ordner drafts legen, dann gilt es dauerhaft.");
+        const added = (key) => library[key].length - (previous?.[key]?.length || 0);
+        status("Neu aus " + name + ": " + added("objects") + " Objektansichten, " +
+          added("caps") + " Maueroberseiten, " + added("cells") +
+          " Feldmuster. " + (complete
+            ? "Klassifikator aktualisiert (" + library.forest.length + " Basen). "
+            : "Nur Vorlagen gelernt. Für das Training fehlen Ansichten oder die RH19-Anzahl an Mauern und Fallen stimmt nicht. ") +
+          "Für den nächsten Start drafts/vorlagen.js ersetzen.");
       } catch (err) {
         status("Lernen fehlgeschlagen · " + err.message);
       }
@@ -1639,7 +1883,16 @@
     };
     $("objects").oninput = draw;
     $("autogrid").onclick = () => {
-      const g = gridOf(photo);
+      const grid = gridOf(photo);
+      if (grid) applyGrid(grid);
+      else {
+        const estimated = estimatedGrid(photo);
+        if (estimated) webPhotos.set(photo, {...webPhotos.get(photo), estimated:true, manual:false});
+        applyGrid(estimated);
+      }
+      checkPicture();
+    };
+    function applyGrid(g) {
       if (!g) {
         status("Raster nicht gefunden. Bitte die vier Ecken anklicken.");
         return;
@@ -1660,7 +1913,7 @@
       hover = null;
       status("Raster gefunden. Jetzt „Basis erkennen“ klicken.");
       draw();
-    };
+    }
     $("lava").onclick = () => {
       const f = fit();
       points = [
@@ -1683,7 +1936,53 @@
       draw();
     };
 
+    for (const control of document.querySelectorAll("[data-shift]")) {
+      control.onclick = () => {
+        if (busy || calibrating || !photo || views.length || matches || picking || (finding && !guessing)) return;
+        let [dx,dy] = control.dataset.shift.split(",").map(Number);
+        for (let i=0; i<turns; i++) [dx,dy] = [-dy,dx];
+        const move = list => list.map(o => ({...o, x:o.x+dx, y:o.y+dy}));
+        const moved = move(items), pending = move(proposals);
+        try {
+          check(moved.concat(pending));
+          const [a,b,,d] = points;
+          const sx = (dx*(b.x-a.x)+dy*(d.x-a.x))/N;
+          const sy = (dx*(b.y-a.y)+dy*(d.y-a.y))/N;
+          const next = points.map(p => ({x:p.x-sx, y:p.y-sy}));
+          if (next.some(p => p.x<0 || p.y<0 || p.x>S || p.y>S)) throw Error("Bildrand erreicht.");
+          warp(photo,next);
+          points = next;
+          items = moved;
+          proposals = pending;
+          const shiftStates = states => {
+            const result = [];
+            for (const state of states) {
+              const translated = move(state);
+              try { check(translated); result.push(translated); } catch { /* außerhalb des Rasters */ }
+            }
+            return result;
+          };
+          historyBack = shiftStates(historyBack);
+          future = shiftStates(future);
+          dirty = true;
+          checkPicture();
+          status("Bild und Objekte um ein Feld verschoben. Gegenrichtung macht den Schritt rückgängig.");
+          draw();
+        } catch (error) { status("Keine Verschiebung möglich. " + error.message); }
+      };
+    }
+
     function draw() {
+      const source = webPhotos.get(photo);
+      $("shiftgrid").hidden = !source || calibrating || !!views.length || busy || picking || (finding && !guessing);
+      $("originpage").hidden = !source?.url;
+      $("wallpreview").hidden = !source?.second;
+      if (source?.url) $("originpage").href = source.url;
+      if (source?.second && $("secondphoto") !== source.second) {
+        source.second.id = "secondphoto";
+        source.second.alt = "Zweite Aufnahme der verlinkten Basis";
+        $("secondphoto").replaceWith(source.second);
+      }
       $("left").disabled = calibrating;
       ctx.save();
       try {
@@ -1812,7 +2111,8 @@
           );
           if (h > 40) {
             ctx.font = "16px system-ui";
-            ctx.fillText("L" + i.level, x + w / 2, y + h / 2 + 18);
+            if (i.key !== "EmptyHeroFlag" || i.setting?.level)
+              ctx.fillText("L" + (i.setting?.level || i.level), x + w / 2, y + h / 2 + 18);
           }
           ctx.restore();
         }
@@ -1890,10 +2190,10 @@
           (palette[tool]?.h || 1) * T,
         );
     }
-    function fit() {
-      const scale = S / Math.max(photo.width, photo.height),
-        w = photo.width * scale,
-        h = photo.height * scale;
+    function fit(img = photo) {
+      const scale = S / Math.max(img.width, img.height),
+        w = img.width * scale,
+        h = img.height * scale;
       return { x: (S - w) / 2, y: (S - h) / 2, w, h };
     }
     // Project a unit square onto four source corners, sampling the screenshot backwards.
@@ -1917,7 +2217,7 @@
       const source = document.createElement("canvas");
       source.width = source.height = S;
       const sc = source.getContext("2d"),
-        f = fit();
+        f = fit(input);
       sc.drawImage(input, f.x, f.y, f.w, f.h);
       const pixels = sc.getImageData(0, 0, S, S).data,
         out = sc.createImageData(S, S);
@@ -1987,7 +2287,10 @@
           try {
             warp();
             syncViews([]);
+            const source = webPhotos.get(photo);
+            if (source) { source.manual = true; source.estimated = false; }
             calibrating = false;
+            checkPicture();
             dirty = true;
             status(
               "Raster ausgerichtet. Prüfe die Mauern an allen vier Seiten.",
@@ -2163,6 +2466,11 @@
           throw Error("Zuerst die vier Ecken setzen oder abbrechen.");
         check(items, !draft);
         const name = $("name").value.trim() || "RH19";
+        if (kind === "base" && webPhotos.has(photo) &&
+            (checkPicture() || proposals.length || Object.entries(reference).some(([k,n]) =>
+              items.filter(i => i.key === k).length !== n)) &&
+            !confirm(checkPicture() + " Bitte Bestand und offene Vorschläge prüfen. Der KI-Export enthält nur gesetzte Objekte. Trotzdem exportieren?"))
+          return;
         const doc = {
           format: FORMAT,
           version: 1,
@@ -2182,6 +2490,13 @@
               format: "coc-ai-draft",
               layout: doc,
               photo: photo?.src || null,
+              layoutId: layoutId || undefined,
+              mobile: webPhotos.get(photo)?.mobile,
+              estimated: webPhotos.get(photo)?.estimated,
+              source: webPhotos.get(photo)?.url,
+              manualGrid: webPhotos.get(photo)?.manual,
+              secondPhoto: webPhotos.get(photo)?.second?.src,
+              suggestions: guessing && proposals.length ? proposals : undefined,
               points,
               turns,
               series: views.length
@@ -2201,8 +2516,13 @@
                 defense: defenseSpec(),
               }
             : doc;
-        const ending = { draft: ".draft", base: ".base", layout: "" }[kind];
-        saveJson(name + ending + ".json", obj);
+        let filename = name + (draft ? ".draft.json" : ".layout.json");
+        if (kind === "base") {
+          const stem = name.replace(/(?:\.(?:base|layout|draft))?\.json$/i, "");
+          const number = stem.match(/(?:^|bas(?:e|is)[\s_-]*)(\d+)\b/i);
+          filename = (number ? "Base" + number[1] : stem) + ".json";
+        }
+        saveJson(filename, obj);
         if (
           draft ||
           (!photo &&
@@ -2268,7 +2588,17 @@
           return value === undefined ? i : withSetting(i, value);
         });
       check(next);
+      const pending = draft && obj.suggestions !== undefined ? obj.suggestions : [];
+      if (!Array.isArray(pending)) throw Error("Ungültige Vorschläge");
+      if (pending.length) check(next.concat(pending));
       const img = draft && obj.photo ? await image(obj.photo) : null;
+      if (img && (validSource(obj.source) || obj.estimated === true || validLayoutId(obj.layoutId)))
+        webPhotos.set(img, {
+          mobile:obj.mobile === true,
+          url:validSource(obj.source) ? obj.source : null,
+          estimated:obj.estimated === true, manual:obj.manualGrid === true,
+          second:obj.secondPhoto ? await image(obj.secondPhoto) : null,
+        });
       if (
         img &&
         (!Array.isArray(obj.points) ||
@@ -2285,11 +2615,11 @@
       if (draft && obj.series !== undefined) {
         if (!img || !Array.isArray(obj.series) || obj.series.length > 3)
           throw Error("Ungültige Bildserie");
-        frames.push({ n: 0, img: frameCheck(img) });
+        frames.push({ n: 0, img: frameCheck(img, obj.mobile === true) });
         for (const { n, src } of obj.series) {
           if (![1, 2, 3].includes(n) || frames.some((v) => v.n === n))
             throw Error("Ungültiger Winkel");
-          frames.push({ n, img: frameCheck(await image(src)) });
+          frames.push({ n, img: frameCheck(await image(src), obj.mobile === true) });
         }
         // Nachgezogene Raster gibt es erst seit der Erkennung, ältere Entwürfe haben keine
         for (const { n, geo } of obj.grids || []) {
@@ -2314,20 +2644,37 @@
       clearMatches();
       future = [];
       dirty = calibrating = false;
+      const sourceId = draft ? obj.layoutId : obj.resolution?.status === "resolved" ? obj.input?.normalized_identifier : null;
+      layoutId = validLayoutId(sourceId) ? sourceId : null;
+      window.resetPendingLink?.();
+      showGame(layoutId);
+      syncViews(frames);
+      checkPicture();
+      $("webstatus").textContent = webPhotos.has(img)
+        ? "Gespeicherten Web-Entwurf geladen. Bitte alle Platzierungen prüfen."
+        : $("webstatus").defaultHint;
       hover = drag = null;
       $("name").value = String(doc.name || name).slice(0, 64);
       status(doc.village ? "Fehlende Level auf RH19-Maximum gesetzt." : "");
-      syncViews(frames);
       choose(hall);
       if (frames.length)
         showView(frames.some((v) => v.n === obj.active) ? obj.active : 0);
+      if (pending.length) {
+        proposals = pending;
+        finding = guessing = true;
+        status(pending.length + " offene Vorschläge in Gelb. Klick übernimmt, Rechtsklick verwirft.");
+        draw();
+      }
+      return true;
     }
     $("json").onchange = async (e) => {
       const f = e.target.files[0];
       if (!f) return;
       e.target.value = "";
       try {
-        await load(JSON.parse(await f.text()), f.name.replace(/\.json$/i, ""));
+        const data = JSON.parse(await f.text());
+        if (data.format === "coc-ai-capture") await window.importCapture(parseCapture(data));
+        else await load(data, f.name.replace(/\.json$/i, ""));
       } catch (err) {
         status("Import fehlgeschlagen · " + err.message);
       }
@@ -2350,4 +2697,5 @@
     };
     choose(hall);
   </script>
+  <script src="link-import.js"></script>
 </html>

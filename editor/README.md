@@ -1,5 +1,35 @@
 # RH19-Layout-Editor
 
+### Vom iPad importieren
+
+Die [Anleitung zu Layout Bridge](../iPad/README.md) beschreibt die Einrichtung und den AirDrop-Export. Eine Datei mit der Endung `.coccapture.json` über **JSON öffnen** laden. Ohne Bilder löst der Editor die ID wie einen eingefügten Link auf. Bei einer Bildserie startet er die lokale Erkennung. Die Drehungen müssen im Spiel im Uhrzeigersinn aufgenommen sein. Gelbe Vorschläge bleiben beim Wechsel der Ansicht erhalten.
+
+Für aufgelöste Datensätze im Format der Engine-Beispiele im Projektordner `python3 editor/import_resolved.py /Pfad/zum/Ordner` verwenden. Der Import lässt vorhandene Einträge unverändert und meldet Konflikte.
+
+### Basis per Link
+
+Auf dem Mac im Finder **Layout-Editor.command** doppelt anklicken. Alternativ im Projektordner `python3 editor/server.py --open` ausführen. Python 3 und curl müssen verfügbar sein. Der Server lauscht nur auf diesem Rechner. Das Terminal bis zum Ende der Bearbeitung offen lassen und danach mit Strg+C beenden.
+
+1. Einen RH19-OpenLayout-Link von Supercell in **Basis per Link** einfügen oder im Katalog eine Basis auswählen. Dann **Link laden** wählen. Auch einzelne RH19-Seiten von clashofclans-layouts.com oder clash-bases.com und die direkten RH19-Bildlinks von clash-bases.com werden unterstützt.
+2. **Exakter ID-Treffer** bedeutet, dass die Koordinaten aus einer lokalen, bereits aufgelösten JSON-Datei stammen. Fehlende Level werden mit dem Maximum belegt. Verteidigungsrichtungen, Helden und Clanburg separat prüfen.
+3. **Bildimport** lädt das Originalbild und startet die Erkennung mit den privaten Vorlagen aus `drafts/vorlagen.js`. Eine passende zweite Aufnahme kann als Maueransicht dienen. Ohne Mauerbild bewertet der Editor die Felder mit Vorlagen und, falls vorhanden, dem mitgelieferten Klassifikator. Gelbe Vorschläge bleiben ungeprüft.
+4. **Unbekannte ID** lässt den bisherigen Entwurf unverändert. Über **In Clash öffnen** kannst du den Link auf einem Gerät mit dem Spiel öffnen. Ein passendes Bild per ⌘V oder Strg+V einfügen und die Zuordnung bestätigen. Auch ohne Link ist das Einfügen von Bildern möglich.
+5. **Entwurf sichern** behält die bekannte Layout-ID, Quelladresse, Bilder und offene Vorschläge. Erst die geprüfte Basis für die KI exportieren. Neue Basen müssen separat einer Trainings-, Validierungs- oder Testgruppe zugeordnet werden.
+
+#### Was der Editor mit der ID macht
+
+Der lokale Server vergleicht die vollständige ID einschließlich Groß- und Kleinschreibung mit den aufgelösten RH19-Datensätzen in `drafts/resolved/` und im Nachbarprojekt `../clash-battle-engine/examples/villages/`. Erwartet werden JSON-Dateien mit `input.normalized_identifier`, `resolution.status` gleich `resolved` und `village.layout.objects` im Format der Engine. Die mitgelieferten Beispiele entsprechen den Katalogeinträgen **Verteidigung 10** und **Krieg 1**. Es findet keine Anmeldung am Spiel statt. Ein Treffer bestätigt die gespeicherte Zuordnung, die aktuelle Gültigkeit im Spiel bleibt unbekannt.
+
+Ohne lokalen Datensatz sucht der Server die ID in `drafts/open-layout-index.json`. Er lädt nur die zugehörige öffentliche Seite und prüft dort vor dem Bildabruf erneut die ID. Unbekannte IDs werden an keinen Suchdienst übermittelt. Der Index gehört zum lokalen Arbeitsbestand und wird von Git ignoriert. Im Projektordner lässt er sich mit `python3 editor/update_index.py` aus den öffentlichen RH19-Seiten von clashofclans-layouts.com neu aufbauen. Das Skript liest die Einträge nacheinander und lädt keine Basisbilder. Der ältere Import von clash-bases.com verwendet weiterhin die URL der jeweiligen Basisseite.
+
+#### Bildqualität und fehlende Ecken
+
+Bei unklaren Bodengrenzen schätzt der Editor die Kachelgröße aus wiederkehrenden Kontrasten entlang beider Diagonalen. Bei lokalen Einzelbildern dafür **Raster automatisch finden** wählen. Im Linkimport wird der Vorschlag an Gebäuden geprüft. Fehlen genügend passende Gebäude, übernimmt der Editor keine automatischen Platzierungen. Ein geschätztes Raster kann trotz passendem Kachelabstand um ganze Felder verschoben sein. **Versatz um ganze Felder korrigieren** bewegt Bild, Objekte und offene Vorschläge gemeinsam. Falls ein Objekt über den Rand reichen würde, wird die Bewegung abgelehnt. Die Gegenrichtung macht den Schritt rückgängig.
+
+Die Warnung vor Beschnitt zählt Feldmitten außerhalb des Bildes. Sie sagt nichts über verdeckte Objekte oder die Richtigkeit von Positionen aus. Niedrige Auflösung wird über die geschätzte Kachelbreite erkannt. Bei verdeckten oder fehlenden Bildteilen möglichst eine vollständige Aufnahme ergänzen. Ungeprüfte Entwürfe weder zum Lernen der Vorlagen noch direkt für das Strategietraining verwenden.
+
+### Lokale Dateien
+
 [index.html](index.html) herunterladen und im Browser öffnen. Die HTML-Datei läuft offline ohne Installation. Im Codespace alternativ im Projektverzeichnis `python3 -m http.server 8789 --directory editor` starten und den privaten Port 8789 öffnen.
 
 1. **Screenshot laden** und die vier äußeren Ecken des bebaubaren Rasters oben, rechts, unten und links anklicken. Alle Ecken müssen sichtbar sein. Die Korrektur richtet den Boden aus. Gebäudedächer können durch die Perspektive versetzt erscheinen.

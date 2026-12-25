@@ -48,7 +48,7 @@ function createVision() {
 
   // geo beschreibt das Raster im Screenshot: x,y = obere Ecke, dx,dy = halbe Kachel in Pixeln.
   // Rückgabe: drei Farbwerte je Pixel, -1 bedeutet "liegt außerhalb des Screenshots".
-  function normalise({ rgba, width, height }, geo) {
+  function normalise({ rgba, width, height }, geo, gallery = false) {
     const out = new Float32Array(W * H * 3).fill(-1),
       kx = geo.dx / TX,
       ky = geo.dy / TY,
@@ -107,6 +107,11 @@ function createVision() {
     if (!top) throw Error("Das Raster liegt außerhalb des Bildes.");
     const ground = top.slice(1).map((v) => Math.max(1, v / top[0])),
       gain = GROUND.map((v, c) => v / ground[c]);
+    // On bright sand the global gain darkens every building as if it were grass.
+    if (gallery && ground[0] > 170 && ground[0] > ground[1] && ground[1] > ground[2]) {
+      for (let i = 0; i < out.length; i++) if (out[i] >= 0) out[i] *= 0.9;
+      return out;
+    }
     if (Math.max(...gain) < 1.3 * Math.min(...gain)) {
       // Gewohnte Landschaft, nur heller oder dunkler
       for (let o = 0; o < out.length; o += 3)
@@ -355,8 +360,147 @@ function createVision() {
     }
     return cells;
   }
-  function learn(views, items, palette) {
+  // Kleine Muster der Maueroberseite. Anders als bei ganzen Feldern stören
+  // die Verbindungen und Schatten der Nachbarfelder hier kaum.
+  function cap({px, n}, x, y) {
+    const [u, v] = centre(...rotate(x, y, 1, n), 1);
+    const values = [];
+    for (let dy = -18; dy <= -6; dy += 3)
+      for (let dx = -6; dx <= 6; dx += 3)
+        for (let c = 0; c < 3; c++) {
+          const i = 3 * ((v + dy) * W + u + dx) + c;
+          if (px[i] < 0) return null;
+          values.push(Math.round((px[i] + px[i-3] + px[i+3] + px[i-3*W] + px[i+3*W]) / 5));
+        }
+    return values;
+  }
+  function distance(a, b, limit = Infinity) {
+    let d = 0;
+    for (let j = 0; j < a.length && d < limit; j++) d += (a[j] - b[j]) ** 2;
+    return d;
+  }
+  function mergeCaps(old = [], fresh = []) {
+    const refs = old.slice();
+    for (const sample of fresh) {
+      if (refs.length >= 512) break;
+      const limit = 10 ** 2 * sample.length;
+      if (!refs.some((ref) => distance(sample, ref, limit) < limit)) refs.push(sample);
+    }
+    return refs;
+  }
+  function learnCaps(views, items) {
+    const samples = [];
+    for (const {key, x, y} of items) {
+      if (key !== "Wall") continue;
+      const looks = views.map((view) => cap(view, x, y)).filter(Boolean);
+      // Nur in mehreren Drehungen ähnliche Ausschnitte lernen.
+      for (const a of looks)
+        if (looks.some((b) => a !== b && distance(a,b) < 18 ** 2 * a.length)) samples.push(a);
+    }
+    return mergeCaps([], samples);
+  }
+  // Eine Gruppe Entscheidungsbäume pro korrigierter Basis. Merkmale enthalten
+  // nur lokale Bildwerte, keine Koordinaten oder Basisnamen.
+  const classes = ["", "Wall", "Bomb", "Spring Trap", "Air Bomb", "Seeking Air Mine",
+    "Skeleton Trap", "Tornado Trap", "Giant Bomb", "Giga Bomb"];
+  function features(view, x, y, size) {
+    const [u,v] = centre(...rotate(x, y, size, view.n), size);
+    const a = new Uint8ClampedArray(7 * 7 * 5);
+    let j = 0;
+    for (let dy = -5; dy <= 1; dy++)
+      for (let dx = -3; dx <= 3; dx++) {
+        const i = 3 * ((v + 4 * dy * size) * W + u + 4 * dx * size);
+        const px = view.px;
+        for (let c = i; c < i + 3; c++)
+          a[j++] = (px[c] + px[c-3] + px[c+3] + px[c-3*W] + px[c+3*W]) / 5;
+        a[j] = 128 + a[j-3] - a[j-2];
+        a[j+1] = 128 + a[j-2] - a[j-1];
+        j += 2;
+      }
+    return a;
+  }
+
+  function trainTiles(views, items, palette) {
+    if (views.length !== 4) return null;
+    // Dieselbe Bildserie erneut zu lernen ersetzt ihre Bäume.
+    let hash = 2166136261;
+    for (const {px} of [...views].sort((a,b) => a.n-b.n))
+      for (let i=0; i<px.length; i+=997)
+        hash = Math.imul(hash ^ Math.round(px[i]), 16777619);
+    let seed = 42;
+    const random = (n) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return Math.floor(n * seed / 4294967296);
+    };
+    function fit(size) {
+      const tiles = new Uint8Array(N*N);
+      for (const it of items) {
+        const id = classes.indexOf(it.key);
+        if (id > 0 && palette[it.key].w === size) tiles[it.x + N*it.y] = id;
+      }
+      const rows = [];
+      for (let x=0; x<=N-size; x++)
+        for (let y=0; y<=N-size; y++)
+          for (const view of views)
+            rows.push({a: features(view,x,y,size), label: tiles[x+N*y]});
+      // Zufällige Merkmale, Trennwert mit größtem Gini-Gewinn.
+      function grow(set, depth) {
+        const totals = new Float64Array(classes.length);
+        for (const row of set) totals[row.label]++;
+        const winner = totals.indexOf(Math.max(...totals));
+        if (totals[winner] === set.length || depth === 16 || set.length < 3) return winner;
+        let best = -1, feature, split;
+        for (let trial=0; trial<32; trial++) {
+          const f = random(set[0].a.length);
+          const cut = set[random(set.length)].a[f];
+          const left = new Float64Array(classes.length);
+          let n = 0;
+          for (const row of set)
+            if (row.a[f] <= cut) { left[row.label]++; n++; }
+          if (n === set.length) continue;
+          let gain = 0;
+          for (let k=0; k<left.length; k++)
+            gain += left[k]**2 / n + (totals[k]-left[k])**2 / (set.length-n);
+          if (gain > best) { best=gain; feature=f; split=cut; }
+        }
+        if (best < 0) return winner;
+        const lo=[], hi=[];
+        for (const row of set) (row.a[feature] <= split ? lo : hi).push(row);
+        return [feature,split,grow(lo,depth+1),grow(hi,depth+1)];
+      }
+      return Array.from({length: 12}, () => {
+        const sample = [];
+        for (const row of rows) {
+          if (row.label > 1) {
+            for (let n=0; n<5; n++) sample.push(row);
+          } else if (random(row.label ? 3 : 6) === 0) sample.push(row);
+        }
+        return grow(sample,0);
+      });
+    }
+    return {id: hash >>> 0, small: fit(1), large: fit(2)};
+  }
+
+  function predictTiles(views, trees, size, x, y) {
+    const votes = classes.map(() => []);
+    for (const view of views) {
+      const a = features(view,x,y,size), counts = new Uint16Array(classes.length);
+      for (let node of trees) {
+        while (Array.isArray(node)) node = node[a[node[0]] <= node[1] ? 2 : 3];
+        counts[node]++;
+      }
+      counts.forEach((v,k) => votes[k].push(v / trees.length));
+    }
+    return votes.map((scores) => {
+      scores.sort((a,b) => b-a);
+      return scores.length === 1 ? scores[0] : (scores[0]+scores[1])/2;
+    });
+  }
+
+  function learn(views, items, palette, complete = false) {
     return {
+      forest: complete ? [trainTiles(views, items, palette)].filter(Boolean) : [],
+      caps: learnCaps(views, items),
       objects: learnObjects(views, items, palette),
       // Aus einem einzigen Bild lernen wir keine Mauern: zu viele stehen halb verdeckt
       cells: views.length > 1 ? learnCells(views, items, palette) : [],
@@ -380,6 +524,9 @@ function createVision() {
       );
     };
     return {
+      forest: [...new Map([...(library.forest || []), ...(extra.forest || [])]
+        .map((group) => [group.id,group])).values()].slice(-32),
+      caps: mergeCaps(library.caps, extra.caps),
       objects: add(
         library.objects,
         extra.objects,
@@ -519,16 +666,66 @@ function createVision() {
     return { x, y, dx, dy };
   }
 
+  // Bei abgeschnittenen Bildrändern bleibt der Abstand der Kacheln messbar.
+  // Kontrast auf beide Diagonalen projizieren und die gemeinsame Periode suchen.
+  // Die absolute Position ist nur eine Schätzung, ein ganzer Kachelversatz ist möglich.
+  function periodicGrid({width:w, height:h, rgba}) {
+    if (w < 700 || h < 360 || w/h < 1.15 || w/h > 2.8) return null;
+    const center = w+h, a = new Float64Array(2*center), b = a.slice();
+    let mass = 0;
+    for (let y=2; y<h-2; y++)
+      for (let x=Math.round(w*.15); x<w*.85; x++) {
+        const i = 4*(x+y*w), d = Math.abs(rgba[i+4]-rgba[i-4])+Math.abs(rgba[i+4*w]-rgba[i-4*w]);
+        const u = (x-w/2)*.75, v = y-h/2;
+        a[center+Math.round(v+u)] += d;
+        b[center+Math.round(v-u)] += d;
+        mass += d;
+      }
+    if (mass < w*h*2) return null;
+    let peak = 0, dx = 0;
+    for (let half=w/140; half<w/82; half+=w/90000) {
+      let ac=0, as=0, bc=0, bs=0;
+      const freq = 2*Math.PI/(1.5*half);
+      for (let j=0; j<a.length; j++) {
+        if (!a[j] && !b[j]) continue;
+        const c = Math.cos(freq*j), s = Math.sin(freq*j);
+        ac+=a[j]*c; as+=a[j]*s; bc+=b[j]*c; bs+=b[j]*s;
+      }
+      const strength = (Math.hypot(ac,as)+Math.hypot(bc,bs))/mass;
+      if (strength > peak) { peak = strength; dx = half; }
+    }
+    if (peak < .018) return null;
+    const dy = dx*.75;
+    return {x:w*.498, y:h*.48-N*dy, dx, dy};
+  }
+
+  function coverage({width,height}, {x,y,dx,dy}) {
+    const edges = [];
+    if (y < 0) edges.push("oben");
+    if (x + N*dx > width) edges.push("rechts");
+    if (y + 2*N*dy > height) edges.push("unten");
+    if (x - N*dx < 0) edges.push("links");
+    let missing=0;
+    for (let i=0;i<N;i++) for (let j=0;j<N;j++) {
+      const u=x+(i-j)*dx, v=y+(i+j+1)*dy;
+      if (u<0 || u>=width || v<0 || v>=height) missing++;
+    }
+    return {edges, missing, small:dx<10};
+  }
+
   // Raster nachziehen. Zoom oder Ausschnitt weichen oft um ein paar Pixel ab. Wir suchen sichere
   // Treffer auch leicht versetzt und rechnen aus den Versätzen Maßstab und Verschiebung aus.
-  function refine(image, geo, library) {
+  function refine(image, geo, library, gallery = false) {
     const objects = library.objects.filter((t) => !t.trap && t.size > 1 && t.weight.length > 600);
-    let px = normalise(image, geo);
+    let px = normalise(image, geo, gallery);
     let wide = false; // Erst nur nah suchen. Passt das Raster schon, ist das nach Sekunden fertig.
     for (let round = 0; round < 6; round++) {
-      const shifts = wide ? [-9, -6, -3, 0, 3, 6, 9] : [0],
+      const shifts = wide ? (gallery ? [-12,-8,-4,0,4,8,12] : [-9,-6,-3,0,3,6,9]) : [0],
         rough = [];
-      for (const t of objects)
+      for (const t of objects.filter(t => !(wide && gallery) ||
+          ["Blacksmith","Army Camp","Super Wizard Tower","Barracks","Elixir Collector",
+           "Spiky Tower","Firecracker Tower","Firespitter","Dark Barracks","Crafting Station",
+           "Revenge Tower","Multi Gear Tower","Multi Archer Tower","Hero Hall"].includes(t.key)))
         for (let x = 0; x <= N - t.size; x++)
           for (let y = 0; y <= N - t.size; y++)
             for (const du of shifts)
@@ -548,9 +745,9 @@ function createVision() {
             const s = score(r.t, px, r.x, r.y, 3, du, dv);
             if (s > best.s) best = { s, du, dv };
           }
-        if (best.s > 0.75) hits.push({ x: r.x, y: r.y, size: r.t.size, ...best });
+        if (best.s > (gallery ? 0.68 : 0.75)) hits.push({ x: r.x, y: r.y, size: r.t.size, ...best });
       }
-      if (hits.length < (wide ? 8 : 25)) {
+      if (hits.length < (wide ? 8 : gallery ? 14 : 25)) {
         // Zu wenig Treffer in der Nähe: einmal in weitem Umkreis suchen
         if (wide || round > 3) return { geo, px, hits: hits.length, ok: false };
         wide = true;
@@ -595,7 +792,7 @@ function createVision() {
         dy: geo.dy * (1 + f.scale),
       };
       const moved = Math.hypot(f.du, f.dv) + Math.abs(f.scale) * N * TX;
-      if (moved > 0.3) px = normalise(image, geo);
+      if (moved > 0.3) px = normalise(image, geo, gallery);
       if (moved < 0.8) return { geo, px, hits: inliers.length, ok: true };
     }
     return { geo, px, hits: 0, ok: false };
@@ -603,10 +800,83 @@ function createVision() {
 
   // limits: Höchstzahl je Typ. fixed: schon gesetzte Objekte, sie bleiben unberührt.
   // Rückgabe: [{key, level, x, y, score, sure}]. sure = false sind Vorschläge zum Prüfen.
-  function recognise(views, library, palette, limits, fixed = [], progress = () => {}) {
+  // Die Kamera dreht die Blickrichtung je Bild um zwei Achtelschritte.
+  // Flaggen zeigen ihr Symbol in allen Ansichten frontal.
+  function readDefense(views, item, model, directions) {
+    const spec = model?.[item.key];
+    if (!spec || !views.length) return null;
+    const { names, points, colors } = spec;
+    const flag = item.key === "EmptyHeroFlag", size = item.key === "Firespitter" ? 3 : 2;
+    const scores = names.map(() => []);
+    for (const {px,n,ok} of views) {
+      if (ok === false) continue;
+      const [u,v] = centre(...rotate(item.x,item.y,size,n),size);
+      const hits = new Float64Array(names.length);
+      let total = 0;
+      for (let j=0; j<points.length; j++) {
+        const [dx,dy,w] = points[j], i=3*((v+dy)*W+u+dx);
+        if (px[i] < 0) continue;
+        total += w;
+        for (let t=0; t<names.length; t++) {
+          const rgb = colors[t], p=3*j;
+          const d = (Math.abs(px[i]-8*rgb[p]) + Math.abs(px[i+1]-8*rgb[p+1]) +
+            Math.abs(px[i+2]-8*rgb[p+2])) / 3;
+          hits[t] += w * Math.min(1,Math.max(0,(58-d)/46));
+        }
+      }
+      if (!total) continue;
+      names.forEach((name,k) => {
+        const angle = (directions.indexOf(name) + 2*n) % 8;
+        scores[k].push(hits[flag ? k : names.indexOf(directions[angle])] / total);
+      });
+    }
+    if (!scores[0].length) return null;
+    const ranked = names.map((value,k) => {
+      const row = scores[k].sort((a,b) => b-a);
+      if (row.length >= 3) row.pop();
+      return {value, score: row.reduce((a,b) => a+b,0)/row.length};
+    }).sort((a,b) => b.score-a.score);
+    const best = ranked[0];
+    const cutoff = views.length === 1 ? 0.86 : flag ? 0.78 : 0.74;
+    return best.score >= cutoff && best.score-ranked[1].score >= 0.09 ? best : null;
+  }
+
+  // A second gallery picture can be a wall-only view, a different angle or
+  // an unrelated screenshot. Use it only on a matching, light, cleared field.
+  function wallLayer(main, other, geo) {
+    const {width, height, rgba} = other;
+    if (width !== main.width || height !== main.height || geo.dx < 8) return null;
+    const mask = new Float32Array(N*N);
+    let occupied = 0, shared = 0, bare = 0, changed = 0;
+    for (let x = 0; x < N; x++) for (let y = 0; y < N; y++) {
+      const u = Math.round(geo.x + geo.dx*(x-y)), v = Math.round(geo.y + geo.dy*(x+y+1));
+      let dark = 0, gold = 0, same = 0;
+      for (let j = -13; j <= 2; j++) for (let i = -4; i <= 4; i++) {
+        const a = u + Math.round(i*geo.dx/14), b = v + Math.round(j*geo.dy/10.5);
+        if (a < 0 || a >= width || b < 0 || b >= height) return null;
+        const k = 4*(a+b*width);
+        if (j >= -2 && rgba[k] < 145 && rgba[k+1] < 145) dark++;
+        if (rgba[k]-rgba[k+2] > 100 || rgba[k+1]-rgba[k+2] > 78) gold++;
+        if (colourDistance(rgba, k, main.rgba, k) < 22) same++;
+      }
+      const evidence = Math.max(dark, 2*gold);
+      if (evidence >= 9) mask[x+N*y] = evidence;
+      if (evidence >= 16) {
+        occupied++;
+        if (same > 65) shared++;
+      } else if (evidence <= 3) {
+        bare++;
+        if (same < 55) changed++;
+      }
+    }
+    return occupied >= 260 && occupied <= 400 && shared > occupied*0.55 &&
+      bare > 1200 && changed > 350 ? mask : null;
+  }
+
+  function recognise(views, library, palette, limits, fixed = [], progress = () => {}, defense = null, mask = null) {
     const SURE = 0.7, // darunter nur ein gelber Vorschlag
       LIKELY = 0.6, // ab hier bekommt ein Gebäude seinen Platz noch vor den Mauern
-      MAYBE = 0.5,
+      MAYBE = mask ? 0.45 : 0.5, // additional suggestions only on cleared wall views
       TRAP = 0.8;
     const used = new Uint8Array(N * N),
       count = {},
@@ -617,6 +887,15 @@ function createVision() {
       count[o.key] = (count[o.key] || 0) + 1;
     };
     for (const item of fixed) block(item, palette[item.key].w);
+    if (mask) {
+      // Protect strong wall evidence from being covered by a building match.
+      for (let i = 0; i < mask.length; i++) {
+        if (used[i] || mask[i] < 20 || (count.Wall || 0) >= limits.Wall) continue;
+        const wall = {key:"Wall", x:i%N, y:Math.floor(i/N), level:palette.Wall.level, sure:true};
+        block(wall, 1);
+        found.push(wall);
+      }
+    }
     const isFree = (x, y, size) => {
       for (let a = 0; a < size; a++)
         for (let b = 0; b < size; b++) if (used[x + a + N * (y + b)]) return false;
@@ -646,7 +925,15 @@ function createVision() {
     const candidates = [];
     library.objects.forEach((t, k) => {
       progress((0.7 * k) / library.objects.length);
-      const minimum = t.trap ? TRAP : MAYBE;
+      // Nur für Gigabomben und rote Luftbomben sind schwächere Treffer zuverlässig genug
+      // für die spätere Vorschlagsrunde.
+      // Sehr schwache Fallenmasken passen auch auf den Rand der Karte.
+      // Ohne bessere Alternative des gleichen Typs bleibt die Vorlage nutzbar.
+      if (t.trap && t.total < 60 * 255 && library.objects.some(
+        (other) => other.key === t.key && other.level === t.level && other.total >= 60 * 255
+      )) return;
+      const minimum = !t.trap ? MAYBE :
+        (t.key === "Air Bomb" || t.key === "Giga Bomb") ? 0.69 : TRAP;
       for (let x = 0; x <= N - t.size; x++)
         for (let y = 0; y <= N - t.size; y++) {
           // Erst sehr grob, dann grob, dann genau: Fast alle Positionen scheiden sofort aus
@@ -666,16 +953,76 @@ function createVision() {
       for (const { t, x, y, s } of candidates) {
         if (!accept(t, s) || (count[t.key] || 0) >= (limits[t.key] ?? 0) || !isFree(x, y, t.size))
           continue;
-        const item = { key: t.key, level: t.level, x, y, score: s, sure: t.trap || s >= SURE };
+        const item = { key: t.key, level: t.level, x, y, score: s, sure: s >= (t.trap ? TRAP : SURE) };
         if (t.variant) item.variant = t.variant;
         block(item, t.size);
         found.push(item);
       }
     };
+    // Für Flaggen ist das Symbol zuverlässiger als das Fundament.
+    if (defense?.model?.EmptyHeroFlag && views.length >= 2 &&
+        (count.EmptyHeroFlag || 0) < limits.EmptyHeroFlag) {
+      const flags = [];
+      for (let x=0; x<=N-2; x++)
+        for (let y=0; y<=N-2; y++) {
+          if (!isFree(x,y,2)) continue;
+          const flag = {key:"EmptyHeroFlag",x,y,level:1};
+          const match = readDefense(views,flag,defense.model,defense.directions);
+          if (match) flags.push({...flag,score:match.score,sure:true});
+        }
+      for (const flag of flags.sort((a,b) => b.score-a.score)) {
+        if (count.EmptyHeroFlag >= limits.EmptyHeroFlag) break;
+        if (!isFree(flag.x,flag.y,2)) continue;
+        block(flag,2);
+        found.push(flag);
+      }
+    }
     place((t, s) => !t.trap && s >= LIKELY);
     // Fallen vor den Mauern, sonst schnappen ihnen die Mauern das Feld weg. Sie sind klein und
     // leicht zu verwechseln, deshalb gilt für sie die strengere Grenze TRAP.
-    place((t) => t.trap);
+    // Fehlende Fallen ergänzen und falsche Vorlagentreffer herausfiltern.
+    // Ein niedriger Stimmenanteil rechtfertigt höchstens einen Vorschlag.
+    const single = views.length === 1 && !mask && library.forest?.length >= 3;
+    const trained = (views.length === 4 || single) && library.forest?.length >= 3;
+    const wallVotes = new Float32Array(N*N);
+    if (trained) {
+      const trees = [null, library.forest.flatMap((f) => f.small),
+        library.forest.flatMap((f) => f.large)];
+      const match = new Map(), traps = [];
+      for (const c of candidates) {
+        if (!c.t.trap) continue;
+        const id = c.t.key + ":" + (c.x + N*c.y);
+        if (!match.has(id)) match.set(id,c);
+      }
+      for (const size of [1,2])
+        for (let x=0; x<=N-size; x++)
+          for (let y=0; y<=N-size; y++) {
+            if (!isFree(x,y,size)) continue;
+            const votes = predictTiles(views,trees[size],size,x,y);
+            const cell = x + N*y;
+            if (size === 1) wallVotes[cell] = votes[1];
+            if (single) continue;
+            for (let k=2; k<classes.length; k++) {
+              const key = classes[k];
+              if (palette[key]?.w !== size) continue;
+              const hit = match.get(key + ":" + cell);
+              const v = votes[k], s = hit?.s || 0;
+              if (v < (key === "Air Bomb" ? 0.21 : 0.16) && !(s >= TRAP && v >= 0.055)) continue;
+              const sure = (s >= TRAP && v >= 0.12) || v >= 0.35;
+              traps.push({key, x, y, level: hit?.t.level || palette[key].level,
+                score: v + 0.25*s, sure});
+            }
+          }
+      if (single) place((t,s) => t.trap && s >= TRAP);
+      traps.sort((a,b) => b.score-a.score);
+      for (const item of traps) {
+        const size = palette[item.key].w;
+        if ((count[item.key] || 0) >= (limits[item.key] ?? 0) || !isFree(item.x,item.y,size)) continue;
+        block(item,size);
+        found.push(item);
+      }
+    } else place((t, s) => t.trap && s >= TRAP);
+
 
     // Mauern: Passt das Feld besser zu "Mauer" oder zu "keine Mauer"?
     const margin = new Float32Array(N * N).fill(-9),
@@ -699,6 +1046,21 @@ function createVision() {
         margin[x + N * y] = wall - empty;
       }
     }
+    if (views.length >= 3 && library.caps?.length) {
+      for (let i = 0; i < margin.length; i++) {
+        if (used[i] || margin[i] > 0.15 || !level[i]) continue;
+        const errors = views.map((view) => {
+          const sample = cap(view, i % N, Math.floor(i / N));
+          if (!sample) return Infinity;
+          let best = Infinity;
+          for (const ref of library.caps)
+            best = Math.min(best, distance(sample, ref, best));
+          return Math.sqrt(best / sample.length);
+        }).sort((a, b) => a - b);
+        // Zwei unabhängige Ansichten müssen zur Mauer passen.
+        if (errors[1] < 15) margin[i] = Math.max(margin[i], 0.25 - errors[1] / 120);
+      }
+    }
     // Mauern stehen selten allein: Nachbarn mit Mauer geben einen kleinen Bonus
     const walls = [];
     for (let x = 0; x < N; x++)
@@ -710,15 +1072,32 @@ function createVision() {
         ).length;
         const s = margin[x + N * y] + 0.06 * (Math.min(neighbours, 2) - 1);
         // Darunter ist es fast immer nur Wiese (gemessen an drei Basen)
-        if (s > 0.05) walls.push({ key: "Wall", level: level[x + N * y], x, y, score: s });
+        const v = wallVotes[x + N*y];
+        if (mask) {
+          const evidence = mask[x+N*y];
+          if (evidence) walls.push({key:"Wall", x, y, level:palette.Wall.level,
+            score:evidence, sure:false});
+        } else if (single) {
+          if (level[x+N*y] && (v >= 0.46 || (v >= 0.18 && s > 0.04) || s >= 0.17))
+            walls.push({key:"Wall", x, y, level:level[x+N*y], score:v+0.9*s,
+              sure: v >= 0.62 && s >= 0.05});
+        } else if (trained) {
+          if (v >= 0.32 || (s > 0.05 && v >= 0.09) || s >= 0.18)
+            walls.push({ key: "Wall", level: level[x+N*y] || palette.Wall.level,
+              x, y, score: v + 0.7*Math.max(-0.15, Math.min(0.35,s)),
+              sure: v >= 0.70 || (v >= 0.32 && s >= 0.10) });
+        } else if (s > 0.05)
+          walls.push({ key: "Wall", level: level[x+N*y], x, y, score: s,
+            sure: s >= 0.10 || views.length < 3 || !library.caps?.length });
       }
     walls.sort((a, b) => b.score - a.score);
     for (const w of walls.slice(0, Math.max(0, (limits.Wall ?? 0) - (count.Wall || 0)))) {
       block(w, 1);
-      found.push({ ...w, sure: true });
+      found.push(w);
     }
     // Was jetzt noch passt, ist unsicher und wird nur vorgeschlagen
     place((t) => !t.trap);
+    if (!trained || single) place((t) => t.trap);
     return found;
   }
 
@@ -743,6 +1122,8 @@ function createVision() {
     return {
       format: "coc-ai-templates",
       version: 1,
+      forest: library.forest || [],
+      caps: library.caps || [],
       objects: library.objects.map(plain),
       cells: library.cells.map(plain),
     };
@@ -757,9 +1138,9 @@ function createVision() {
         colour: toBytes(t.colour),
         weight: toBytes(t.weight),
       });
-    return { objects: saved.objects.map(full), cells: saved.cells.map(full) };
+    return { forest: saved.forest || [], caps: saved.caps || [], objects: saved.objects.map(full), cells: saved.cells.map(full) };
   };
 
-  return { normalise, learn, merge, findGrid, refine, recognise, save, open };
+  return { periodicGrid, coverage, readDefense, trainTiles, normalise, learn, merge, findGrid, refine, recognise, wallLayer, save, open };
 }
 if (typeof module !== "undefined") module.exports = createVision;
