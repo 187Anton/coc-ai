@@ -1,103 +1,53 @@
-# coc-ai
+# COC-AI
 
-Eine KI, die Lalo-Angriffe für Clash of Clans plant. Geübt wird offline in der Clash Battle Engine (private Fork mit Squads).
+Wo sollte ein Lalo-Angriff auf einer unbekannten Rathaus-19-Basis beginnen? Lohnt es sich, zuerst das Rathaus auszuschalten, oder öffnet ein früher Angriff auf die Luftabwehr den besseren Weg für Lavahunde und Ballons?
 
-## Was liegt wo?
+Das Ziel ist eine KI, die solche Entscheidungen in Clash of Clans allein anhand des Bildschirms trifft und während des Angriffs auf den Kampfverlauf reagiert. **Aktuell trainiert sie offline in der Clash Battle Engine.** Der Layout-Editor erkennt Basen aus Bildern. Die laufende Schlacht über Bildschirmbilder zu verfolgen und zu steuern ist noch offen.
 
-| Ordner | Inhalt |
-|---|---|
-| [attack/](attack) | Der Angriff. **Hier passiert die eigentliche Arbeit.** |
-| [training/](training) | Die Trainingsumgebung, in der die KI lernen soll |
-| [data/](data) | Eingaben als JSON: Basen, Armeen, Verteidigungs-Einstellungen, Angriffe |
-| [editor/](editor) | Basen aus Screenshots nachbauen, [Anleitung](editor/README.md) |
-| [results/](results) | Ergebnisse der Läufe |
-| [tools/](tools) | Kleine Helfer: Level auf Maximum setzen, Spieltabellen lesen |
-| [docs/](docs) | **[Neue Basis hinzufügen](docs/NEUE-BASIS.md)**, [Einrichtung](docs/SETUP.md) und [Übergabe zu Base01](docs/UEBERGABE-COC-AI.md) |
-| [engine_patches/](engine_patches) | Änderung an der Engine, die noch nicht in der Fork steckt |
-| [archive/](archive) | Frühere Lernschritte. Wird nicht mehr gebraucht, zum Nachlesen. |
+## Was V4 lernt
 
-### attack/
+1. Der [Planer](training/continuous_strategy.py) erzeugt mögliche Angriffe. Er variiert unter anderem die Einstiegsseite, das erste Ziel und die Flugroute der Ballons.
+2. Ein Modell lernt aus den Ergebnissen früherer Angriffe, welche Pläne zum sichtbaren Aufbau der Basis passen. Bei der Validierung wählt es standardmäßig aus 18 Vorschlägen. Wir messen sowohl die erste Wahl allein als auch eine Suche mit zwei Simulationen.
+3. Ein regelbasierter [Controller](training/observe_plans.py) führt den gewählten Plan aus und reagiert auf das Kampfgeschehen. Die Engine liefert dafür eine vereinfachte Sicht auf die Schlacht. Verdeckte Fallen und noch unsichtbare Teslas bleiben der Steuerung verborgen.
 
-| Datei | Aufgabe |
-|---|---|
-| `human_replay.py` | Spielt Antons 3-Sterne-Angriff aus dem Video nach und vergleicht mit dem Video |
-| `engine_live.py` | Verbindung zur Engine: Kampf starten, Schritt für Schritt rechnen, Befehle geben |
-| `lalo_live.py` | Der bisherige Planer mit festen Regeln und Suche |
-| `hero_planner.py` | Teil des Planers: Auftakt mit den Helden |
-| `base_map.py` | Was wir über eine Basis wissen: Reichweiten, Werte, Absetzfelder |
-| `base_file.py` | Lädt eine Basis aus dem Editor: Layout und Einstellungen aus einer Datei |
-| `defense_spec.py` | Übersetzt die Verteidigungs-Einstellungen für die Engine |
+## Wie gut funktioniert die Auswahl?
 
-### training/
+Der [Datensatz](training/multi_data.py) umfasst **18 Grundlayouts** für V4. Base04 bis Base16 dienen zum Lernen, Base17 bis Base19 zur laufenden Validierung. Base20 und Base21 bleiben für den Abschlusstest reserviert.
 
-| Datei | Aufgabe |
-|---|---|
-| `lalo_env.py` | Der Kampf als Spiel für die KI: Beobachtung, Aktionen, Belohnung |
-| `check_env.py` | Prüft die Umgebung mit Antons Angriff und mit zufälligen Kämpfen |
-| `policy.py` | Das neuronale Netz: wählt erst die Karte, dann das Feld |
-| `learn.py` | Die Lernschleife: Anton nachahmen, selbst spielen, aus den besten Kämpfen lernen |
-| `improve.py` | Danach: Das Netz lernt aus seinen eigenen Kämpfen, ohne Vorbild, auf vielen Basen |
-| `bases.py` | Liste der Übungsbasen und der Prüfungsbasen. Eigene Basen hier eintragen |
-| `test_base.py` | Prüft das gelernte Netz auf einer Basis, die es noch nie gesehen hat |
-| `setup.sh` | Richtet einmalig die Python-Umgebung `.venv` ein |
+Zwischenstand von `run04` nach 20 Runden auf denselben drei Validierungsbasen, jeweils mit zwei Simulationen pro Auswahl. Beide Verfahren verwenden denselben Controller.
 
-### data/
+| Auswahl der simulierten Pläne | Ø Zerstörung | Ø Sterne |
+| --- | ---: | ---: |
+| V4 nach Modellbewertung | 68,48 % | 1,52 |
+| Zufällige Auswahl | 64,33 % | 1,67 |
 
-| Datei | Inhalt |
-|---|---|
-| `bases/meine_basis_video.json` | Antons Basis, abgeglichen mit dem Video. **Diese benutzen.** |
-| `bases/base01.json` | Zweite Basis aus dem Screenshot-Editor (Stand v4). Testbasis, nicht zum Trainieren. |
-| `bases/meine_basis.json`, `meine_basis_max.json` | Älterer Stand, mit dem die 491 alten Läufe entstanden sind |
-| `armies/lalo_army.json`, `anton_levels.json` | Die Lalo-Armee und Antons echte Level |
-| `defenses/defense_video.json` | Einstellungen wie im Video. **Diese benutzen.** |
-| `defenses/defense_anton.json` | Älterer Stand mit Helden auf Maximallevel |
-| `attacks/anton_video_attack.json` | Die 50 Befehle aus dem Video |
-| `attacks/drehbuch_anton.json` | Drehbuch für den alten Planer |
+V4 erreichte **4,15 Prozentpunkte mehr Zerstörung, aber 0,15 Sterne weniger**. Für die Spielwertung zählen zuerst die Sterne. Ein Vorteil auf unbekannten Basen ist damit bisher nicht belegt. Die 20 Runden zeigen, wie sich das Modell auf drei Layouts entwickelt hat. Sie ergeben keine 60 unabhängigen Tests.
 
-## Neue vorausschauende Planung
+Seit dieser Messung kombiniert der Planer jedes der sechs Angriffsziele mit beiden Angriffsstilen. Zwei weitere Vergleiche prüfen einen einzelnen zufälligen Plan und eine Zufallssuche, die beide Planarten berücksichtigt. Wie sich diese Änderungen auswirken, ist noch offen.
 
-[Engine-Benchmark, GameState, Lookahead und Vergleich im Codespace](docs/LOOKAHEAD.md). Zuerst die native Laufzeit messen, noch kein neues Training starten.
+**Nächster Versuch** → [V4 auf zehn neuen RH19-Basen gegen die Zufallssuche prüfen (#1)](https://github.com/187Anton/coc-ai/issues/1)
 
-## Starten (im Codespace)
+## Eine Basis hinzufügen
 
 ```sh
-cd /workspaces/coc-ai
-/workspaces/clash-battle-engine/.tools/clash-playground-linux-venv/bin/python attack/human_replay.py
+python3 training/multi_data.py
+python3 editor/server.py --open
 ```
 
-Die Ergebnisse landen in `results/human_replay/`.
+Der erste Befehl prüft die vorhandenen Datensätze und zeigt die Gruppen. Der zweite öffnet den [Layout-Editor](editor/README.md). Beides funktioniert ohne Battle Engine.
 
-Die Trainingsumgebung prüfen:
+Ein OpenLayout-Link liefert eine ID. Exakte Positionen kann der Editor übernehmen, wenn lokal bereits ein passender Datensatz vorliegt. Für die Bilderkennung werden private Vorlagen in `drafts/vorlagen.js` benötigt. [Layout Bridge fürs iPad](iPad/README.md) bündelt Link und Screenshots für die Übertragung zum Mac. Die [Anleitung für neue Basen](docs/NEUE-BASIS.md) erklärt, was vor dem Export zu prüfen ist.
+
+## V4 im Codespace starten
+
+Das Training setzt die separat eingerichtete [Engine-Umgebung](docs/SETUP.md) mit dem privaten Squads-Fork voraus. Nach der einmaligen Einrichtung mit `bash training/setup.sh` startet dieser Befehl einen neuen Lauf in einem freien Ausgabeordner.
 
 ```sh
-bash training/setup.sh                    # nur beim ersten Mal
-.venv/bin/python training/check_env.py
+.venv/bin/python training/continuous.py --minutes 120 --seed 2405 \
+  --budget 4 --strategy-budget 4 --search-budget 2 \
+  --out results/training/continuous/run05
 ```
 
-Die KI lernen lassen (Abbruch mit Strg+C, weiter mit `--resume`):
+Im Ausgabeordner stehen die Runden in `report.json` und die Zusammenfassung in `summary.json`. Für `--resume` müssen Code, Engine und Konfiguration zum gespeicherten Lauf passen. Für einen Versionswechsel siehe [Trainingsverfahren](docs/PLANNER_VNEXT.md).
 
-```sh
-.venv/bin/python training/learn.py --minutes 60
-```
-
-Die Ergebnisse landen in `results/training/learn/`. Wichtig ist die Spalte „Netz“: Sie zeigt, was die KI allein schafft. Die Spalte „daneben“ zeigt, wie weit das Netz im Schnitt neben den Vorbildern liegt, in Feldern (F) und Sekunden (s).
-
-Ein Lauf mit einer älteren Version von `training/` lässt sich nicht fortsetzen. Nimm dann einen neuen Ordner, zum Beispiel `--out results/training/learn2`.
-
-Danach lernt das Netz aus seinen eigenen Kämpfen weiter (Abbruch und `--resume` wie oben):
-
-```sh
-# Nur Antons Video-Basis, aber in allen 8 Lagen:
-.venv/bin/python training/improve.py --start results/training/learn3 --out results/training/improve1 --bases Video --minutes 120
-# Alle Übungsbasen. Wichtig ist hier die Zeile „Prüfung“: Auf diesen Basen wird nie gelernt.
-.venv/bin/python training/improve.py --start results/training/improve1 --out results/training/multi1 --minutes 480
-```
-
-Hier zählt die Spalte „Schnitt“. Das beste Netz liegt danach in `net_best.pt` im `--out`-Ordner.
-
-### Kontinuierliches Training (V1)
-
-`python training/continuous.py --minutes 120 --out results/training/continuous/run01`
-startet Suche, Erfahrungsspeicher, Kandidatenbewertung und reaktives
-Imitationslernen mit getrennten Validierungsmetriken. Fortsetzen mit denselben
-Parametern und `--resume`. Details und Grenzen in [PLANNER_VNEXT.md](docs/PLANNER_VNEXT.md#continuous-learning-v1).
+Die [Angriffslogik](attack/), das [Training](training/), die [Basis- und Angriffsdaten](data/) und die [Tests](tests/) sind getrennt abgelegt. Frühere Versuche und ausgewählte Ergebnisse liegen im [Archiv](archive/).

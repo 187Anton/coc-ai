@@ -1118,6 +1118,11 @@ from the neural policy. Existing test bases remain unopened. PPO is available
 via --ppo-games but off by default; this is a measured architecture decision,
 not a demonstration that PPO can never work.
 
+The following command documents the original run04 configuration. The
+current schedule pairs every objective with both styles and adds
+`strategy_random_standalone` and `strategy_mixed_control`. Use a new output
+directory after switching revisions. See the [current example](../README.md#v4-im-codespace-starten).
+
 ```bash
 .venv/bin/python training/continuous.py --minutes 120 --seed 2404 \
   --budget 4 --strategy-budget 4 \
@@ -1126,7 +1131,7 @@ not a demonstration that PPO can never work.
 ```
 
 The smaller offline budget redirects simulation time toward public strategies.
-Append --resume with all other arguments unchanged. Read summary.json and
+Only resume on the same revision and engine with identical settings. Read summary.json and
 best_strategy.json after a completed round. V4 still uses a simulator-derived
 public proxy, not captured screenshots; the strategy controller is hybrid
 (learned selection, existing tactical execution), not end-to-end neural control.

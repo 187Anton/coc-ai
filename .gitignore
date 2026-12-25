@@ -234,10 +234,23 @@ __marimo__/
 *.zip
 .idea/
 
-# Läufe von human_replay.py (groß, jederzeit neu berechenbar)
-results/human_replay/
-results/training/
+# Lokale Simulationen, Modelle und Aufnahmen
+/results/
+/screenshots/
+*.tar.gz
+*.sqlite*
+*.pt
+.DS_Store
+*.p12
+*.mobileprovision
 
 # Entwürfe aus dem Layout-Editor: enthalten Screenshots, bleiben privat
 drafts/
 *.draft.json
+
+# Lokaler iPad-Export und Xcode-Status
+*.coccapture.json
+iPad/Resources/open-layout-index.json
+iPad/**/xcuserdata/
+iPad/**/project.xcworkspace/
+iPad/build/
