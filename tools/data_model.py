@@ -1,19 +1,13 @@
 # data_model.py
-# Unser eigenes, sauberes Datenmodell über der game_database der Engine.
+# Data model on top of the engine's game_database.
 #
-# Was diese Datei kann:
-#   1. Ein Objekt (Gebäude, Truppe, Zauber, Held ...) aus der game_database laden
-#      und jedes Level mit Voraussetzungen und Werten speichern.
-#   2. Für ein Rathaus-Level ausrechnen, welches Level jedes Objekt höchstens haben darf.
-#      Dabei folgen wir der Kette, die auch das Spiel benutzt:
-#          Rathaus -> Gebäude (Labor, Kaserne, Schmiede, Heldenhalle ...) -> Truppe/Zauber/Held/Ausrüstung
-#   3. Mit town_hall_caps(th) alles für ein Rathaus auf einmal liefern.
+# 1. Loads an object (building, troop, spell, hero ...) with the requirements and stats of every level.
+# 2. Computes the maximum level of each object for a town hall. The chain is the one used by the game:
+#    town hall -> building (laboratory, barracks, blacksmith, hero hall ...) -> troop, spell, hero, equipment
+# 3. town_hall_caps(th) returns all maximum levels for one town hall.
 #
-# Start im Terminal (Mac):
-#     COC_DATABASE=/Users/anton/Projekte/game_database python3 tools/data_model.py
-# In PyCharm: COC_DATABASE in der Run-Konfiguration setzen (hast du schon).
-#
-# Regel: Variablennamen Englisch, Kommentare Deutsch.
+# Usage outside the Codespace:
+#     COC_DATABASE=/path/to/game_database python3 tools/data_model.py
 
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -26,7 +20,7 @@ DATABASE = Path(os.environ.get(
     "/workspaces/clash-battle-engine/extracts/derived/game-data-19.32.4/game_database",
 )).expanduser()
 
-# Sichtbare Level-Spalte und Voraussetzungs-Spalten pro Datenbank-Ordner.
+# Visible level column and requirement columns per database folder.
 CATEGORY_RULES = {
     "buildings": ("BuildingLevel", ("TownHallLevel",)),
     "traps": ("Level", ("TownHallLevel",)),
@@ -34,13 +28,12 @@ CATEGORY_RULES = {
     "spells": ("Level", ("SpellForgeLevel", "LaboratoryLevel")),
     "heroes": ("VisualLevel", ("RequiredTownHallLevel", "RequiredHeroTavernLevel")),
     "character_items": ("Level", ("RequiredBlacksmithLevel", "RequiredCharacterLevel")),
-    # ACHTUNG, noch nicht geprüft: Bei Haustieren heißt die Spalte vermutlich auch
-    # "LaboratoryLevel", gemeint ist aber das Level des Haustierhauses.
+    # NOT VERIFIED: for pets, the column is probably also called "LaboratoryLevel" although it refers to
+    # the level of the pet house.
     "pets": ("TroopLevel", ("LaboratoryLevel",)),
 }
 
-# Produktionsgebäude, deren Truppen wir im Heimatdorf zählen, und in welche Gruppe sie gehören.
-# (Diese Zuordnung benutzt die Engine genauso, siehe composition_library.py.)
+# Production buildings of home village troops and their group, as in the engine's composition_library.py.
 TROOP_GROUPS = {
     "Barracks": "troops",
     "Dark Barracks": "troops",
@@ -49,43 +42,43 @@ TROOP_GROUPS = {
 }
 SPELL_FACTORIES = ("Spell Factory", "Dark Spell Factory")
 
-# Mögliche interne Namen des Haustierhauses (der genaue Name ist noch nicht geprüft).
+# Possible internal names of the pet house (the exact name is not verified).
 PET_HOUSE_NAMES = ("Pet Shop", "Pet House")
 
 
 # ===========================================================================
-# Datenklassen
+# Data classes
 # ===========================================================================
 
 @dataclass
 class LevelStats:
-    """Werte EINES Levels eines Objekts (z. B. Bogenschützenturm Level 21)."""
-    level: int                 # sichtbares Level wie im Spiel
-    native_index: int          # Zeilenindex (1-basiert), die Engine will native_index - 1
-    requirements: dict         # z. B. {"TownHallLevel": 15} oder {"LaboratoryLevel": 12}
-    stats: dict                # übrige Spalten, Zahlen bereits umgewandelt
+    """Stats of ONE level of an object (for example Archer Tower level 21)."""
+    level: int                 # visible level as in the game
+    native_index: int          # row index (1-based), the engine expects native_index - 1
+    requirements: dict         # for example {"TownHallLevel": 15} or {"LaboratoryLevel": 12}
+    stats: dict                # remaining columns, numbers already converted
 
 
 @dataclass
 class GameObject:
-    """Ein Gebäude, eine Truppe, ein Zauber ... mit allen Leveln."""
+    """A building, troop, spell ... with all its levels."""
     name: str
     global_id: int | None
     category: str              # "buildings", "troops", ...
     levels: list[LevelStats] = field(default_factory=list)
 
     def first_stats(self) -> dict:
-        """Die Werte von Level 1. Dort stehen Dinge, die für alle Level gelten,
-        z. B. ProductionBuilding oder VillageType."""
+        """Return the stats of level 1, which hold values shared by all levels, such as ProductionBuilding
+        or VillageType."""
         return self.levels[0].stats if self.levels else {}
 
 
 # ===========================================================================
-# Laden
+# Loading
 # ===========================================================================
 
 def fill_continuation_rows(rows: list[dict]) -> list[dict]:
-    """Leere Felder bekommen den Wert der Zeile darüber."""
+    """Fill empty fields with the value from the row above."""
     last_values = {}
     filled_rows = []
 
@@ -100,14 +93,13 @@ def fill_continuation_rows(rows: list[dict]) -> list[dict]:
 
 
 def load_object(path: Path, category: str) -> GameObject:
-    """Eine JSON-Datei laden und in ein GameObject umwandeln."""
+    """Load a JSON file as a GameObject."""
     level_column, requirement_keys = CATEGORY_RULES[category]
     data = json.loads(path.read_text(encoding="utf-8"))
     identity = data["identity"]
     game_object = GameObject(identity["name"], identity["global_id"], category)
 
-    # raw_fields = Texte aus der Tabelle, parsed_scalar_fields = schon umgewandelte Zahlen.
-    # Die umgewandelten Werte überschreiben die Texte.
+    # raw_fields holds the text from the table, parsed_scalar_fields the converted numbers that replace it.
     fields_by_row = [
         {**row["raw_fields"], **row["parsed_scalar_fields"]}
         for row in data["rows"]
@@ -130,18 +122,14 @@ def load_object(path: Path, category: str) -> GameObject:
 
 @lru_cache(maxsize=None)
 def load_category(category: str) -> dict[str, GameObject]:
-    """Alle Objekte eines Ordners laden, als dict {Name: GameObject}.
-
-    @lru_cache merkt sich das Ergebnis: Der Ordner wird nur beim ersten Aufruf
-    von der Festplatte gelesen, danach kommt alles aus dem Speicher.
-    """
+    """Load all objects of a folder as {name: GameObject}."""
     folder = DATABASE / category
     if not folder.is_dir():
-        raise SystemExit(f"Datenbank-Ordner nicht gefunden: {folder} (COC_DATABASE prüfen)")
+        raise SystemExit(f"Database folder not found: {folder} (check COC_DATABASE)")
 
     objects = {}
     for path in sorted(folder.glob("*.json")):
-        # Verwaltungsdateien (manifest.json, _irgendwas.json) überspringen
+        # Skip administrative files
         if path.name.startswith("_") or path.name == "manifest.json":
             continue
         game_object = load_object(path, category)
@@ -150,15 +138,15 @@ def load_category(category: str) -> dict[str, GameObject]:
 
 
 def find_object(category: str, name: str) -> GameObject:
-    """Objekt über seinen internen englischen Namen finden, z. B. ("troops", "Balloon")."""
+    """Find an object by its internal English name, for example ("troops", "Balloon")."""
     objects = load_category(category)
     if name not in objects:
-        raise KeyError(f"'{name}' nicht in '{category}' gefunden")
+        raise KeyError(f"'{name}' not found in '{category}'")
     return objects[name]
 
 
 def find_first_object(category: str, names: tuple[str, ...]) -> GameObject | None:
-    """Wie find_object, probiert aber mehrere mögliche Namen. None, wenn keiner passt."""
+    """Like find_object, but try several possible names. Returns None if none matches."""
     objects = load_category(category)
     for name in names:
         if name in objects:
@@ -167,34 +155,33 @@ def find_first_object(category: str, names: tuple[str, ...]) -> GameObject | Non
 
 
 # ===========================================================================
-# Kleine Helfer zum Filtern
+# Filters
 # ===========================================================================
 
 def is_true(value) -> bool:
-    """Wahrheitswerte stehen als True (umgewandelt) oder "TRUE" (Text) in den Daten."""
+    """Boolean values appear as True (converted) or "TRUE" (text) in the data."""
     return value is True or value == "TRUE"
 
 
 def is_home_village(game_object: GameObject) -> bool:
-    """Nur Heimatdorf, nichts Veraltetes.
+    """Tell whether an object belongs to the home village and is neither deprecated nor an event object.
 
-    VillageType: 0 oder leer = Heimatdorf, 1 = Bauarbeiterbasis, 2 = Clanstadt.
+    VillageType: 0 or empty = home village, 1 = builder base, 2 = clan capital.
     """
     stats = game_object.first_stats()
     village_type = stats.get("VillageType", 0)
     return (
-            village_type in (0, "0", "")                       # nur Heimatdorf
-            and not is_true(stats.get("Deprecated"))           # nichts Veraltetes
-            and not is_true(stats.get("EnabledByCalendar"))    # keine Event-Objekte
+            village_type in (0, "0", "")
+            and not is_true(stats.get("Deprecated"))
+            and not is_true(stats.get("EnabledByCalendar"))
     )
 
 
 def highest_level(game_object: GameObject, limits: dict[str, int]) -> int:
-    """Höchstes Level, bei dem JEDE Voraussetzung <= ihrem Limit ist (0 = keins).
+    """Return the highest level whose requirements are ALL within their limits (0 = none).
 
-    limits ordnet jeder Voraussetzungs-Spalte das vorhandene Level zu, z. B.
-    {"LaboratoryLevel": 10, "BarrackLevel": 18}.
-    Eine Voraussetzung, die in einer Zeile nicht vorkommt, zählt als erfüllt.
+    limits maps each requirement column to the available level, for example
+    {"LaboratoryLevel": 10, "BarrackLevel": 18}. A requirement missing in a row counts as fulfilled.
     """
     highest = 0
     for level in game_object.levels:
@@ -204,11 +191,11 @@ def highest_level(game_object: GameObject, limits: dict[str, int]) -> int:
 
 
 # ===========================================================================
-# Glied 1 der Kette: Gebäude und Fallen (hängen nur am Rathaus)
+# Buildings and traps (depend only on the town hall)
 # ===========================================================================
 
 def max_building_level(building: GameObject, town_hall: int) -> int:
-    """Höchstes Level, das bei diesem Rathaus erlaubt ist (0 = noch nicht freigeschaltet)."""
+    """Return the highest level allowed at this town hall (0 = not unlocked)."""
     highest = 0
 
     for level in building.levels:
@@ -221,38 +208,36 @@ def max_building_level(building: GameObject, town_hall: int) -> int:
 
 @lru_cache(maxsize=None)
 def building_level_by_name(name: str, town_hall: int) -> int:
-    """Kurzform: max_building_level über den Gebäudenamen, z. B. ("Laboratory", 12)."""
+    """Return max_building_level for a building name, for example ("Laboratory", 12)."""
     return max_building_level(find_object("buildings", name), town_hall)
 
 
 # ===========================================================================
-# Glied 2 der Kette: alles, was von einem Gebäude abhängt
+# Objects that depend on a building
 # ===========================================================================
 
 def max_troop_level(troop: GameObject, town_hall: int) -> int:
-    """Truppen, Belagerungsmaschinen und Squads.
+    """Return the maximum level of a troop, siege machine or squad.
 
-    1. In welchem Gebäude wird die Truppe gebaut? (ProductionBuilding)
-    2. Ist dieses Gebäude bei diesem Rathaus hoch genug? (BarrackLevel von Level 1)
-    3. Welches Labor-Level gibt es bei diesem Rathaus?
-    4. Höchstes Truppenlevel, dessen LaboratoryLevel <= Labor-Level ist.
+    The production building must be high enough for level 1 (BarrackLevel). The laboratory then limits the
+    level (LaboratoryLevel).
 
-    Noch nicht abgedeckt: Supertruppen (EnabledBySuperLicence). Die hängen am
-    Level der normalen Truppe und an einem Mindest-Rathaus (Tabelle super_licences).
+    Not covered: super troops (EnabledBySuperLicence), which depend on the level of the normal troop and on
+    a minimum town hall (table super_licences).
     """
     production_building = troop.first_stats().get("ProductionBuilding", "")
     building_level = building_level_by_name(production_building, town_hall)
     required_building = troop.levels[0].requirements.get("BarrackLevel", 0)
     if building_level == 0 or building_level < required_building:
-        return 0   # Gebäude fehlt oder ist zu niedrig: Truppe ist gesperrt
+        return 0
 
     laboratory = building_level_by_name("Laboratory", town_hall)
-    # BarrackLevel prüfen wir oben schon, hier zählt nur noch das Labor.
+    # BarrackLevel was checked above
     return highest_level(troop, {"LaboratoryLevel": laboratory})
 
 
 def max_spell_level(spell: GameObject, town_hall: int) -> int:
-    """Zauber: Zauberfabrik (normal oder dunkel) + Labor."""
+    """Return the maximum level of a spell from its factory (normal or dark) and the laboratory."""
     factory = spell.first_stats().get("ProductionBuilding", "")
     factory_level = building_level_by_name(factory, town_hall)
     if factory_level == 0:
@@ -262,28 +247,28 @@ def max_spell_level(spell: GameObject, town_hall: int) -> int:
 
 
 def max_hero_level(hero: GameObject, town_hall: int) -> int:
-    """Helden: benötigtes Rathaus + Heldenhalle (intern 'Hero Hall', Spalte RequiredHeroTavernLevel)."""
+    """Return the maximum level of a hero from the town hall and the hero hall (RequiredHeroTavernLevel)."""
     hero_hall = building_level_by_name("Hero Hall", town_hall)
     return highest_level(hero, {"RequiredTownHallLevel": town_hall, "RequiredHeroTavernLevel": hero_hall})
 
 
 def max_equipment_level(item: GameObject, town_hall: int) -> int:
-    """Ausrüstung: Schmiede-Level + Level des Helden, der sie tragen darf.
+    """Return the maximum level of an equipment item from the blacksmith and its owner's hero level.
 
-    AllowedCharacters nennt die Helden, z. B. "Archer Queen". Wir nehmen das
-    höchste mögliche Heldenlevel bei diesem Rathaus.
+    AllowedCharacters lists the owners, for example "Archer Queen". The highest possible hero level at this
+    town hall counts.
     """
     owners = [name.strip() for name in str(item.first_stats().get("AllowedCharacters", "")).split(";") if name.strip()]
     heroes = load_category("heroes")
     hero_level = max((max_hero_level(heroes[name], town_hall) for name in owners if name in heroes), default=0)
     if hero_level == 0:
-        return 0   # Held noch nicht freigeschaltet
+        return 0
     blacksmith = building_level_by_name("Blacksmith", town_hall)
     return highest_level(item, {"RequiredBlacksmithLevel": blacksmith, "RequiredCharacterLevel": hero_level})
 
 
 def max_pet_level(pet: GameObject, town_hall: int) -> int:
-    """Haustiere: Level des Haustierhauses (noch nicht geprüft, siehe CATEGORY_RULES)."""
+    """Return the maximum level of a pet from the pet house (not verified, see CATEGORY_RULES)."""
     pet_house = find_first_object("buildings", PET_HOUSE_NAMES)
     if pet_house is None:
         return 0
@@ -294,16 +279,12 @@ def max_pet_level(pet: GameObject, town_hall: int) -> int:
 
 
 # ===========================================================================
-# Wie viele Gebäude/Fallen darf ein Rathaus haben? (Tabelle townhall_levels)
+# Number of buildings and traps per town hall (table townhall_levels)
 # ===========================================================================
 
 @lru_cache(maxsize=1)
 def load_town_hall_table() -> dict[int, dict]:
-    """Alle Dateien aus townhall_levels laden: {Rathaus-Nummer: Spalten}.
-
-    Der Dateiname der Engine ist nicht nach Zahl sortiert ("10" kommt vor "2"),
-    deshalb nehmen wir die Nummer aus identity["name"].
-    """
+    """Load all files of townhall_levels as {town hall: columns}. The number comes from identity["name"]."""
     table = {}
     for path in (DATABASE / "townhall_levels").glob("*.json"):
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -315,20 +296,15 @@ def load_town_hall_table() -> dict[int, dict]:
 
 @lru_cache(maxsize=None)
 def building_counts(town_hall: int) -> dict[str, int]:
-    """Anzahl je Gebäude/Falle bei diesem Rathaus, z. B. {"Cannon": 7, "Wall": 300, ...}.
+    """Return the allowed number of each building and trap, for example {"Cannon": 7, "Wall": 300, ...}.
 
-    In townhall_levels gibt es eine Datei pro Rathaus. Jede Spalte mit einem
-    Gebäudenamen enthält die erlaubte Anzahl. Andere Spalten (AttackCost,
-    Loot-Werte ...) sind keine Gebäude, die filtern wir über die bekannten Namen.
-
-    WICHTIG (von deinem Testlauf bestätigt): Ein leeres Feld heißt "wie beim
-    vorherigen Rathaus", genau wie bei den Level-Zeilen. Wir laufen deshalb von
-    Rathaus 1 bis zum gewünschten Rathaus hoch und merken uns jeden neuen Wert.
-    Steht irgendwann eine 0 drin (z. B. bei alten Altären), ist das Gebäude weg.
+    townhall_levels has one file per town hall with one column per building name. Other columns (AttackCost,
+    loot values ...) are filtered by the known names. An empty field means "as at the previous town hall",
+    so the values are accumulated from town hall 1 upwards. A later 0 removes a building, such as old altars.
     """
     table = load_town_hall_table()
     if town_hall not in table:
-        raise KeyError(f"Rathaus {town_hall} nicht in townhall_levels gefunden")
+        raise KeyError(f"Town hall {town_hall} not found in townhall_levels")
 
     known_names = set(load_category("buildings")) | set(load_category("traps"))
     current_counts: dict[str, int] = {}
@@ -337,23 +313,23 @@ def building_counts(town_hall: int) -> dict[str, int]:
             break
         for name, value in table[level].items():
             if name in known_names and str(value).isdigit():
-                current_counts[name] = int(value)   # neuer Wert überschreibt den alten
+                current_counts[name] = int(value)
 
     return {name: count for name, count in current_counts.items() if count > 0}
 
 
 # ===========================================================================
-# Alles zusammen: Maximallevel für ein Rathaus
+# Maximum levels for a town hall
 # ===========================================================================
 
 def town_hall_caps(town_hall: int) -> dict[str, dict[str, int]]:
-    """Für ein Rathaus alle Maximallevel, gruppiert:
+    """Return all maximum levels for a town hall, grouped:
 
         {"buildings": {"Archer Tower": 21, ...}, "traps": {...}, "troops": {...},
          "sieges": {...}, "squads": {...}, "spells": {...}, "heroes": {...},
          "equipment": {...}, "pets": {...}}
 
-    Objekte, die bei diesem Rathaus gesperrt sind (Level 0), fehlen im Ergebnis.
+    Objects that are locked at this town hall (level 0) are omitted.
     """
     caps = {group: {} for group in
             ("buildings", "traps", "troops", "sieges", "squads", "spells", "heroes", "equipment", "pets")}
@@ -362,14 +338,13 @@ def town_hall_caps(town_hall: int) -> dict[str, dict[str, int]]:
         if level > 0:
             caps[group][name] = level
 
-    # Nur Gebäude und Fallen, die dieses Rathaus laut townhall_levels bauen darf.
-    # So fliegen Käfige, Tutorial-Kanone, alte Altäre, Event-Fallen usw. raus.
+    # Only buildings and traps listed in townhall_levels. This removes cages, tutorial cannons, old altars
+    # and event traps.
     allowed = building_counts(town_hall)
 
     for building in load_category("buildings").values():
         if building.name == "Town Hall":
-            # Sonderfall: Beim Rathaus bedeutet TownHallLevel "vorher nötiges Rathaus".
-            # Sein Level ist einfach das Rathaus-Level selbst.
+            # For the town hall itself, TownHallLevel is the previously required town hall.
             caps["buildings"]["Town Hall"] = town_hall
         elif building.name in allowed and is_home_village(building):
             add("buildings", building.name, max_building_level(building, town_hall))
@@ -407,34 +382,34 @@ def town_hall_caps(town_hall: int) -> dict[str, dict[str, int]]:
 
 
 # ===========================================================================
-# Selbsttest: python3 tools/data_model.py
+# Self-check: python3 tools/data_model.py
 # ===========================================================================
 
 if __name__ == "__main__":
-    # Erwartete Werte aus deiner tables.txt
+    # Expected values from the game tables
     checks = [
-        ("Labor RH 12", building_level_by_name("Laboratory", 12), 10),
-        ("Labor RH 19", building_level_by_name("Laboratory", 19), 17),
-        ("Ballon RH 3", max_troop_level(find_object("troops", "Balloon"), 3), 0),
-        ("Ballon RH 12", max_troop_level(find_object("troops", "Balloon"), 12), 8),
-        ("Ballon RH 19", max_troop_level(find_object("troops", "Balloon"), 19), 14),
-        ("Königin RH 7", max_hero_level(find_object("heroes", "Archer Queen"), 7), 0),
-        ("Königin RH 19", max_hero_level(find_object("heroes", "Archer Queen"), 19), 115),
-        ("Kanone RH 19", building_counts(19).get("Cannon", 0) > 0, True),
-        ("Altar weg RH12", "Archer Queen Altar" in town_hall_caps(12)["buildings"], False),
-        ("Rathaus RH 12", town_hall_caps(12)["buildings"]["Town Hall"], 12),
+        ("Laboratory TH 12", building_level_by_name("Laboratory", 12), 10),
+        ("Laboratory TH 19", building_level_by_name("Laboratory", 19), 17),
+        ("Balloon TH 3", max_troop_level(find_object("troops", "Balloon"), 3), 0),
+        ("Balloon TH 12", max_troop_level(find_object("troops", "Balloon"), 12), 8),
+        ("Balloon TH 19", max_troop_level(find_object("troops", "Balloon"), 19), 14),
+        ("Queen TH 7", max_hero_level(find_object("heroes", "Archer Queen"), 7), 0),
+        ("Queen TH 19", max_hero_level(find_object("heroes", "Archer Queen"), 19), 115),
+        ("Cannon TH 19", building_counts(19).get("Cannon", 0) > 0, True),
+        ("No altar TH 12", "Archer Queen Altar" in town_hall_caps(12)["buildings"], False),
+        ("Town hall TH 12", town_hall_caps(12)["buildings"]["Town Hall"], 12),
     ]
     for label, actual, expected in checks:
-        status = "OK  " if actual == expected else "FEHLER"
-        print(f"{status} {label:<14} ist {actual!s:>5}, erwartet {expected!s:>5}")
+        status = "OK   " if actual == expected else "ERROR"
+        print(f"{status} {label:<16} actual {actual!s:>5}, expected {expected!s:>5}")
 
-    # Übersicht für ein Rathaus. Vergleiche ein paar Werte mit dem Spiel/Wiki!
+    # Overview for one town hall
     town_hall = 12
-    print(f"\nMaximallevel bei Rathaus {town_hall}:")
+    print(f"\nMaximum levels at town hall {town_hall}:")
     for group, levels in town_hall_caps(town_hall).items():
-        print(f"\n[{group}] {len(levels)} Einträge")
+        print(f"\n[{group}] {len(levels)} entries")
         counts = building_counts(town_hall)
         for name, level in sorted(levels.items()):
-            # Bei Gebäuden und Fallen zusätzlich die erlaubte Anzahl anzeigen
+            # Buildings and traps also show their allowed number
             count = f"  x{counts[name]}" if group in ("buildings", "traps") and name in counts else ""
             print(f"  {name:<32} {level}{count}")

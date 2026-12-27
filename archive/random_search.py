@@ -1,32 +1,13 @@
 #!/usr/bin/env python3
-# random_search.py - Phase 3, Aufgabe 3.2: Der erste "Planer".
+# First attack planner: random plans followed by hill climbing, evaluated through the Playground.
 #
-# Idee in einem Satz:
-#   Der Computer erfindet selbst viele Angriffspläne, simuliert jeden einzelnen
-#   und behält den besten. Danach verbessert er den besten Plan Schritt für Schritt.
+#   1. /api/scene provides the buildings, from which the allowed deployment cells are computed.
+#   2. Phase A simulates random plans.
+#   3. Phase B changes the best plan slightly and keeps improvements.
+#   4. All results go to a CSV file, the best plan to a JSON file.
 #
-# Das ist schon eine (einfache) KI für den Angriff, und sie braucht KEIN Training:
-# Die Engine ist unser "Weltmodell". Wer die Welt exakt nachrechnen kann, muss
-# nicht raten, sondern kann einfach ausprobieren. Genau so funktioniert auch die
-# spätere schnelle Suche (Phase 5), nur schlauer und schneller.
-#
-# Ablauf:
-#   1. Szene holen (/api/scene): Wo stehen Gebäude? Daraus berechnen wir alle Felder,
-#      auf denen man Truppen absetzen darf (alles außerhalb der "roten Zone").
-#   2. Phase A "Zufall":      N zufällige Pläne erzeugen und simulieren.
-#   3. Phase B "Verbessern":  den besten Plan leicht verändern (Punkt verschieben,
-#      Zeit ändern, Truppen umverteilen). Ist die Änderung besser, wird sie behalten.
-#      Fachwort: Hill Climbing ("Bergsteigen": immer nur bergauf).
-#   4. Alle Ergebnisse in eine CSV schreiben, den besten Plan als JSON speichern.
-#
-# Voraussetzung: Playground läuft (tools/village-viewer/run_linux.sh in eigenem Terminal).
-# Aufruf im Engine-Ordner:
-#     cd /workspaces/clash-battle-engine
-#     python3 /workspaces/coc-ai/archive/random_search.py
-#     python3 /workspaces/coc-ai/archive/random_search.py --random 60 --improve 60 --workers 2
-#
-# Wie lange dauert das? Etwa 1,5 s pro Simulation geteilt durch die Zahl der Worker.
-# Standard: 40 + 40 Simulationen mit 2 Workern = etwa 1 Minute.
+# Usage (the Playground must be running, tools/village-viewer/run_linux.sh in the engine folder):
+#     python3 archive/random_search.py --random 60 --improve 60 --workers 2
 
 import argparse
 import copy
@@ -37,39 +18,34 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-# Unser eigenes Modul aus Aufgabe 3.1 (liegt im selben Ordner wie diese Datei)
+
 from simulator import DEFAULT_LAYOUT, DEFAULT_SERVER, post, run_battle, score
 
-# ---------------------------------------------------------------------------
-# Einstellungen
-# ---------------------------------------------------------------------------
 
-MAP_SIZE = 50            # Die Karte hat 50 x 50 Felder (Prüfung in local_replay.py)
-LAST_DEPLOY_SECOND = 60  # Wir setzen nur in der ersten Minute ab (Suchraum klein halten)
+MAP_SIZE = 50            # tiles per side (checked by local_replay.py of the engine)
+LAST_DEPLOY_SECOND = 60  # deployments only in the first minute, to keep the search space small
 
 BALLOON = 4_000_005
-# Die Armee: Truppen-ID -> (Level, Anzahl). Hier kannst du später deine echte Armee eintragen.
-# Ballons Level 10 haben in Phase 2b funktioniert. 30 Stück = 150 Platz.
+# Army: troop id -> (level, count)
 ARMY = {BALLOON: (10, 30)}
-GROUPS = 4               # In wie viele Gruppen die Armee aufgeteilt wird (= Anzahl Absetzpunkte)
+GROUPS = 4               # number of groups and deployment points
 
 
 # ---------------------------------------------------------------------------
-# 1. Erlaubte Absetzfelder
+# Deployment cells
 # ---------------------------------------------------------------------------
 
 def deploy_cells(layout: dict, th: int, mode: str, server: str) -> list[tuple[int, int]]:
-    """Alle Felder (x, y), auf denen man absetzen darf.
+    """Return all cells (x, y) that allow deployment.
 
-    Die Regel steht in der Engine (attack_plan.py, deployable): Ein Feld ist gesperrt,
-    wenn es in einem Gebäude liegt ODER direkt daneben (1 Feld Rand rundherum).
-    Wir holen uns die Gebäude über /api/scene und wenden dieselbe Regel an.
+    Rule of the engine (attack_plan.py, deployable): a cell is blocked inside a building and in the
+    one-tile border around it.
     """
     scene = post(server, "/api/scene", {"th": th, "mode": mode, "document": layout})
     blockers = [item for item in scene["objects"] if item["blocksDeployment"]]
 
     def is_free(x: int, y: int) -> bool:
-        # Die Engine prüft die Feldmitte, also x + 0,5 und y + 0,5
+        # The engine checks the cell center
         center_x, center_y = x + 0.5, y + 0.5
         for item in blockers:
             width = item["width"] or 1
@@ -80,9 +56,7 @@ def deploy_cells(layout: dict, th: int, mode: str, server: str) -> list[tuple[in
         return True
 
     cells = [(x, y) for x in range(MAP_SIZE) for y in range(MAP_SIZE) if is_free(x, y)]
-    # Nur Felder nahe an der Basis sind sinnvoll. Ganz außen am Kartenrand laufen
-    # Truppen nur unnötig lange. Wir behalten Felder, die höchstens 3 Felder von einem
-    # gesperrten Feld entfernt sind (= am Rand der roten Zone).
+    # Cells further than 3 tiles from the blocked zone only add walking time
     blocked = {(x, y) for x in range(MAP_SIZE) for y in range(MAP_SIZE)} - set(cells)
     near_base = [(x, y) for x, y in cells
                  if any((x + dx, y + dy) in blocked for dx in range(-3, 4) for dy in range(-3, 4))]
@@ -90,23 +64,20 @@ def deploy_cells(layout: dict, th: int, mode: str, server: str) -> list[tuple[in
 
 
 # ---------------------------------------------------------------------------
-# 2. Pläne erzeugen und verändern
-# ---------------------------------------------------------------------------
-# Ein Plan ist eine Liste von Gruppen. Jede Gruppe:
-#   {"source_id": Truppen-ID, "count": Anzahl, "x": .., "y": .., "second": ..}
-# Das ist fast genau das Format der "orders" für die Engine.
+# Plans: lists of groups {"source_id", "count", "x", "y", "second"}, close to the engine's order format
+
 
 def split_count(total: int, parts: int, rng: random.Random) -> list[int]:
-    """Eine Anzahl zufällig auf mehrere Gruppen verteilen, jede Gruppe mindestens 1."""
+    """Split a number randomly into groups of at least 1."""
     parts = min(parts, total)
-    # Zufällige Trennstellen zwischen 1 und total-1 ziehen, dann Abstände nehmen
+
     cuts = sorted(rng.sample(range(1, total), parts - 1))
     bounds = [0] + cuts + [total]
     return [bounds[index + 1] - bounds[index] for index in range(parts)]
 
 
 def random_plan(cells: list, rng: random.Random) -> list[dict]:
-    """Einen komplett zufälligen Plan bauen."""
+    """Create a random plan."""
     plan = []
     for source_id, (_level, total) in ARMY.items():
         for count in split_count(total, GROUPS, rng):
@@ -117,19 +88,19 @@ def random_plan(cells: list, rng: random.Random) -> list[dict]:
 
 
 def mutate(plan: list[dict], cells: list, rng: random.Random) -> list[dict]:
-    """Eine kleine Änderung an einem Plan. Der alte Plan bleibt unverändert (deepcopy)."""
+    """Return a copy of the plan with one small change."""
     new_plan = copy.deepcopy(plan)
     group = rng.choice(new_plan)
     change = rng.choice(("move", "time", "shift_troops"))
     if change == "move":
-        # Punkt zu einem nahen erlaubten Feld verschieben (höchstens 4 Felder weit)
+        # At most 4 tiles away
         nearby = [(x, y) for x, y in cells if abs(x - group["x"]) <= 4 and abs(y - group["y"]) <= 4]
         group["x"], group["y"] = rng.choice(nearby or cells)
     elif change == "time":
-        # Zeitpunkt um bis zu 5 Sekunden verschieben, aber im erlaubten Bereich bleiben
+        # At most 5 seconds earlier or later
         group["second"] = min(LAST_DEPLOY_SECOND, max(1, group["second"] + rng.randint(-5, 5)))
     else:
-        # Eine Truppe von dieser Gruppe in eine andere Gruppe derselben Truppenart schieben
+        # Move one troop to another group of the same type
         others = [other for other in new_plan if other is not group and other["source_id"] == group["source_id"]]
         if others and group["count"] > 1:
             group["count"] -= 1
@@ -138,83 +109,81 @@ def mutate(plan: list[dict], cells: list, rng: random.Random) -> list[dict]:
 
 
 def composition_for_army() -> dict:
-    """Die Armee im Format 2 der Engine."""
+    """Return the army in format 2 of the engine."""
     units = [{"id": source_id, "level": level, "count": count} for source_id, (level, count) in ARMY.items()]
     return {"format_version": 2, "units": units, "spells": [], "sieges": [], "squads": [], "heroes": []}
 
 
 def to_orders(plan: list[dict]) -> list[dict]:
-    """Plan -> Absetzbefehle für die Engine (zeitlich sortiert)."""
+    """Convert a plan to engine orders sorted by time."""
     return [{"kind": "troop", **group} for group in sorted(plan, key=lambda group: group["second"])]
 
 
 # ---------------------------------------------------------------------------
-# 3. Suche
+# Search
 # ---------------------------------------------------------------------------
 
 def evaluate_many(plans, layout, args):
-    """Mehrere Pläne gleichzeitig simulieren (der Playground hat mehrere Worker)."""
+    """Simulate several plans in parallel."""
     composition = composition_for_army()
 
     def evaluate(plan):
         result = run_battle(layout, composition, to_orders(plan), th=args.th, mode=args.mode, server=args.server)
         return plan, result
 
-    # ThreadPoolExecutor schickt bis zu "workers" Anfragen gleichzeitig ab
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         return list(pool.map(evaluate, plans))
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Zufallssuche + Verbessern für einen Angriffsplan")
+    parser = argparse.ArgumentParser(description="Random search and hill climbing for an attack plan")
     parser.add_argument("--server", default=DEFAULT_SERVER)
     parser.add_argument("--layout", type=Path, default=DEFAULT_LAYOUT)
     parser.add_argument("--th", type=int, default=19)
-    parser.add_argument("--mode", default="minimum", help="Verteidigung: minimum oder max")
-    parser.add_argument("--random", type=int, default=40, help="Anzahl zufälliger Pläne (Phase A)")
-    parser.add_argument("--improve", type=int, default=40, help="Anzahl Verbesserungsversuche (Phase B)")
-    parser.add_argument("--workers", type=int, default=2, help="gleichzeitige Simulationen")
-    parser.add_argument("--seed", type=int, default=1, help="Zufallsstartwert: gleicher Wert = gleiche Suche")
+    parser.add_argument("--mode", default="minimum", help="defense strength: minimum or max")
+    parser.add_argument("--random", type=int, default=40, help="number of random plans (phase A)")
+    parser.add_argument("--improve", type=int, default=40, help="number of improvement attempts (phase B)")
+    parser.add_argument("--workers", type=int, default=2, help="parallel simulations")
+    parser.add_argument("--seed", type=int, default=1, help="random seed, equal seeds give equal searches")
     parser.add_argument("--out", type=Path, default=Path("search_results"))
     args = parser.parse_args()
 
-    rng = random.Random(args.seed)   # eigener Zufallsgenerator -> Suche ist wiederholbar
+    rng = random.Random(args.seed)
     layout = json.loads(args.layout.read_bytes())
     args.out.mkdir(exist_ok=True)
     cells = deploy_cells(layout, args.th, args.mode, args.server)
-    print(f"{len(cells)} erlaubte Absetzfelder am Rand der Basis gefunden.")
+    print(f"{len(cells)} deployment cells found at the edge of the base.")
 
-    history = []          # jede Simulation: (Phase, Nummer, Plan, Ergebnis)
+    history = []          # (phase, number, plan, result)
     started = time.perf_counter()
 
-    # --- Phase A: Zufall -------------------------------------------------
+    # --- Phase A: random plans ---
     plans = [random_plan(cells, rng) for _ in range(args.random)]
     for number, (plan, result) in enumerate(evaluate_many(plans, layout, args), 1):
         history.append(("zufall", number, plan, result))
     valid = [(plan, result) for _, _, plan, result in history if result is not None]
     if not valid:
-        print("Keine einzige Simulation hat geklappt. Fehlermeldungen oben lesen.")
+        print("No simulation succeeded, see the error messages above.")
         return
     best_plan, best_result = max(valid, key=lambda item: score(item[1]))
-    print(f"Nach Phase A: bester Score {score(best_result):.0f} "
-          f"({best_result.stars} Sterne, {best_result.destruction} %)")
+    print(f"After phase A: best score {score(best_result):.0f} "
+          f"({best_result.stars} stars, {best_result.destruction} %)")
 
-    # --- Phase B: Verbessern (immer "workers" Varianten auf einmal) ------
+    # --- Phase B: improvement, "workers" variants at a time ---
     attempts = 0
     while attempts < args.improve:
         batch = [mutate(best_plan, cells, rng) for _ in range(min(args.workers, args.improve - attempts))]
         for plan, result in evaluate_many(batch, layout, args):
             attempts += 1
             history.append(("verbessern", attempts, plan, result))
-            # ">" statt ">=": nur echte Verbesserungen übernehmen
+
             if result is not None and score(result) > score(best_result):
                 best_plan, best_result = plan, result
-                print(f"  Versuch {attempts}: neuer Bestwert {score(result):.0f} "
-                      f"({result.stars} Sterne, {result.destruction} %)")
+                print(f"  Attempt {attempts}: new best {score(result):.0f} "
+                      f"({result.stars} stars, {result.destruction} %)")
 
     elapsed = time.perf_counter() - started
 
-    # --- Ergebnisse speichern -------------------------------------------
     with open(args.out / "history.csv", "w", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
         writer.writerow(["phase", "number", "stars", "destruction", "finish_second", "score", "plan"])
@@ -226,12 +195,12 @@ def main():
                                  score(result), json.dumps(plan)])
     (args.out / "best_plan.json").write_text(json.dumps(to_orders(best_plan), indent=2), encoding="utf-8")
 
-    print(f"\nFertig: {len(history)} Simulationen in {elapsed:.0f} s "
-          f"({elapsed / len(history):.2f} s pro Simulation im Schnitt).")
-    print(f"Bester Plan: {best_result.stars} Sterne, {best_result.destruction} %, Score {score(best_result):.0f}")
+    print(f"\nDone: {len(history)} simulations in {elapsed:.0f} s "
+          f"({elapsed / len(history):.2f} s per simulation on average).")
+    print(f"Best plan: {best_result.stars} stars, {best_result.destruction} %, score {score(best_result):.0f}")
     for order in to_orders(best_plan):
-        print(f"  Sekunde {order['second']:>2}: {order['count']:>2}x Truppe {order['source_id']} bei ({order['x']}, {order['y']})")
-    print(f"Alle Ergebnisse: {args.out / 'history.csv'}, bester Plan: {args.out / 'best_plan.json'}")
+        print(f"  Second {order['second']:>2}: {order['count']:>2}x troop {order['source_id']} at ({order['x']}, {order['y']})")
+    print(f"All results: {args.out / 'history.csv'}, best plan: {args.out / 'best_plan.json'}")
 
 
 if __name__ == "__main__":

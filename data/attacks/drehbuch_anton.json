@@ -1,5 +1,5 @@
 {
-  "comment": "Antons 3-Sterne-Angriff (Video 21.12., Legende III). Werte = [Wert, erlaubte Abweichung]. Abweichung 0 = fest.",
+  "comment": "Anton's 3-star attack (video of 21 December, Legend III). Values = [value, allowed deviation]. Deviation 0 = fixed.",
   "opening": {
     "duke_clock": 12,
     "duke_clock_neighbors": [-0.5, 0.5],
