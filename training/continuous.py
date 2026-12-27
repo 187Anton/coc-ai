@@ -1,4 +1,4 @@
-"""Budgeted integrated training V1: existing plan generators, persistent experience,
+"""Continuous training (V4): existing plan generators, persistent experience,
 paired ranker comparison, public-proxy imitation and isolated validation.
 
 No test bases are loaded. Only native full-horizon current-setup results fit the
