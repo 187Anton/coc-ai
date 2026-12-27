@@ -174,6 +174,9 @@ class EngineStateProvider:
                 defense=_defense(obj, profiles.get(obj["id"], {}), privileged))))
         self._ids = {}
         self._last = self._previous = None
+        # Last raw health and resulting state per item. BuildingState is
+        # immutable, so an unchanged health row reuses the earlier object.
+        self._building_cache = [None] * len(self._items)
 
     def observe(self) -> GameState:
         raw = self._battle.state
@@ -184,14 +187,28 @@ class EngineStateProvider:
             self._previous = self._last
         prev = self._previous
         old_units = {u.id: u for u in prev.units} if prev else {}
-        old_buildings = {b.id: b for b in prev.buildings} if prev else {}
         events, units, buildings = [], [], []
-        for native, fields in self._items:
-            _, hp, maximum = raw.get("buildings", {}).get(native, (None, None, None))
-            b = BuildingState(**fields, **_health(hp, maximum, self._private))
+        rows = raw.get("buildings", {})
+        cache = self._building_cache
+        # The first len(self._items) entries of every observation are the
+        # items in a fixed order, so the previous state of an item is at the
+        # same index. Revealed buildings follow and are looked up by ID.
+        old_items = prev.buildings if prev else None
+        for index, (native, fields) in enumerate(self._items):
+            _, hp, maximum = rows.get(native, (None, None, None))
+            key = (type(hp), hp, type(maximum), maximum)
+            cached = cache[index]
+            if cached is not None and cached[0] == key:
+                b = cached[1]
+            else:
+                b = BuildingState(**fields, **_health(hp, maximum, self._private))
+                cache[index] = (key, b)
             buildings.append(b)
-            if hp == 0 and b.id in old_buildings and old_buildings[b.id].hp != 0 and old_buildings[b.id].hp_fraction is not None:
-                events.append(BattleEvent(tick, "destroyed", b.id))
+            if hp == 0 and old_items is not None:
+                old = old_items[index]
+                if old.hp != 0 and old.hp_fraction is not None:
+                    events.append(BattleEvent(tick, "destroyed", b.id))
+        old_buildings = {b.id: b for b in old_items[len(self._items):]} if prev else {}
         if self._visible_combat and not self._private:
             for native, x, y in raw.get("viewer_tesla_beams", ()):
                 if not (0 <= x < 50 and 0 <= y < 50):
