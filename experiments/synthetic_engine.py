@@ -4,7 +4,6 @@ The setup, army, command compilation, transport and all Python observation code
 are the real ones. Only the worker process is replaced. Battle results are
 synthetic and must not be compared with native results.
 """
-import hashlib
 import json
 import shutil
 import sys
@@ -15,8 +14,8 @@ from pathlib import Path
 import _paths  # noqa: F401  (import paths)
 
 import serve
-from clash_sim import encode_document
 from engine_live import Engine, building_profiles
+from synthetic_worker import manifest_key
 
 WORKER = Path(__file__).resolve().with_name("synthetic_worker.py")
 TRAP_OFFSET = 503_000_000
@@ -70,8 +69,7 @@ class SyntheticEngine(Engine):
 
     def register(self, setup):
         """Write the manifest for a setup prepared elsewhere (for example by a cache)."""
-        digest = hashlib.sha256(encode_document(setup["document"])).hexdigest()
-        path = self.manifests / f"{digest}.json"
+        path = self.manifests / f"{manifest_key(setup['document'])}.json"
         if not path.exists():
             temporary = path.with_suffix(".tmp")
             temporary.write_text(json.dumps(manifest(setup["scene"])))

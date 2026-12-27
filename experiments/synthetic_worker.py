@@ -45,6 +45,12 @@ DEFAULT_UNIT = (40_000, 250, 1.5)
 SQUAD_MEMBERS = {4_000_199: (4_000_005, 3)}
 
 
+def manifest_key(document):
+    """The same key for a battle setup with or without commands and end tick."""
+    setup = {key: value for key, value in document.items() if key not in ("cmd", "end_tick")}
+    return hashlib.sha256(json.dumps(setup, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 def spin(microseconds):
     """Consume processor time like a native simulation of the same length."""
     if microseconds <= 0:
@@ -270,11 +276,11 @@ class Worker:
         self.out.flush()
 
     def load(self, document_bytes):
-        digest = hashlib.sha256(document_bytes).hexdigest()
-        path = self.manifests / f"{digest}.json"
+        document = json.loads(document_bytes)
+        path = self.manifests / f"{manifest_key(document)}.json"
         if not path.is_file():
             return None
-        return Battle(json.loads(path.read_text()), json.loads(document_bytes))
+        return Battle(json.loads(path.read_text()), document)
 
     def state(self):
         b = self.battle
