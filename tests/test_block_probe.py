@@ -1,5 +1,5 @@
 import unittest
-from test_multi3 import fixture
+from support import fixture
 import block_probe as b
 
 

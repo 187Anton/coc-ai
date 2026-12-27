@@ -6,9 +6,9 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from support import fixture
 import phase_search as p
 import replay_benchmark as b
-from test_multi3 import fixture
 
 
 class PhaseSearchTests(unittest.TestCase):

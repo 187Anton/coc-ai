@@ -1,8 +1,8 @@
 import json
 import unittest
 
+from support import fixture
 import template_transfer as t
-from test_multi3 import fixture
 
 
 class TransferTests(unittest.TestCase):

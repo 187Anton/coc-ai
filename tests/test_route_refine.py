@@ -2,8 +2,8 @@ import random
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
+from support import fixture
 import route_refine as q
-from test_multi3 import fixture
 
 
 def actor(i,x,y,target=1,hp=100,kind=4_000_005):

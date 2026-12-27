@@ -5,6 +5,7 @@ import json
 import time
 from pathlib import Path
 
+import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
 from multi_report import dashboard
 from multi_data import ROOT, discover, fingerprint, report, score, write_json
 import torch

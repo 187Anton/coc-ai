@@ -27,7 +27,7 @@ from lalo_env import CELLS, MAP_SIZE, REPO, WAIT_TICKS, LaloEnv     # setzt auch
 from base_file import load_base
 from engine_live import Engine, ticks
 from human_replay import EDITOR_OFFSET, ENGINE_KIND, find_source_id, wobble
-from lalo_live import apply_levels
+from army_levels import apply_levels
 
 DATA = REPO / "data"
 

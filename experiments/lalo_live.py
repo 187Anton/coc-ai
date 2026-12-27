@@ -105,11 +105,14 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
 from base_map import BUILDING_ID_OFFSET, BaseMap, cell_of, center, enemy_heroes, unit_vector
 from engine_live import ENGINE_DIR, Engine, describe_defenses, guardian_types, ticks
+from army_levels import apply_levels
 from battle_modifiers import battle_modifiers
-from hero_planner import (OBSERVE_EVERY, HeroOpening, base_corner_cell, clock_direction, describe_line,
-                          describe_opening, line_plan, line_plans, measure_opening, queen_cells_around, queen_options)
+from hero_planner import (OBSERVE_EVERY, HeroOpening, base_corner_cell, describe_line, describe_opening,
+                          measure_opening, queen_cells_around, queen_options)
+from opening_lines import clock_direction, line_plan, line_plans
 
 LAYOUT = ENGINE_DIR / "examples/villages/th19-7def0011b94c5d93.json"
 REPO = Path(__file__).resolve().parents[1]      # Hauptordner coc-ai (diese Datei liegt in coc-ai/attack)
@@ -752,75 +755,6 @@ def play(engine, setup, base, ids, plans, guardians, params, record=False):
         if record:
             result["recording"] = battle.recording()
         return result, controller.log
-
-
-def _simple(name):
-    """Name zum Vergleichen: klein, ohne Leerzeichen/Bindestriche ("Greedy Raven" = "greedyraven")."""
-    return "".join(char for char in str(name).lower() if char.isalnum())
-
-
-def _find(rows, name, group):
-    """Zeile im Engine-Katalog per Name finden (genau oder als Teilwort). Sonst Fehler mit allen Namen."""
-    exact = [row for row in rows if _simple(row["name"]) == _simple(name)]
-    similar = [row for row in rows if _simple(name) in _simple(row["name"])]
-    found = exact or similar
-    if len(found) != 1:
-        raise SystemExit(f"'{name}' in Gruppe {group} nicht eindeutig gefunden. "
-                         f"Möglich: {sorted(row['name'] for row in rows)}")
-    return found[0]
-
-
-def _check_level(row, level):
-    if row.get("levels") and level not in row["levels"]:
-        raise SystemExit(f"{row['name']}: Level {level} gibt es nicht (möglich: {row['levels']})")
-    return level
-
-
-def apply_levels(army, edits, catalogue):
-    """Deine Armee-Änderungen eintragen (Datei für --levels). Zwei Formen:
-      - einfach: {"Name": Level, ...}, z. B. {"Dragon Duke": 25}
-      - ausführlich: {"levels": {...},
-                      "replace": {"Lava Hound": "Ice Hound"},          (Truppe austauschen)
-                      "pets": {"Dragon Duke": ["Phoenix", 10], ...}}   (Held -> [Pet, Level])
-    Namen = englische Namen aus dem Engine-Katalog. Unbekannte Namen -> Fehler mit Liste."""
-    army = json.loads(json.dumps(army))
-    if "levels" not in edits and "replace" not in edits and "pets" not in edits:
-        edits = {"levels": edits}
-    levels = edits.get("levels", {})
-    groups = catalogue["groups"]
-    # 1. Truppen austauschen (z. B. Lavahund -> Eishund). Anzahl bleibt, Level = höchstes, falls nicht angegeben.
-    for old, new in edits.get("replace", {}).items():
-        for group in ("units", "squads", "spells", "sieges"):
-            rows = {row["id"]: row for row in groups.get(group, [])}
-            for entry in army.get(group, []):
-                if _simple(rows.get(entry["id"], {}).get("name")) == _simple(old):
-                    row = _find(groups[group], new, group)
-                    entry["id"], entry["level"] = row["id"], max(row.get("levels") or [entry["level"]])
-                    print(f"  {old} -> {row['name']}")
-    # 2. Level setzen
-    used = set()
-    for group in ("units", "squads", "spells", "sieges", "heroes"):
-        rows = {row["id"]: row for row in groups.get(group, [])}
-        for entry in army.get(group, []):
-            row = rows.get(entry["id"], {"name": entry["id"]})
-            for name, level in levels.items():
-                if _simple(name) == _simple(row["name"]):
-                    entry["level"] = _check_level(row, level)
-                    used.add(name)
-    unknown = set(levels) - used
-    if unknown:
-        raise SystemExit(f"Diese Namen stehen nicht in der Armee: {sorted(unknown)}")
-    # 3. Pets an die Helden hängen (die Engine kann Pets: attack_plan.py setzt sie in den Avatar)
-    heroes = {row["id"]: row for row in groups.get("heroes", [])}
-    for hero_name, (pet_name, pet_level) in edits.get("pets", {}).items():
-        hero = next((entry for entry in army.get("heroes", [])
-                     if _simple(heroes.get(entry["id"], {"name": entry["id"]})["name"]) == _simple(hero_name)), None)
-        if hero is None:
-            raise SystemExit(f"Held '{hero_name}' ist nicht in der Armee")
-        pet = _find(groups.get("pets", []), pet_name, "pets")
-        hero["pet"] = {"id": pet["id"], "level": _check_level(pet, pet_level)}
-        print(f"  {hero_name}: Pet {pet['name']} Level {pet_level}")
-    return army
 
 
 def build_playbook(playbook, engine, setup, base, ids, workers):

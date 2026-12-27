@@ -1,4 +1,3 @@
-import sys
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -8,10 +7,9 @@ import tempfile
 import json
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'training'))
+from support import fixture
 import attack_search as search
 import strength_probe as strength
-from test_multi3 import fixture
 from lalo_tactics import Layout, WARDEN, SQUAD
 
 

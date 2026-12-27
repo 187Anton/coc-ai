@@ -1,4 +1,5 @@
 import unittest
+import support  # noqa: F401  (sets the import paths)
 from lalo_tactics import wave_floor, cohesive_reinforcement
 import wave_experiment as w
 

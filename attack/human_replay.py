@@ -30,7 +30,7 @@ from pathlib import Path
 
 from base_file import load_base
 from engine_live import Engine, describe_defenses, ticks
-from lalo_live import apply_levels
+from army_levels import apply_levels, simple
 
 REPO = Path(__file__).resolve().parents[1]      # Hauptordner coc-ai (diese Datei liegt in coc-ai/attack)
 DATA = REPO / "data"
@@ -42,11 +42,6 @@ GROUP_OF_KIND = {"unit": "units", "squad": "squads", "spell": "spells", "siege":
 ENGINE_KIND = {"unit": "troop"}
 # Namen, die im Katalog anders heißen können: mehrere Schreibweisen nacheinander probieren
 ALIASES = {"Totem Spell": ["Totem"], "Earthquake": ["Earth Quake"], "Overgrowth": ["Root"]}
-
-
-def simple(name):
-    """Name zum Vergleichen: klein und nur Buchstaben/Ziffern."""
-    return "".join(char for char in str(name).lower() if char.isalnum())
 
 
 def find_source_id(army, catalogue, kind, name):

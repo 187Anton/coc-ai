@@ -3,9 +3,9 @@ from unittest.mock import patch
 from types import SimpleNamespace
 from collections import Counter
 
+from support import fixture
 import survival_branch as s
 import strength_probe as strength
-from test_multi3 import fixture
 from lalo_tactics import Layout
 
 

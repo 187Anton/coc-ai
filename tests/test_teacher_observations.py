@@ -1,6 +1,5 @@
 import gzip
 import json
-import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -9,13 +8,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from dataclasses import replace
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'training'))
+from support import fixture
 import teacher_observations as teacher
 import strength_probe as strength
 import lookahead
 from game_state import EngineStateProvider
 from lalo_tactics import Layout
-from test_multi3 import fixture
 from test_game_state import fixture as state_fixture
 
 

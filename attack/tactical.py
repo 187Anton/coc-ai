@@ -9,10 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import dist, isfinite
 
-if __package__:
-    from .game_state import BuildingState, GameState
-else:  # Training startet auch mit attack/ auf sys.path
-    from game_state import BuildingState, GameState
+from game_state import BuildingState, GameState
 
 Point = tuple[float, float]
 BALLOON, DRAGON = 4_000_005, 4_000_063

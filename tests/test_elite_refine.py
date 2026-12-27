@@ -6,8 +6,8 @@ import unittest
 from unittest.mock import patch
 from collections import Counter
 
+from support import fixture
 import elite_refine as e
-from test_multi3 import fixture
 
 
 class EliteTests(unittest.TestCase):

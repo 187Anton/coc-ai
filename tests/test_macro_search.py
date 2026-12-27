@@ -2,8 +2,8 @@ import unittest
 from unittest.mock import patch
 from copy import copy
 
+from support import fixture
 import macro_search as m
-from test_multi3 import fixture
 
 
 class MacroTests(unittest.TestCase):

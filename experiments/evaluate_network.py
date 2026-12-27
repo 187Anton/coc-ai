@@ -18,6 +18,7 @@ from pathlib import Path
 
 import torch
 
+import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
 from check_env import play_random, prepare
 from engine_live import Engine
 from lalo_env import REPO, LaloEnv

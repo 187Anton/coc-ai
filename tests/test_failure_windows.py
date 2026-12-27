@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import support  # noqa: F401  (sets the import paths)
 from failure_windows import symptom, audit
 
 

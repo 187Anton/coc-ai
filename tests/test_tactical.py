@@ -1,8 +1,9 @@
 """Reine Geometrie und hypothetische Effekte, kein nativer Kampf."""
 import unittest
 
-from attack.game_state import BuildingState, DefenseState, GameState, UnitState
-from attack.tactical import BALLOON, WARDEN, DRAGON, PRINCE, analyze
+import support  # noqa: F401  (sets the import paths)
+from game_state import BuildingState, DefenseState, GameState, UnitState
+from tactical import BALLOON, WARDEN, DRAGON, PRINCE, analyze
 
 
 def balloon(identity, x, y=0, **kw):

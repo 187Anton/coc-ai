@@ -6,6 +6,7 @@ from pathlib import Path
 from statistics import mean
 import json
 
+import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
 import block_probe as b
 import macro_search as m
 import route_refine as q

@@ -7,8 +7,8 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
+from support import fixture
 import continuous as c
-from test_multi3 import fixture
 
 
 class ContinuousTests(unittest.TestCase):

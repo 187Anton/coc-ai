@@ -1,13 +1,11 @@
 """Integration with Multi3's synthetic battle fixture, no native combat claims."""
 import contextlib
 import io
-import sys
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "training"))
+from support import fixture
 import lookahead as planner
 
 
@@ -55,7 +53,7 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(4, len(board["items"]))
 
     def test_prefix_divergence_and_cleanup(self):
-        from test_multi3 import fixture, m
+        import multi3 as m
         env, _ = fixture("Base07")
         with self.assertRaisesRegex(ValueError, "public_setup"):
             planner.plan(env, None, {}, budget=2, width=2, horizon=10, interval=6)
@@ -72,7 +70,7 @@ class PlannerTests(unittest.TestCase):
             planner.plan(env, layout, {}, budget=4, width=3, horizon=10, interval=12)
 
     def test_budget_and_commit(self):
-        from test_multi3 import fixture, m
+        import multi3 as m
         for name in planner.BASES:
             env, layout = fixture(name)
             args = SimpleNamespace(seed=41, batch=2)

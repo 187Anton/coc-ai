@@ -7,6 +7,7 @@ import argparse
 from pathlib import Path
 from statistics import mean
 
+import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
 import multi3 as m
 import strength_probe as strength
 from lalo_tactics import Layout

@@ -9,6 +9,7 @@ from pathlib import Path
 from statistics import mean
 from math import dist
 
+import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
 import macro_search as m
 import route_refine as q
 import replay_search as r

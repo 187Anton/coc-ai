@@ -1,5 +1,4 @@
 import json
-import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -8,12 +7,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'training'))
+from support import fixture
 import replay_search as search
 import strength_probe as strength
 from base_map import cell_of, center
 from lalo_tactics import Layout
-from test_multi3 import fixture
 
 
 class ReplaySearchTests(unittest.TestCase):

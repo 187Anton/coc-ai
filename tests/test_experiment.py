@@ -1,6 +1,5 @@
 import gzip
 import json
-import sys
 import tempfile
 import unittest
 from contextlib import contextmanager, redirect_stdout
@@ -8,7 +7,7 @@ from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "training"))
+from support import fixture
 import compare_plans
 import audit_plans
 import stress_plans
@@ -17,7 +16,6 @@ import hidden_scenarios
 import engine_probe
 import lookahead
 from lalo_env import PLACE_TICKS
-from test_multi3 import fixture
 from trajectory import frames, Recorder
 
 

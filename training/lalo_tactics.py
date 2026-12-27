@@ -5,7 +5,7 @@ from statistics import median
 from lalo_env import MAP_SIZE, TROOP_KINDS
 from base_map import BaseMap, HERO_TYPES, angle_between, center, line_distance
 from engine_live import ANGLES
-from hero_planner import facing, line_plans
+from opening_lines import facing, line_plans
 
 DUKE, QUEEN, PRINCE, WARDEN = "Dragon Duke", "Archer Queen", "Minion Prince", "Grand Warden"
 SQUAD = "Balloon Squad"

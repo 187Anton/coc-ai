@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from statistics import median
 
+import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
 from lookahead import TRAINING_BASES
 
 

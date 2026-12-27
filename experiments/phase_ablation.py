@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from time import perf_counter as clock
 
+import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
 import phase_search as p
 import replay_search as r
 from engine_probe import digest, revision

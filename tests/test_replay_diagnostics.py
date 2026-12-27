@@ -2,10 +2,10 @@ import io
 import unittest
 from unittest.mock import patch
 
+from support import fixture
 import phase_ablation as a
 import candidate_benchmark as b
 import phase_search as p
-from test_multi3 import fixture
 
 
 class ReplayDiagnosticsTests(unittest.TestCase):

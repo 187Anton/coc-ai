@@ -1,20 +1,17 @@
 """Public observation adapter and paired experiment with synthetic battle frames."""
-import sys
 import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace
 from io import StringIO
-from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "training"))
+from support import fixture
 import lookahead
 from base_map import center
 from game_state import ArmyState, BuildingState, GameState, UnitState
 from lalo_env import LaloEnv
 from observe_plans import (PublicView, compare, first_difference, reactive, summarize,
                            select_public, portfolio_report)
-from test_multi3 import fixture
 
 
 class ObservationTests(unittest.TestCase):

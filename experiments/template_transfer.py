@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 from statistics import mean
 
+import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
 import macro_search as m
 import phase_search as p
 import replay_search as r

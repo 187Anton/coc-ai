@@ -9,6 +9,7 @@ from pathlib import Path
 import random
 from time import perf_counter as clock
 
+import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
 import route_refine as q
 import phase_search as p
 import replay_search as r

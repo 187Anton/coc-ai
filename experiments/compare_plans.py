@@ -4,6 +4,7 @@ from pathlib import Path
 from time import perf_counter
 
 import torch
+import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
 import multi3 as m
 import lookahead
 from engine_probe import BASES, ENGINE_DIR, revision, digest, working_tree_dirty

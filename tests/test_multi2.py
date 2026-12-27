@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import numpy as np
 
+import support  # noqa: F401  (sets the import paths)
 import multi2 as m
 from multi_data import discover, report, score
 from policy import LaloNet

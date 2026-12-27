@@ -2,7 +2,8 @@ import unittest
 from dataclasses import asdict
 from types import SimpleNamespace
 
-from attack.game_state import EngineStateProvider, HeroState
+import support  # noqa: F401  (sets the import paths)
+from game_state import EngineStateProvider, HeroState
 
 
 def fixture():
@@ -92,7 +93,7 @@ class TestState(unittest.TestCase):
 
     def test_worker_adapter(self):
         try:
-            from attack.engine_live import Battle
+            from engine_live import Battle
         except ModuleNotFoundError as e:
             if e.name not in {"serve", "jsonschema"}:
                 raise

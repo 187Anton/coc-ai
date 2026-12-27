@@ -5,8 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from support import fixture
 import strategic_search as s
-from test_multi3 import fixture
 
 
 class StrategicTests(unittest.TestCase):

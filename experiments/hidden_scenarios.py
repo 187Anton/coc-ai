@@ -11,6 +11,7 @@ from math import dist
 import random
 from statistics import median
 
+import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
 import lookahead
 from check_env import DATA, load_base
 from village_editor import HOME_SIZE, catalogue

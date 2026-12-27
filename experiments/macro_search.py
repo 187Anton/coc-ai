@@ -13,6 +13,7 @@ from pathlib import Path
 from statistics import mean
 from time import perf_counter as clock
 
+import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
 import elite_refine as e
 import phase_search as p
 import replay_search as r

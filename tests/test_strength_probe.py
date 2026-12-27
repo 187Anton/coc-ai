@@ -1,4 +1,3 @@
-import sys
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
@@ -6,9 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "training"))
+from support import fixture
 import strength_probe as probe
-from test_multi3 import fixture
 from lalo_tactics import Layout
 
 

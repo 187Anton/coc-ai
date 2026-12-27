@@ -9,57 +9,9 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from support import fixture
 import multi3 as m
-import serve
-from engine_live import Battle
 from lalo_tactics import staged_count, cone, SQUAD, DUKE
-
-
-class FixtureBattle(Battle):
-    def __enter__(self):
-        self.actors = []
-        return self
-
-    def __exit__(self, *errors):
-        pass
-
-    def deploy(self, kind, source, x, y):
-        super().deploy(kind, source, x, y)
-        if kind in ("hero", "squad", "troop"):
-            if kind == "hero":
-                source = self.engine.library.groups["heroes"][source]["nativeId"]
-            if kind == "squad":
-                source = 4000005
-            self.actors.append(dict(team=0, data_id=source, x=x, y=y, hp=100, max_hp=100,
-                                    id=1+len(self.actors)))
-
-    def step_to(self, tick):
-        self.tick = min(tick, self.end_tick)
-        actors = self.actors.copy()
-        if self.tick < 2400:
-            for a in self.actors:
-                if a["data_id"] == 4000005:
-                    actors.append(dict(a, team=1, data_id=28000001, id=900))
-                    break
-        self.state = dict(actors=actors, buildings={}, stars=0, destruction=0,
-                          tick=self.tick, rejected=[], finished=self.tick >= self.end_tick)
-        self.queued.clear()
-        return self.state
-
-
-class FixtureEngine(m.Engine):
-    def battle(self, setup):
-        return FixtureBattle(self, setup)
-
-
-def fixture(name):
-    engine = FixtureEngine()
-    engine.sprites = serve.Sprites(serve.DERIVED / "village-viewer/assets", None)
-    engine.library = serve.CompositionLibrary(serve.DERIVED / "village-viewer/compositions", engine.sprites)
-    with contextlib.redirect_stdout(io.StringIO()):
-        setup, _ = m.prepare(engine, f"bases/{name}.json")
-    env = m.LaloEnv(engine, setup)
-    return env, m.Layout(env)
 
 
 class Tests(unittest.TestCase):
