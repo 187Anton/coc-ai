@@ -268,4 +268,3 @@ def describe_opening(variant):
     return (f"Archer Queen {tuple(variant['queen_cell'])}, arrow at {variant['queen_fire_tick'] / 62.5:.2f} s "
             f"(hits {', '.join(variant['queen_hits']) or '-'}), earthquakes on {variant['quake_name']} "
             f"-> value {variant['value']} ({', '.join(variant['destroyed'])})")
-

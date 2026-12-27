@@ -12,7 +12,7 @@ for (const frames of [[frame(1)],[frame(0),frame(0)],[frame(0),frame(5)],[{n:0,s
 assert.throws(() => parseCapture({...data,version:2}));
 for (const path of process.argv.slice(2)) {
   const capture = parseCapture(JSON.parse(fs.readFileSync(path,"utf8")));
-  console.log("Swift-Export gelesen", capture.frames.length, "Ansichten");
+  console.log("Swift export read:", capture.frames.length, "views");
 }
 // Exercise the actual angle handler with a minimal canvas stand-in.
 const page=fs.readFileSync(require("node:path").join(__dirname,"index.html"),"utf8");
