@@ -304,7 +304,7 @@ def batch(store, native, base, cycle, args, deadline):
     if plan is None:
         seed = args.seed + cycle * 100003 + int(base[-2:]) * 1009
         pool = generate(store, base, env, layout, setup, args.pool, seed)
-        weights = fit_ranker(store.experiences())
+        weights = fit_ranker(store.ranker_inputs())
         arms = choose_arms(pool, args.budget, weights, seed)
         prior = max((rank(row)[:2] for *_, row in store.experiences(base, setup)), default=(-1, 0))
         plan = dict(setup=setup, pool=pool, arms=arms, seed=seed, prior_best=list(prior))

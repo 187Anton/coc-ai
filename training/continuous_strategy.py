@@ -130,7 +130,7 @@ def mixed_control(pool, shuffled, budget):
 def fit(store, fit_ranker):
     return fit_ranker(
         (ident, base, setup, dict(features=candidate['public_features']), row)
-        for ident, base, setup, candidate, row in store.strategic_experiences()
+        for ident, base, setup, candidate, row in store.strategic_ranker_inputs()
     )
 
 
@@ -151,7 +151,7 @@ def train_base(store, native, base, cycle, args, deadline, setup_for, feature, f
     if done:
         return plan['report']
     if plan is None:
-        known = {index for index, b, h, _, _ in store.strategic_experiences() if b == base and h == setup}
+        known = {index for index, b, h, _, _ in store.strategic_ranker_inputs() if b == base and h == setup}
         seed = args.seed + cycle * 100003 + int(base[-2:]) * 1039
         pool = candidates(public, layout, base, setup, seed, args.pool, feature, known)
         weights = fit(store, fit_ranker)

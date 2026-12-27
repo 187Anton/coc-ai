@@ -4,6 +4,9 @@ import json
 import sqlite3
 import zlib
 from pathlib import Path
+
+import numpy as np
+
 from engine_probe import digest
 from lookahead import TRAINING_BASES
 
@@ -205,6 +208,34 @@ class Store:
             )
         for ident, row_base, row_setup, candidate, result in self.db.execute(query, args):
             yield ident, row_base, row_setup, unpack(candidate), unpack(result)
+
+    def ranker_inputs(self):
+        """(id, base, setup, features, result) for every experience row, in table order.
+
+        Only the fields the linear rankers read are kept: 'features' and
+        'public_features' of the candidate, 'valid', 'stars' and 'destruction'
+        of the result. Experience rows are never changed or deleted, so each
+        row is decoded once and later calls only read rows added since.
+        """
+        cache = self.__dict__.setdefault('_ranker_cache', dict(rowid=0, rows=[]))
+        query = 'SELECT rowid,id,base,setup,candidate,payload FROM experience WHERE rowid>? ORDER BY rowid'
+        for rowid, ident, base, setup, candidate, result in self.db.execute(query, (cache['rowid'],)):
+            candidate, result = unpack(candidate), unpack(result)
+            cache['rows'].append((
+                ident, base, setup,
+                # Arrays keep the memory small (about 20 MB for 12,600 rows of 192 values).
+                {key: np.asarray(candidate[key]) for key in ('features', 'public_features') if key in candidate},
+                {key: result[key] for key in ('valid', 'stars', 'destruction') if key in result},
+            ))
+            cache['rowid'] = rowid
+        return list(cache['rows'])
+
+    def strategic_ranker_inputs(self):
+        """ranker_inputs() restricted to public strategy rows, like strategic_experiences()."""
+        rows = [row for row in self.ranker_inputs() if row[0][:7].lower() == 'public-']
+        if any(row[1] not in TRAINING_BASES for row in rows):
+            raise ValueError('Non-training strategic experience')
+        return rows
 
     def strategic_experiences(self):
         for ident, base, setup, candidate, result in self.db.execute(
