@@ -159,6 +159,24 @@ class ArchiveTests(unittest.TestCase):
                 with self.assertRaises(sqlite3.OperationalError):
                     db.execute("DELETE FROM meta")
 
+    def test_profile_ranker_scan_is_training_only(self):
+        from profile_v4_archive import compact_ranker_rows
+        with sqlite3.connect(":memory:") as db:
+            db.execute("CREATE TABLE experience(id,base,setup,candidate,payload)")
+            db.execute("INSERT INTO experience VALUES(?,?,?,?,?)",
+                       ("offline","Base04","s",pack({"features":[1,2]}),pack(outcome(2,70))))
+            db.execute("INSERT INTO experience VALUES(?,?,?,?,?)",
+                       ("public","Base05","s",pack({"public_features":[1,2,3]}),pack(outcome(1,60))))
+            rows,samples,stats=compact_ranker_rows(db)
+            self.assertEqual(len(samples),2)
+            self.assertEqual(stats["rows"],2)
+            self.assertEqual(rows["public"][0][3]["features"],[1,2,3])
+            self.assertEqual(rows["offline"][0][4]["stars"],2)
+            db.execute("INSERT INTO experience VALUES(?,?,?,?,?)",
+                       ("heldout","Base20","s",pack({"features":[1,2]}),pack(outcome(3,100))))
+            with self.assertRaises(ValueError):
+                compact_ranker_rows(db)
+
     def test_console_does_not_invent_per_base_data(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"source.txt"
