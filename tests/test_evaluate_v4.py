@@ -1,4 +1,5 @@
 """Regression tests for the standalone archive and pool evaluation."""
+from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
@@ -161,7 +162,7 @@ class ArchiveTests(unittest.TestCase):
 
     def test_profile_ranker_scan_is_training_only(self):
         from profile_v4_archive import compact_ranker_rows
-        with sqlite3.connect(":memory:") as db:
+        with closing(sqlite3.connect(":memory:")) as db:
             db.execute("CREATE TABLE experience(id,base,setup,candidate,payload)")
             db.execute("INSERT INTO experience VALUES(?,?,?,?,?)",
                        ("offline","Base04","s",pack({"features":[1,2]}),pack(outcome(2,70))))

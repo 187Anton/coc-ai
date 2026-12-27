@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
+from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
@@ -88,7 +89,7 @@ def benchmark(run, repo, out, fit_steps, inference_samples):
         result["serialization"] = dict(serialization, rows=len(packed),
                                        compressed_bytes=sum(len(r[3])+len(r[4]) for r in packed))
         scratch = out/"write-probe.sqlite"
-        with sqlite3.connect(scratch) as dest:
+        with closing(sqlite3.connect(scratch)) as dest:
             dest.execute("PRAGMA journal_mode=WAL")
             dest.execute("CREATE TABLE experience(id TEXT PRIMARY KEY,base TEXT,setup TEXT,candidate BLOB,payload BLOB)")
             def write():
