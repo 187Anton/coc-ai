@@ -59,6 +59,29 @@ class PoolTests(unittest.TestCase):
         self.assertLess(e.selection_rank(invalid),e.selection_rank(outcome(0,0)))
         self.assertEqual(e.summarize([invalid,outcome(3,100)])["mean_stars"],1.5)
 
+    def test_observed_cache_is_explicitly_a_subset(self):
+        rows = {(0, "Base17", "strategy_actual:a"): outcome(3, 100),
+                (0, "Base17", "strategy_hypothesis:a"): outcome(2, 70),
+                (0, "Base17", "strategy_actual:b"): outcome(1, 50),
+                (0, "Base20", "strategy_actual:x"): outcome(3, 100)}
+        result = e.observed_cache_coverage(rows, 18)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["matched_records"], 1)
+        self.assertEqual(result[0]["actual_records"], 2)
+        self.assertEqual(result[0]["expected_pool_size"], 18)
+        self.assertIn("not verified", result[0]["note"])
+
+    def test_command_diagnostics_do_not_use_invalid_commands(self):
+        cards = [dict(name="Balloon Squad", kind="squad", count=3),
+                 dict(name="Grand Warden", kind="hero", count=1)]
+        row = dict(outcome(2, 70), commands=[[100, "Balloon Squad", 25*50],
+                                            [120, "Grand Warden", 25*50]])
+        result = e.command_diagnostics(row, cards)
+        self.assertEqual(result["entry_side"], "west")
+        self.assertEqual(result["warden_minus_first_balloon_ticks"], 20)
+        self.assertEqual(result["remaining_command_inventory"]["Balloon Squad"], 2)
+        self.assertIsNone(e.command_diagnostics(dict(row, valid=False), cards))
+
     def test_timed_command_identity(self):
         cards=[dict(kind="wait",source=16),dict(kind="wait",source=64),
                dict(kind="hero_ability"),dict(kind="troop")]

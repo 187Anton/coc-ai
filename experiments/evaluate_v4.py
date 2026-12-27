@@ -272,6 +272,57 @@ def analyze_rounds(rounds, evals):
                 missing_modes=[m for m in MODES if not any(x["mode"] == m for x in curves)])
 
 
+def observed_cache_coverage(evaluations, pool_size=None):
+    """Selected/cached candidates are a biased subset, never a reconstructed pool."""
+    result = []
+    for base in VALIDATION:
+        public, actual = {}, {}
+        for (cycle, b, mode), row in evaluations.items():
+            if cycle != 0 or b != base:
+                continue
+            if mode.startswith("strategy_hypothesis:"):
+                public[mode.split(":", 1)[1]] = row
+            elif mode.startswith("strategy_actual:"):
+                actual[mode.split(":", 1)[1]] = row
+        common = sorted(public.keys() & actual.keys())
+        if not (public or actual):
+            continue
+        result.append(dict(
+            base=base, expected_pool_size=pool_size, hypothesis_records=len(public),
+            actual_records=len(actual), matched_records=len(common),
+            observed_actual=summarize(list(actual.values())),
+            best_observed_actual=max((score(row) for row in actual.values()), default=None),
+            observed_public_actual_agreement=avg([score(public[i]) == score(actual[i]) for i in common]),
+            note="Biased observed subset; candidate identities and complete pool not verified.",
+        ))
+    return result
+
+
+def command_diagnostics(row, cards):
+    """Describe valid observed command sequences; do not infer tactical causality."""
+    if not row.get("valid") or not row.get("commands"):
+        return None
+    commands = row["commands"]
+    counts = Counter(name for _, name, _ in commands)
+    initial = next(((tick, cell) for tick, name, cell in commands if name in ("Ice Hound", "Balloon Squad")), None)
+    if initial:
+        tick, cell = initial
+        x, y = cell % 50 + .5, cell // 50 + .5
+        entry = min(("west", "east", "north", "south"),
+                    key={"west": x, "east": 50-x, "north": y, "south": 50-y}.get)
+    else:
+        tick, cell, entry = None, None, None
+    first_balloon = next((t for t, name, _ in commands if name == "Balloon Squad"), None)
+    warden = next((t for t, name, _ in commands if name == "Grand Warden"), None)
+    remaining = {c["name"]: max(0, c["count"]-counts[c["name"]])
+                 for c in cards if c["kind"] != "wait"}
+    return dict(entry_side=entry, first_air_deployment_tick=tick, first_air_deployment_cell=cell,
+                command_counts=dict(counts), remaining_command_inventory=remaining,
+                warden_minus_first_balloon_ticks=warden-first_balloon if warden is not None and first_balloon is not None else None,
+                visible_enemy_seen=row.get("visible_enemy_seen"), revealed_teslas=row.get("revealed_teslas"),
+                note="Valid requested commands and local inventory estimate, not independent engine receipt verification.")
+
+
 def inspect_run(folder):
     folder = Path(folder)
     path = folder / "experience.sqlite"
@@ -363,6 +414,7 @@ def inspect_run(folder):
                 archive_counts=counts, experience_population=population(experiences, cards_by_setup), batches=batches,
                 experience_by_round=experience_by_round,
                 unique_cached_validation_records=logical,
+                observed_cache_coverage=observed_cache_coverage(evaluations, metadata.get("config", {}).get("pool")),
                 offline_timing=dict(simulator_seconds=seconds, union_candidate_records=simulations,
                                     records_per_simulator_second=simulations/seconds if seconds else None,
                                     note="Summed archived execution times; not end-to-end throughput or engine start count."),
@@ -524,11 +576,16 @@ def native_diagnostics(args, out):
         raise ValueError("Engine revision or working tree differs from archive")
     if not cycles:
         raise ValueError("No complete checkpoint")
-    checkpoint = args.checkpoint or source / f"strategy_ranker_{cycles[-1]:05}.json"
+    checkpoint = (args.checkpoint or source / f"strategy_ranker_{cycles[-1]:05}.json").resolve()
+    if checkpoint.parent != source:
+        raise ValueError("Checkpoint must belong to the supplied run directory")
     raw = checkpoint.read_bytes()
     snapshot = json.loads(raw)
     if snapshot["cycle"] not in cycles or snapshot["pool"] != config["pool"]:
         raise ValueError("Checkpoint does not match a completed archived round and pool size")
+    canonical = read_json(source / f"strategy_ranker_{snapshot['cycle']:05}.json")
+    if not canonical or canonical.get("weights") != snapshot.get("weights"):
+        raise ValueError("Checkpoint weights do not match archived round checkpoint")
     seeds = tuple(args.seeds or SEEDS)
     if len(set(seeds)) != len(seeds):
         raise ValueError("Seeds must be distinct")
@@ -645,6 +702,8 @@ def native_diagnostics(args, out):
                                 results["timings"][target+"_wall_s"]+=time.monotonic()-t
                                 results["timings"][target+"_planning_s"]+=row.get("planning_s",0)
                             entries[i][target]=row
+                            if target == "actual":
+                                entries[i]["behavior"]=command_diagnostics(row, public.cards)
                             persist()
                     metrics=pool_metrics(entries,ranked,baseline if preferences else None)
                     k=search_budget
@@ -753,10 +812,14 @@ def main(argv=None):
     save_json(out/"evaluation.json",report)
     for index,run in enumerate(runs):
         label=f"run_{index+1:02}"
-        for key in ("curves","per_base","training","comparisons","behavior","batches","experience_population","experience_by_round","policy"):
+        for key in ("curves","per_base","training","comparisons","behavior","batches","experience_population","experience_by_round","policy","observed_cache_coverage"):
             write_csv(out/f"{label}_{key}.csv",run.get(key,[]))
         plot(out/f"{label}_stars.svg",run["curves"],"mean_stars","Mean stars",3)
         plot(out/f"{label}_destruction.svg",run["curves"],"mean_damage","Mean destruction (%)",100)
+        ranker_curves=[dict(r, mode=r["component"]) for r in run["training"]
+                       if r["base"] == "aggregate" and r["component"].startswith("offline_")]
+        plot(out/f"{label}_offline_stars.svg",ranker_curves,"mean_stars","Offline candidate mean stars",3)
+        plot(out/f"{label}_offline_destruction.svg",ranker_curves,"mean_damage","Offline candidate mean destruction (%)",100)
     lines=["# V4 evaluation","",f"Discovered {len(runs)} independent sources. No cross-run aggregation.",""]
     for run in runs:
         lines.extend([f"## {Path(run['id']).name}",f"Source: {run['source']}","",

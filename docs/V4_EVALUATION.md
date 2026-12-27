@@ -20,7 +20,7 @@ Keep V4 frozen as a reference. Obtain complete archives, reconstruct and score e
 
 The local workspace has an empty `results/` directory and no prepared training Python environment. The second local project copy has older Lalo output, not the continuous archives. The local machine is macOS arm64; the documented native runtime requires Linux x86-64. The adjacent engine checkout reports `328d1d6ead464ea583038fd6bf022c510a432c82`; this alone does not establish that it is the engine revision of every historical run. GitHub CLI is authenticated but `gh codespace list` returned HTTP 403 (missing codespace scope). No access to `/workspaces/coc-ai` or `/workspaces/coc-ai-check` was available; no native evaluation was started.
 
-Available evidence is the checked-in README and separately saved console excerpts, not intact historical databases. The excerpts were copied into ignored `results/evaluation/evidence/`; `local-readonly-final/` contains generated JSON, CSV, SVG curves and Markdown. Sources are identified here so the evidence can be checked without treating snippets as original archives.
+Available evidence is the checked-in README and separately saved console excerpts, not intact historical databases. The excerpts were copied into ignored `results/evaluation/evidence/`; `local-readonly-verification/` contains generated JSON, CSV, SVG curves and Markdown. Sources are identified here so the evidence can be checked without treating snippets as original archives.
 
 | Source/run | Evidence available | Completion/initialization |
 |---|---|---|
@@ -76,7 +76,7 @@ Current V4 trains a *separate* linear model using public-layout macro proposals 
 
 Run04: -0.15 stars, +4.15 destruction points. **No measured advantage on the primary objective.** Both search arms used two public hypotheses and one actual attack logically; caching means that engine executions are not three per observation. The random baseline was one draw per base repeated across 20 rounds; neither 60 results nor the round means are independent draws. Early fallback should be separated using the raw evaluation `ranker_ready` field. The smoke experiment has a different generator, pool and budget; its single round is not comparable. Budget-one mixed control cannot mix two families. Per-base pairs and checkpoint-ready outcomes are missing in the available console excerpt.
 
-`evaluate_v4.py` extracts all completed rounds from read-only SQLite preferentially, or JSON reports; partial console input is labelled separately. It calculates matched per-base pairs only when logical budgets match; offline comparisons use ready base-round or round means, not fictitious corresponding candidate identities. Invalid attacks count zero. It reports checkpoint trajectories, distinct IDs, separate archive bests, available realized command lists, failure flags, and cached cycle-zero records. A DB cache entry is not an engine-execution counter.
+`evaluate_v4.py` extracts all completed rounds from read-only SQLite preferentially, or JSON reports; partial console input is labelled separately. It calculates matched per-base pairs only when logical budgets match; offline comparisons use ready base-round or round means, not fictitious corresponding candidate identities. Invalid attacks count zero. It reports checkpoint trajectories, distinct IDs, separate archive bests, available realized command lists, failure flags, and cached cycle-zero records. A separate matched-cache subset diagnostic is explicitly biased and cannot establish the complete candidate pool. A DB cache entry is not an engine-execution counter.
 
 ## 5. Candidate generation quality and complete-pool protocol
 
@@ -185,7 +185,7 @@ python3 -B experiments/evaluate_v4.py \
   --out results/evaluation/local-readonly-recheck
 ```
 
-All eight new evaluator tests passed. Existing suite was attempted: 27 import errors because the local Python lacks PyTorch (and the documented prepared engine environment). No native tests ran. The evidence files and outputs are intentionally ignored by Git.
+All ten new evaluator tests passed. Existing suite was attempted: 27 import errors because the local Python lacks PyTorch (and the documented prepared engine environment). No native tests ran. The evidence files and outputs are intentionally ignored by Git.
 
 No branch was pushed. Transfer a Git bundle of the analysis branch to the Codespace using the approved user workflow (for example upload it from VS Code). Do not change the active training checkout. On the Mac:
 
