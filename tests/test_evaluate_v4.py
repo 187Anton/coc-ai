@@ -1,0 +1,127 @@
+"""Regression tests for the standalone archive and pool evaluation."""
+import hashlib
+import json
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import unittest
+import zlib
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments"))
+import evaluate_v4 as e
+
+
+def pack(value):
+    return zlib.compress(json.dumps(value).encode())
+
+
+def outcome(stars, damage, tick=100, valid=True):
+    return dict(stars=stars,destruction=damage,tick=tick,valid=valid)
+
+
+class PoolTests(unittest.TestCase):
+    def test_exact_random_pair_and_public_ties(self):
+        rows=[dict(public=outcome(1,50),actual=outcome(3,100),model_score=0),
+              dict(public=outcome(1,50),actual=outcome(0,20),model_score=1),
+              dict(public=outcome(0,20),actual=outcome(2,70),model_score=2)]
+        result=e.pool_metrics(rows,[2,1,0])
+        self.assertEqual(result["unordered_pairs"],3)
+        self.assertEqual(result["public_tied_pairs"],1)
+        self.assertAlmostEqual(result["random_pair"]["mean_stars"],1.5)
+        self.assertAlmostEqual(result["random_single"]["mean_stars"],5/3)
+        self.assertEqual(result["model_regret"],[1,30])
+        self.assertTrue(result["model_missed_triple"])
+        self.assertEqual(result["top_k"]["3"]["oracle_score"],(3,100))
+
+    def test_eighteen_candidates(self):
+        rows=[dict(public=outcome(i%3,20+i),actual=outcome(i%3,20+i),model_score=i)
+              for i in range(18)]
+        result=e.pool_metrics(rows,list(reversed(range(18))))
+        self.assertEqual(result["unordered_pairs"],153)
+        self.assertEqual(result["random_pair"]["games"],306)
+        self.assertEqual(result["public_ranking"]["spearman"],1)
+        self.assertEqual(result["public_ranking"]["accuracy"],1)
+
+    def test_constant_scores_and_incomplete_pool(self):
+        rows=[dict(public=outcome(2,70),actual=outcome(2,70),model_score=1)]*2
+        result=e.pool_metrics(rows,[0,1])
+        self.assertIsNone(result["model_ranking"]["spearman"])
+        self.assertIsNone(result["model_ranking"]["accuracy"])
+        with self.assertRaises(ValueError):
+            e.pool_metrics(rows,[0,0])
+        with self.assertRaises(ValueError):
+            e.pool_metrics([dict(public=outcome(1,50))],[0])
+
+    def test_invalid_is_zero_in_metrics_but_loses_selection(self):
+        invalid=outcome(3,100,valid=False)
+        self.assertEqual(e.score(invalid),(0,0))
+        self.assertLess(e.selection_rank(invalid),e.selection_rank(outcome(0,0)))
+        self.assertEqual(e.summarize([invalid,outcome(3,100)])["mean_stars"],1.5)
+
+    def test_timed_command_identity(self):
+        cards=[dict(kind="wait",source=16),dict(kind="wait",source=64),
+               dict(kind="hero_ability"),dict(kind="troop")]
+        self.assertEqual(e.timed_commands([(1,5),(2,99),(3,50)],cards),
+                         e.timed_commands([(0,0)]*4+[(2,0),(3,50),(0,0)],cards))
+
+
+class ArchiveTests(unittest.TestCase):
+    def test_sqlite_read_only_snapshot_and_budget_matching(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            path=root/"experience.sqlite"
+            with sqlite3.connect(path) as db:
+                db.executescript("CREATE TABLE meta(key,value); CREATE TABLE rounds(cycle,payload);"
+                                 "CREATE TABLE evaluations(cycle,base,mode,payload);"
+                                 "CREATE TABLE experience(id,base,setup,candidate,payload);")
+                db.execute("INSERT INTO meta VALUES(?,?)",("config",pack({"project":"revision"})))
+                modes={"strategy_search":dict(score=[2,90],valid=True,simulations=3),
+                       "strategy_search_control":dict(score=[2,70],valid=True,simulations=3),
+                       "strategy_mixed_control":dict(score=[3,100],valid=True,simulations=2)}
+                report=dict(cycle=1,validation={"Base17":modes,"Base20":modes},
+                            metrics={m:dict(mean_stars=2,mean_damage=90,triples=0) for m in modes})
+                db.execute("INSERT INTO rounds VALUES(?,?)",(1,pack(report)))
+                db.execute("INSERT INTO evaluations VALUES(?,?,?,?)",(1,"Base17","strategy_search",
+                            pack(dict(stars=2,destruction=90,valid=True,ranker_ready=True,simulations=3))))
+                db.execute("INSERT INTO experience VALUES(?,?,?,?,?)",("id","Base04","setup",
+                            pack({"kind":"macro"}),pack(outcome(3,100))))
+                db.execute("INSERT INTO experience VALUES(?,?,?,?,?)",("test","Base20","setup",
+                            pack({"kind":"macro"}),pack(outcome(3,100))))
+            before=hashlib.sha256(path.read_bytes()).digest()
+            run=e.inspect_run(root)
+            self.assertEqual(before,hashlib.sha256(path.read_bytes()).digest())
+            self.assertEqual(run["completed_rounds"],1)
+            self.assertEqual(len(run["experience_population"]),1)
+            self.assertTrue(all(row["base"]=="Base17" for row in run["per_base"]))
+            comparisons=[r for r in run["comparisons"] if r["base"]=="all"]
+            self.assertEqual(len(comparisons),1)
+            self.assertEqual(comparisons[0]["wins"],1)
+            self.assertEqual(comparisons[0]["destruction_delta"],20)
+            with e.archive(path) as db:
+                with self.assertRaises(sqlite3.OperationalError):
+                    db.execute("DELETE FROM meta")
+
+    def test_console_does_not_invent_per_base_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"source.txt"
+            path.write_text('ROUND 7 {"metrics":{"standalone":{"mean_stars":0,"mean_damage":9,"triples":0}}}\n'
+                            'PROGRESS {"completed_rounds":7}\n')
+            row=e.inspect_console(path)
+            self.assertEqual(row["completed_rounds_observed"],1)
+            self.assertEqual(row["progress"]["completed_rounds"],7)
+            self.assertEqual(row["per_base"],[])
+            self.assertIsNone(row["curves"][0]["valid"])
+
+    def test_discovery_keeps_runs_separate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for name in ("run01","run02"):
+                path=root/name
+                path.mkdir()
+                (path/"report.json").write_text("[]")
+            self.assertEqual([x.name for x in e.discover([root])],["run01","run02"])
+
+
+if __name__=="__main__":
+    unittest.main()
