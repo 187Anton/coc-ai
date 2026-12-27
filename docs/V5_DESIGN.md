@@ -1,9 +1,9 @@
 # V5: isolated pure PPO design proposal
 
 Status: design only, no implementation or training authorized by this document. The
-current V4 evaluation is incomplete because the native archive and Codespace are
-unavailable. The proposed architecture is a hypothesis, not a conclusion that PPO
-is better. See [V4_EVALUATION.md](V4_EVALUATION.md).
+V4 evaluation uses all five original archives and reconstructed complete
+historical candidate pools in the Codespace. The proposed architecture is a
+hypothesis, not a conclusion that PPO is better. See [V4_EVALUATION.md](V4_EVALUATION.md).
 
 ## 1. Evidence and reusable components
 
@@ -12,9 +12,19 @@ proposals on known training layouts without proving public strategic transfer; i
 public strategy ranker has not beaten the fixed random control in mean stars. The
 standalone neural model is unstable and lacks some observations available to the
 rule-based controller. A small PPO continuation of imitation underperformed on
-average in run03, but it does not test pure PPO from scratch. This motivates an
-isolated experiment, not abandoning V4 or concluding the controller is the
-bottleneck. A better observation space, fairer credit assignment, measurable
+average in run03, but it does not test pure PPO from scratch. The 72 fully scored historical actual candidates contain zero triples;
+run04 final top1 underperforms the exact uniform expectation in stars and
+its two-plan final improvement is small and inconsistent by base. The
+independent frozen final-checkpoint run (30 pools, 540 actual candidates)
+finds one triple (0.185%), missed by learned top1, top2 and top5 public
+search. The learned top1 achieves 1.467 stars against exact random 1.413,
+but a training-only layout-independent preference achieves 1.700. Pairwise
+model ranking accuracy is 52.1%; public hypothesis 63.2%. Thus V5
+can reasonably test whether broader tactical decisions escape the joint
+generator/controller ceiling, but V4 evidence cannot isolate that ceiling
+to either component. No training architecture can be assumed to solve it.
+This motivates an isolated experiment, not abandoning V4 or concluding the
+controller is the bottleneck. A better observation space, fairer credit assignment, measurable
 throughput and more diverse data are prerequisites.
 
 Reuse after verification:
@@ -37,8 +47,10 @@ Reuse after verification:
 
 ## 2. Components to modify: observation and environment boundary
 
-The following audit is based on current production code c23c66c, not on successful
-native capture tests. `continuous_policy.View` explicitly constructs
+The following observation-contract audit is based on current production code
+c23c66c. Native engine probe confirms actor visuals are available and all 72
+actual historical candidate traces report visible enemy evidence; this is not
+a complete field-by-field capture equivalence test of the neural policy. `continuous_policy.View` explicitly constructs
 `EngineStateProvider(..., visible_combat=False)`. By contrast,
 `continuous_strategy.play` calls `observe_plans.reactive(..., visible_combat=True)`
 which enables projectile capture, then uses a public provider and PublicView.
@@ -192,6 +204,25 @@ spell/deployment differences on training layouts before PPO. Set action-space
 ablation as an initial experiment with matched decisions, ticks, battles and
 engine costs. A coarse-to-fine head is the preferred precision-preserving
 candidate, not accepted until measured.
+
+Archive-only geometric diagnostic: 39 public training lessons (13 layouts)
+from the final run04 checkpoint, no new battles. Map each 2×2 bin to the
+smallest legal fine cell (deterministic tie-break; all fine centers in a
+bin are equally distant from its center). Public deployment masks have
+384–568 legal fine cells per layout but only 96–142 coarse legal bins;
+the exact representable fine fraction is 25.0–27.9%. Of 1,248 recorded
+legal deployment actions (troops, squad, siege, heroes), only 451
+(36.1%) map to the identical fine cell. Mean shift 0.705 tiles, max 1.414.
+For 543 spell actions, 107 (19.7%) are identical under the same bin rule,
+mean shift 0.907 tiles, max 1.414. All original spatial actions were
+legal in these public masks. Full spell grid has 2,500 cells, coarse
+625. These measures are **not** attack score differences, and the
+deterministic representative is only one possible mapping. They
+contradict treating 25×25 as lossless; they do not prove that the loss
+prevents three-star attacks. Hierarchical coarse-to-fine retains all legal
+fine cells; pilot it against the reduced grid and the existing 50×50.
+The archived demonstrations are used only for evaluation of geometry,
+never in pure PPO training.
 
 ## 6. Action masking and conditional distributions
 
@@ -356,26 +387,58 @@ architecture is identical or that their compute scales to ours.
 
 ## 12. Estimated computational requirements
 
-No reliable full-battle measured throughput is available in this session.
-The conditional smoke archive-record rate is not a pure PPO battle rate.
-Measure native + projection/decision, model inference, collection, optimizer
-and reporting on the intended hardware. Estimate total
-`T = N/q_rollout + U*t_update + initialization/checkpoint/validation`
-where q_rollout is complete battles per second including decisions and inference,
-and U is number of updates. If q measures native only, add inference and
-projection cost or account for overlapping execution explicitly.
+Measured V4 native reactive full-battle workload (not pure PPO): on a
+two-core, 8 GiB Codespace, the unprofiled smoke diagnostic performs
+14 new outcomes in 19.331 s of play (0.724/s), or 25.507 s total
+(0.549/s including startup, environment setup and serialization). The
+profiled run04 performs 52 new outcomes in 103.33 s play (0.503/s); the
+profiler and evaluation-only repeated full JSON serialization depress
+its total rate (0.310/s). These include the rule-based controller, public
+projection and engine interaction; no PPO network inference or update
+was timed. Linear rank inference is negligible for V4. The engine
+short-probe runs roughly 373–466 simulated seconds per real second under
+sparse actions, but that is not complete reactive battle throughput.
+Fixed-script batch replay is ~2× faster on four programs at matched
+endpoints, not interchangeable with sequential adaptive rollouts.
+Two workers gave only ~9.6% batch improvement in that workload.
+The longer unprofiled frozen run (1,080 complete public/actual outcomes)
+gives the more representative full-diagnostic reference: 0.652 outcomes/s
+including reporting, 0.675/s play only, 27.60 minutes overall. This is
+single-worker and full-horizon strategic execution, not neural PPO.
+Profiled training-only V4 encoder + neural argmax inference takes
+0.181 s across 64 frames (~2.83 ms/decision, encoding alone 0.81 ms);
+eight imitation updates with batch32 take 3.434 s. This model and
+optimizer differ from a V5 actor/critic; use these only as CPU
+reference costs. At 200 decisions/battle, a non-overlapping 2.83 ms
+inference path would add ~0.57 s per battle while a pure PPO collector may
+differ substantially; measure batched inference and optimization before
+estimating their actual overhead.
 
-Illustrative sensitivity table, **not measured predictions**, at 0.25, 1 and
-4 fully completed battles/sec. The last column requires substantial validated
-parallel throughput and is not an expectation.
+Use the measured reactive rates as **reference scenarios**, not measured
+V5 forecasts. The pure PPO collector may require substantially more (or
+fewer) decisions/engine messages per battle, different inference and
+observation costs, and nontrivial optimization. Formula:
+`T = N/q_rollout + U*t_update + initialization/checkpoint/validation`,
+where q_rollout includes complete engine interaction and policy decisions,
+and U is number of updates. If q measures native only, add projection,
+inference and communication or account for overlapping execution explicitly.
 
-| Full battles | 0.25/s | 1/s | 4/s |
-|---:|---:|---:|---:|
-| 10,000 | 11.11 h | 2.78 h | 0.69 h |
-| 50,000 | 55.56 h | 13.89 h | 3.47 h |
-| 100,000 | 111.11 h | 27.78 h | 6.94 h |
-| 250,000 | 277.78 h | 69.44 h | 17.36 h |
-| 500,000 | 555.56 h | 138.89 h | 34.72 h |
+| Full battles | 0.675/s (V4 frozen play reference) | 0.652/s (V4 frozen diagnostic total) | 0.25/s (slower hypothetical PPO) | 2/s (unverified improved rollout) |
+|---:|---:|---:|---:|---:|
+| 10,000 | 4.12 h | 4.26 h | 11.11 h | 1.39 h |
+| 50,000 | 20.58 h | 21.30 h | 55.56 h | 6.94 h |
+| 100,000 | 41.15 h | 42.60 h | 111.11 h | 13.89 h |
+| 250,000 | 102.88 h | 106.51 h | 277.78 h | 34.72 h |
+| 500,000 | 205.76 h | 213.02 h | 555.56 h | 69.44 h |
+
+At 500k battles the measured full V4 play reference alone is about 8.6
+continuous days; a pure PPO learner adds rollout-network and optimization
+costs. The 2/s scenario is a target requiring measured multi-worker or
+serial improvements, not a claim about this Codespace. Measure the PPO
+collector on the intended hardware before selecting rollout budgets.
+Without a field-by-field observation audit and a pilot measuring decisions
+per battle, do not infer architecture feasibility solely from another
+developer's number of battles.
 
 Add optimization and evaluation costs; wait/group choices change decision
 count and engine ticks. Measure average and tail decisions/battle and memory
