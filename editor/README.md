@@ -104,11 +104,12 @@ node editor/test_defense_model.cjs
 node editor/test_tiles.cjs
 node editor/test_gallery.cjs
 python3 editor/test_settings.py
+python3 editor/test_search.py
 ```
 
 | Test | Additional requirements |
 | --- | --- |
-| `test_settings.py` | Playwright with Chromium |
+| `test_settings.py`, `test_search.py` | Playwright with Chromium |
 | `test_views.py` | Playwright and the local Base01 screenshots |
 | `test_recognize.py` | Playwright and a local base draft |
 | `test_roundtrip.py` | Playwright and the prepared engine fork |

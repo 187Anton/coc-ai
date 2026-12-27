@@ -516,6 +516,68 @@
       Mortar: "Mortar",
       Firespitter: "Firespitter",
     };
+    // German search terms from the earlier German interface. They are never displayed or saved.
+    const germanAliases = {
+      "Town Hall": ["Rathaus", "RH"],
+      EmptyHeroFlag: "Flagge",
+      Wall: "Mauer",
+      "Air Defense": "Luftabwehr",
+      "Clan Castle": "Clanburg",
+      "Hidden Tesla": "Tesla",
+      "Inferno Tower": "Infernoturm",
+      "X-Bow": "X-Bogen",
+      "Bomb Tower": "Bombenturm",
+      "Firecracker Tower": "Firecracker",
+      "Spiky Tower": "Spiky",
+      "Siege Workshop": "Werkstatt",
+      "Hero Hall": "Heldenhalle",
+      "Gold Storage": "Goldlager",
+      "Revenge Tower": "Revenge",
+      "Squad Barracks": "Squads",
+      "Builders Hut": "Bauhütte",
+      "Dark Spell Factory": ["Dunkle Zauberfabrik", "Dunkle ZF"],
+      "Ricochet Cannon": "Ricochet",
+      "Super Wizard Tower": "Super Mage",
+      Barracks: "Kaserne",
+      Laboratory: "Labor",
+      Blacksmith: "Schmiede",
+      "Helper Hut": "Helferhütte",
+      "Dark Barracks": "Dunkle Kaserne",
+      Mortar: "Mörser",
+      "Multi Gear Tower": "Multi-Gear",
+      Firespitter: "Feuerspucker",
+      "Giga Bomb": "Gigabombe",
+      "Giant Bomb": "Riesenbombe",
+      "Crafting Station": "Werkstation",
+      "Guardian Building": "Guardian",
+      "Spring Trap": "Sprungfalle",
+      "Seeking Air Mine": "Luftmine",
+      "Skeleton Trap": "Skelettfalle",
+      Archer: "Bogenschützin",
+      Barbarian: "Barbar",
+      Witch: "Hexe",
+      "Ice Golem": "Eisgolem",
+      Headhunter: "Kopfjägerin (Headhunter)",
+      Wizard: "Magier",
+      Valkyrie: "Walküre",
+      Balloon: "Ballon",
+      Minion: "Lakai",
+      Dragon: "Drache",
+      Giant: "Riese",
+      Goblin: "Kobold",
+      "Hog Rider": "Schweinereiter",
+      "Lava Hound": "Lavahund",
+      "Super Witch": "Superhexe",
+      "Super Archer": "Super-Bogenschützin",
+      "Super Wizard": "Supermagier",
+      "Super Minion": "Superlakai",
+      "Super Dragon": "Superdrache",
+    };
+    const normalizeSearch = (value) => value.toLowerCase().normalize("NFD")
+      .replace(/[\u0300-\u036f\s.-]/g, "");
+    const matchesSearch = (query, name) =>
+      [name, labels[name], germanAliases[name]].flat().some(
+        (term) => term && normalizeSearch(term).includes(normalizeSearch(query)));
     const FORMAT = "clash-playground-village",
       BASE_FORMAT = "coc-ai-base"; // layout and settings in one file
     // Only the view rotates. Engine coordinates and image calibration stay fixed.
@@ -764,8 +826,6 @@
       pick.setAttribute("aria-label", "Troop");
       const plus = document.createElement("button");
       plus.id = "addtroop";
-      const normalize = (value) => value.toLowerCase().normalize("NFD")
-        .replace(/[\u0300-\u036f\s.-]/g, "");
       const names = Object.keys(troops).sort((a, b) =>
         a.localeCompare(b),
       );
@@ -776,10 +836,9 @@
             ? "Change count" : "Add";
       }
       function filter() {
-        const query = normalize(search.value);
         pick.replaceChildren();
         for (const name of names) {
-          if (normalize(name).includes(query))
+          if (matchesSearch(search.value, name))
             pick.append(new Option(name + " · " + troops[name] + " sp.", name));
         }
         pick.disabled = !pick.length;
@@ -936,7 +995,7 @@
       draw();
     }
     function list() {
-      const q = $("search").value.toLowerCase(),
+      const q = $("search").value,
         g = $("group").value;
       $("list").replaceChildren();
       for (const k of Object.keys(palette).sort((a, b) =>
@@ -945,7 +1004,7 @@
         const p = palette[k];
         if (
           (g && p.group !== g) ||
-          !(k + " " + (labels[k] || "")).toLowerCase().includes(q)
+          !matchesSearch(q, k)
         )
           continue;
         const btn = document.createElement("button");
