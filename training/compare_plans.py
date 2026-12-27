@@ -1,6 +1,5 @@
 """Paired, blind transfer of policies and short-horizon search. Never train here."""
 import argparse
-import json
 from pathlib import Path
 from time import perf_counter
 

@@ -43,7 +43,6 @@ from recorded_replay import make_recording    # noqa: E402
 from defense_profile import ANGLES            # noqa: E402  (Himmelsrichtungen der Engine in Grad)
 from armies import DATABASE                   # noqa: E402  (Ordner game_database)
 from trial_stats import building_stats        # noqa: E402  (liest Reichweite, Schaden, Luft/Boden ...)
-from battle_modifiers import battle_modifiers # noqa: E402  (Legenden-Modifier: Werte zum Anzeigen)
 
 TICKS_PER_SECOND = 1000 / TICK_MS             # 62,5
 TILE_UNITS = 512                              # 1 Feld = 512 Engine-Einheiten

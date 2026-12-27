@@ -18,7 +18,7 @@ import phase_search as p
 import replay_search as r
 import strength_probe as strength
 from lalo_tactics import Layout, route_cost
-from engine_probe import digest, revision
+from engine_probe import revision
 from replay_benchmark import document, score
 from clash_sim import SimulationError
 from localization import MessageError

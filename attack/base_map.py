@@ -34,9 +34,6 @@ OTHER_AIR_DEFENSE_VALUE = 3      # geschätzt: sonstige Verteidigung, die Ballon
 GROUND_DEFENSE_VALUE = 1         # geschätzt: trifft nur Bodentruppen
 JUNK_VALUE = 0.2                 # Lager, Minen, Kasernen ... ("Müll", zählt nur für Prozent)
 CRAFTED_VALUE = 7                # Anton: Cake-a-pult (Handwerks-Verteidigung) "so 7, 8", hoher Flächenschaden
-# Gegnerischer Held (auf einem Banner) getötet. Anton (Video 21.12.): "unten sind noch alle 4 Helden,
-# was ja ein riesiger Wert ist". Zahl GESCHÄTZT: etwa wie ein Super-Magierturm.
-ENEMY_HERO_VALUE = 8
 HERO_TYPES = range(28_000_000, 29_000_000)
 
 
@@ -128,24 +125,6 @@ class BaseMap:
         if self.is_defense(item):
             return GROUND_DEFENSE_VALUE
         return JUNK_VALUE
-
-    def destroyed_value(self, state, heroes_seen=None):
-        """Summe der Werte aller zerstörten Gebäude in einem Kampfzustand.
-        heroes_seen = IDs der gegnerischen Helden, die im Kampf schon da waren: jeder davon, der
-        jetzt nicht mehr lebt, zählt ENEMY_HERO_VALUE (die Helden-Ecke ist viel wert)."""
-        total = 0.0
-        if heroes_seen:
-            total += ENEMY_HERO_VALUE * len(heroes_seen - enemy_heroes(state))
-        for native_id, item in self.by_native.items():
-            row = state["buildings"].get(native_id)
-            if row is not None and row[1] <= 0:
-                total += self.value(item)
-        return total
-
-    def destroyed_names(self, state, minimum_value=3):
-        """Namen der zerstörten wertvollen Gebäude (für den Bericht)."""
-        return sorted(item["name"] for native_id, item in self.by_native.items()
-                      if self.value(item) >= minimum_value and state["buildings"].get(native_id, (0, 1))[1] <= 0)
 
     # --- Geometrie ----------------------------------------------------------------
     def nearest_cell(self, point):

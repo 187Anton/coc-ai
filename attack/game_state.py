@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import hypot
-from typing import Protocol
 
 
 @dataclass(frozen=True)
@@ -111,18 +110,6 @@ class GameState:
     @property
     def seconds(self):
         return self.tick * 0.016
-
-
-@dataclass(frozen=True)
-class Observation:
-    """One possible reconstruction of a frame, optionally with alternatives."""
-    state: GameState
-    alternatives: tuple[GameState, ...] = ()
-
-
-class StateProvider(Protocol):
-    """Implement observe() for video, live screen or replay without native imports."""
-    def observe(self) -> GameState: ...
 
 
 def _health(hp, maximum, privileged):

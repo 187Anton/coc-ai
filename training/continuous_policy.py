@@ -12,7 +12,7 @@ from torch.nn import functional as F
 from policy import LaloNet
 from game_state import EngineStateProvider
 from teacher_observations import frame_input, static_input
-from lalo_env import TROOP_KINDS, MAP_SIZE
+from lalo_env import TROOP_KINDS
 
 CHANNELS=23
 
@@ -92,12 +92,6 @@ def replay_lesson(actual,public,row,seed):
         if not actual.done or actual.rejected or any(actual.battle.state[k]!=row[k] for k in ('stars','destruction')) or actual.battle.tick!=row['tick']:return []
         return samples
     finally:actual.close()
-
-
-def lesson_samples(public,rows):
-    view=View(None,public)
-    return [(*view.encode(r['frame']),view.cell_mask(r['card']),r['card'],r['cell'],
-             view.cards[r['card']]['kind'] not in ('wait','hero_ability')) for r in rows]
 
 
 def training_sample(view,row):

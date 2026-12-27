@@ -27,7 +27,7 @@
 import math
 from concurrent.futures import ThreadPoolExecutor
 
-from base_map import angle_between, cell_of, center, enemy_heroes
+from base_map import angle_between, cell_of, center
 from engine_live import ticks
 
 OBSERVE_EVERY = 8                 # alle 8 Ticks (0,128 s) hinschauen, wie in lalo_live.py
@@ -36,10 +36,6 @@ QUEEN_AIM_TOLERANCE = 10          # Grad: so genau muss die Königin in die gepl
 QUEEN_TIMEOUT = ticks(6)          # Notfall: so lange nach dem Absetzen spätestens zünden
 DEFAULT_QUAKE_OFFSET = 62         # Ticks nach der späteren Fähigkeit bis zum 1. Erdbeben (~1 s)
 DEFAULT_QUAKE_SPACING = 8         # Ticks zwischen den Erdbeben
-# So lange nach der letzten Aktion messen wir den zerstörten Wert. v5: 25 s statt 6 s, weil die Helden
-# danach noch die ganze Ecke räumen (Antons Angriff: ~35-40 s warten, bis unten alles weg war).
-# Gezählt werden dann auch getötete gegnerische Helden.
-MEASURE_AFTER = ticks(25)
 
 
 def own_unit(state, data_id, start_ids):
@@ -183,156 +179,6 @@ class HeroOpening:
 
     def last_action_tick(self):
         return max(self.ticks.values(), default=0)
-
-
-class HeroPlanner:
-    """Sucht mit Probe-Kämpfen die besten Helden-Auftakte für eine Basis."""
-
-    def __init__(self, engine, setup, base, ids, workers=2):
-        self.engine, self.setup, self.base, self.ids, self.workers = engine, setup, base, ids, workers
-        self.probes = 0
-
-    # --- ein Probe-Kampf -------------------------------------------------------------
-    def probe(self, plan, observe_queen=False):
-        """Spielt nur den Auftakt und misst danach den zerstörten Wert.
-        Gibt (Wert, Auftakt-Objekt, Zustand) zurück."""
-        plan = dict(plan, ids=self.ids)
-        with self.engine.battle(self.setup) as battle:
-            start_ids = {actor["id"] for actor in battle.state.get("actors", [])}
-            opening = HeroOpening(battle, self.base, plan, start_ids)
-            opening.start()
-            state = battle.state
-            heroes_seen = enemy_heroes(state, start_ids)     # gegnerische Helden, die wir schon gesehen haben
-            while not battle.finished():
-                target = battle.tick + OBSERVE_EVERY
-                scheduled = opening.next_tick()
-                if scheduled is not None:
-                    target = min(target, scheduled)
-                state = battle.step_to(max(target, battle.tick + 1))
-                opening.update(state)
-                heroes_seen |= enemy_heroes(state, start_ids)
-                if observe_queen:
-                    # zuschauen, bis die Königin 6 s auf dem Feld war
-                    if "queen_deploy" in opening.ticks and battle.tick > opening.ticks["queen_deploy"] + QUEEN_TIMEOUT:
-                        break
-                elif "duke" in opening.ticks and not opening.scheduled \
-                        and ("queen" in opening.ticks or not plan.get("queen_cell")) \
-                        and ("quakes" in opening.ticks or not plan.get("quake_spot")) \
-                        and battle.tick > opening.last_action_tick() + MEASURE_AFTER:
-                    break
-                if battle.tick > ticks(50):          # Sicherheitsnetz
-                    break
-        self.probes += 1
-        return self.base.destroyed_value(state, heroes_seen), opening, state
-
-    def _many(self, plans, **options):
-        with ThreadPoolExecutor(max_workers=self.workers) as pool:
-            return list(pool.map(lambda plan: (plan, *self.probe(plan, **options)), plans))
-
-    # --- Stufe 1: Drachenfürst ---------------------------------------------------------
-    def plan_duke(self):
-        results = self._many([{"duke_cell": cell} for cell in self.base.edge_cells_by_sector(24)])
-        results.sort(key=lambda entry: entry[1], reverse=True)
-        return [{"duke_cell": plan["duke_cell"], "duke_landing": opening.landing(), "value_duke": value,
-                 "destroyed_duke": self.base.destroyed_names(state)}
-                for plan, value, opening, state in results]
-
-    # --- Stufe 2: Königin -----------------------------------------------------------
-    def queen_cells(self, landing, count=5, spacing=3):
-        """Absetzfelder nahe der Landestelle, untereinander mind. `spacing` Felder auseinander."""
-        near = sorted((cell for cell in self.base.cells if math.dist(cell, landing) <= 8),
-                      key=lambda cell: math.dist(cell, landing))
-        chosen = []
-        for cell in near:
-            if all(math.dist(cell, other) >= spacing for other in chosen):
-                chosen.append(cell)
-            if len(chosen) == count:
-                break
-        return chosen or [self.base.nearest_cell(landing)]
-
-    def plan_queen(self, duke_plan):
-        cells = self.queen_cells(duke_plan["duke_landing"])
-        # a) zuschauen: in welche Richtungen schaut sie nacheinander?
-        watched = self._many([{"duke_cell": duke_plan["duke_cell"], "queen_cell": cell} for cell in cells],
-                             observe_queen=True)
-        candidates = []
-        for plan, _, opening, _ in watched:
-            angles = []
-            for _, angle in opening.queen_facings:
-                if all(angle_between((math.cos(math.radians(angle)), math.sin(math.radians(angle))),
-                                     (math.cos(math.radians(seen)), math.sin(math.radians(seen)))) > 15
-                       for seen in angles):
-                    angles.append(angle)
-            for angle in angles[:4]:
-                candidates.append({"duke_cell": duke_plan["duke_cell"], "queen_cell": plan["queen_cell"],
-                                   "queen_angle": round(angle, 1)})
-        if not candidates:                     # Königin hat nie irgendwohin geschaut: Richtung Mitte
-            cell = cells[0]
-            angle = math.degrees(math.atan2(self.base.center[1] - cell[1], self.base.center[0] - cell[0]))
-            candidates = [{"duke_cell": duke_plan["duke_cell"], "queen_cell": cell, "queen_angle": round(angle, 1)}]
-        # b) jede Richtung als Pfeil-Richtung ausprobieren
-        results = self._many(candidates)
-        plan, value, opening, state = max(results, key=lambda entry: entry[1])
-        return dict(duke_plan, queen_cell=plan["queen_cell"], queen_angle=plan["queen_angle"], value_heroes=value,
-                    destroyed_heroes=self.base.destroyed_names(state)), state
-
-    # --- Stufe 3: Erdbeben ------------------------------------------------------------
-    def quake_spots(self, state, limit=12):
-        """Kandidaten: wertvolle Gebäude, die nach dem Heldendurchgang noch stehen, ihre Gruppen-Mitte,
-        und die Basismitte."""
-        alive = [item for native_id, item in self.base.by_native.items()
-                 if state["buildings"].get(native_id, (0, 1))[1] > 0]
-        valuable = [item for item in alive if self.base.value(item) >= 3]
-        spots = [self.base.center]
-        for item in valuable:
-            spots.append(center(item))
-            group = [center(other) for other in valuable if math.dist(center(other), center(item)) <= 4]
-            spots.append((sum(x for x, _ in group) / len(group), sum(y for _, y in group) / len(group)))
-
-        def nearby_value(spot):
-            return sum(self.base.value(item) for item in alive if math.dist(center(item), spot) <= 4)
-
-        unique = []
-        for spot in sorted(spots, key=nearby_value, reverse=True):
-            if all(math.dist(spot, other) > 1.5 for other in unique):
-                unique.append(spot)
-        return unique[:limit]
-
-    def plan_quakes(self, hero_plan, hero_state):
-        candidates = [dict(hero_plan, quake_spot=spot) for spot in self.quake_spots(hero_state)]
-        candidates = [{key: plan[key] for key in ("duke_cell", "queen_cell", "queen_angle", "quake_spot")}
-                      for plan in candidates]
-        results = self._many(candidates)
-        plan, value, opening, state = max(results, key=lambda entry: entry[1])
-        return dict(hero_plan, quake_spot=[round(v, 2) for v in plan["quake_spot"]], value_total=value,
-                    destroyed_total=self.base.destroyed_names(state), queen_fired_angle=opening.queen_fired_angle,
-                    quake_targets=self._names_near(plan["quake_spot"]))
-
-    def _names_near(self, spot, radius=3.5):
-        return sorted(item["name"] for item in self.base.buildings
-                      if math.dist(center(item), spot) <= radius and self.base.value(item) >= 1)
-
-    # --- alles zusammen -----------------------------------------------------------
-    def plan(self, keep=3):
-        """Die `keep` besten kompletten Auftakte (Drachenfürst + Königin + Erdbeben), bester zuerst."""
-        dukes = self.plan_duke()
-        plans = []
-        for duke_plan in dukes[:keep]:
-            hero_plan, hero_state = self.plan_queen(duke_plan)
-            plans.append(self.plan_quakes(hero_plan, hero_state))
-        plans.sort(key=lambda plan: plan["value_total"], reverse=True)
-        return plans
-
-
-def describe(plan):
-    """Plan als lesbarer Text (für die Ausgabe)."""
-    return (f"Drachenfürst {tuple(plan['duke_cell'])} -> landet bei {tuple(round(v) for v in plan['duke_landing'])}, "
-            f"Wert {plan['value_duke']:.1f} ({', '.join(plan['destroyed_duke']) or '-'})\n"
-            f"    + Königin {tuple(plan['queen_cell'])}, Pfeil Richtung {plan['queen_angle']:.0f}°: "
-            f"Wert {plan['value_heroes']:.1f}\n"
-            f"    + 3 Erdbeben auf {tuple(plan['quake_spot'])} ({', '.join(plan['quake_targets']) or '-'}): "
-            f"Wert {plan['value_total']:.1f}\n"
-            f"    zerstört: {', '.join(plan['destroyed_total'])}")
 
 
 # ---------------------------------------------------------------------------

@@ -1,7 +1,5 @@
 import io
-import json
 import unittest
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import phase_ablation as a

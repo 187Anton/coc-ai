@@ -6,7 +6,6 @@ candidate evaluator. Old runs are historical seed proposals, not comparable labe
 """
 import argparse
 from collections import Counter
-from copy import copy
 import hashlib
 import json
 from pathlib import Path
@@ -329,7 +328,7 @@ def reinforce_policy(store,native,args,cycle,bc,deadline):
     atomic_torch(checkpoint,state);return state
 
 
-def policy_champion(out,store):
+def policy_champion(store):
     """Select for deployment only, not for teacher labels; retain earlier best."""
     reports=store.reports()
     if not reports:return None
@@ -553,7 +552,7 @@ def main():
                     if path.exists():
                         value=dict(json.loads(path.read_text()),mode=mode,metrics=score)
                         tmp=args.out/'best_strategy.partial';tmp.write_text(json.dumps(value,indent=2));os.replace(tmp,args.out/'best_strategy.json')
-                champion=policy_champion(args.out,store)
+                champion=policy_champion(store)
                 initial=args.out/'initial_policy.json'
                 best_cycle,best_mode,best_metrics=champion
                 if initial.exists():

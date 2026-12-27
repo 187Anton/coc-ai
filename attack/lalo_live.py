@@ -106,7 +106,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from base_map import BUILDING_ID_OFFSET, BaseMap, cell_of, center, enemy_heroes, unit_vector
-from engine_live import ENGINE_DIR, Engine, battle_modifiers, describe_defenses, guardian_types, ticks
+from engine_live import ENGINE_DIR, Engine, describe_defenses, guardian_types, ticks
+from battle_modifiers import battle_modifiers
 from hero_planner import (OBSERVE_EVERY, HeroOpening, base_corner_cell, clock_direction, describe_line,
                           describe_opening, line_plan, line_plans, measure_opening, queen_cells_around, queen_options)
 
@@ -238,7 +239,6 @@ class LaloController:
         self.overgrown = set()        # R9: Gebäude, die der Wurzelzauber stillgelegt hat
         self.last_haste = -10_000     # R11: Tick des letzten Eilzaubers
         self.haste_spots = []         # R11: wo schon Eilzauber liegen (nie zweimal auf dieselbe Stelle)
-        self.wave2_balloon_ids = set()
 
     # --- Helfer -----------------------------------------------------------------
     def _progress(self, point):
