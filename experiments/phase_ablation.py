@@ -1,4 +1,5 @@
 """Privileged offline factorial replay of independent position edits on a winning lineage."""
+
 import argparse
 from itertools import product
 import json
@@ -47,15 +48,20 @@ def factorial_plan(chain, cards, max_edits=8):
         for edit in mutation['edits']:
             i = edit['index']
             before, after = tuple(edit['before']), tuple(edit['after'])
-            if (i in indices or not 0 <= i < len(current) or current[i] != before
-                    or before[:2] != after[:2] or before == after):
+            if (
+                i in indices
+                or not 0 <= i < len(current)
+                or current[i] != before
+                or before[:2] != after[:2]
+                or before == after
+            ):
                 raise ValueError('Conflicting or non-position edit in lineage')
             indices.add(i)
             edits.append(dict(edit, before=before, after=after, child_seed=child['seed']))
             current[i] = after
         if tuple(current) != p.effective(child['actions'], cards):
             raise ValueError('Lineage contains additional or truncated commands; cannot isolate edits')
-        checkpoints[(1 << len(edits))-1] = child
+        checkpoints[(1 << len(edits)) - 1] = child
     if not edits or len(edits) > max_edits:
         raise ValueError(f'Need 1..{max_edits} independent edits')
     variants = []
@@ -68,9 +74,15 @@ def factorial_plan(chain, cards, max_edits=8):
         actions = p.compile_actions(commands)
         if actions is None:
             raise ValueError('Non-compilable factorial variant')
-        variants.append(dict(mask=mask, enabled=[e['card'] for bit,e in zip(bits,edits) if bit],
-                             actions=actions, expected=checkpoints.get(mask)))
-    return edits, sorted(variants, key=lambda x:x['mask'])
+        variants.append(
+            dict(
+                mask=mask,
+                enabled=[e['card'] for bit, e in zip(bits, edits) if bit],
+                actions=actions,
+                expected=checkpoints.get(mask),
+            )
+        )
+    return edits, sorted(variants, key=lambda x: x['mask'])
 
 
 def analyze(env, chain, log, max_edits=8):
@@ -81,16 +93,29 @@ def analyze(env, chain, log, max_edits=8):
         t = clock()
         row = r.execute(env, item['actions'], trace=trace)
         expected = item['expected']
-        record = dict(mask=item['mask'], enabled=item['enabled'], proposed_actions=item['actions'],
-                      result=row, execution_trace=trace, simulation_s=clock()-t,
-                      reference_seed=expected['seed'] if expected else None)
+        record = dict(
+            mask=item['mask'],
+            enabled=item['enabled'],
+            proposed_actions=item['actions'],
+            result=row,
+            execution_trace=trace,
+            simulation_s=clock() - t,
+            reference_seed=expected['seed'] if expected else None,
+        )
         if expected is not None:
-            record['reference_match'] = row['valid'] and all(row[k] == expected[k] for k in ('stars','destruction','tick'))
-        log.write(json.dumps(record)+'\n')
+            record['reference_match'] = row['valid'] and all(
+                row[k] == expected[k] for k in ('stars', 'destruction', 'tick')
+            )
+        log.write(json.dumps(record) + '\n')
         log.flush()
         results.append(record)
-        print(item['mask'], item['enabled'], {k:row.get(k) for k in ('valid','stars','destruction','tick')}, flush=True)
-    by_mask = {row['mask']:row['result'] for row in results}
+        print(
+            item['mask'],
+            item['enabled'],
+            {k: row.get(k) for k in ('valid', 'stars', 'destruction', 'tick')},
+            flush=True,
+        )
+    by_mask = {row['mask']: row['result'] for row in results}
     effects = []
     for i, edit in enumerate(edits):
         pairs = []
@@ -99,13 +124,22 @@ def analyze(env, chain, log, max_edits=8):
                 continue
             after = by_mask[mask | (1 << i)]
             if before['valid'] and after['valid']:
-                pairs.append(dict(context_mask=mask, delta={k:after[k]-before[k] for k in ('stars','destruction','tick')}))
+                pairs.append(
+                    dict(context_mask=mask, delta={k: after[k] - before[k] for k in ('stars', 'destruction', 'tick')})
+                )
         effects.append(dict(edit=edit, paired_effects=pairs))
-    return dict(edits=edits, cases=len(results), valid=sum(x['result']['valid'] for x in results),
-                reference_match=all(x.get('reference_match',True) for x in results),
-                results=[{k:v for k,v in x.items() if k not in ('execution_trace','proposed_actions','result')}
-                         | {k:x['result'].get(k) for k in ('valid','stars','destruction','tick')} for x in results],
-                effects=effects)
+    return dict(
+        edits=edits,
+        cases=len(results),
+        valid=sum(x['result']['valid'] for x in results),
+        reference_match=all(x.get('reference_match', True) for x in results),
+        results=[
+            {k: v for k, v in x.items() if k not in ('execution_trace', 'proposed_actions', 'result')}
+            | {k: x['result'].get(k) for k in ('valid', 'stars', 'destruction', 'tick')}
+            for x in results
+        ],
+        effects=effects,
+    )
 
 
 def main():
@@ -115,36 +149,44 @@ def main():
     parser.add_argument('--base', choices=p.BASES, default='Base08')
     parser.add_argument('--arm', choices=p.ARMS, default='phased_coordinated')
     parser.add_argument('--seed', type=int, help='Child ID; default is first valid triple')
-    parser.add_argument('--max-edits', type=int, choices=range(1,9), default=8)
+    parser.add_argument('--max-edits', type=int, choices=range(1, 9), default=8)
     args = parser.parse_args()
     engine_rev = p.validate_source(args.run)
-    folder = args.run/args.base/args.arm
-    roots = json.loads((folder/'parents.json').read_text())
-    trials = [json.loads(line) for line in (folder/'trials.jsonl').read_text().splitlines()]
-    chain = lineage(roots,trials,args.seed)
+    folder = args.run / args.base / args.arm
+    roots = json.loads((folder / 'parents.json').read_text())
+    trials = [json.loads(line) for line in (folder / 'trials.jsonl').read_text().splitlines()]
+    chain = lineage(roots, trials, args.seed)
     args.out.mkdir(parents=True)
-    report = dict(status='running', privileged=True, split='training', engine=engine_rev,
-                  project=revision(r.m.REPO), base=args.base, arm=args.arm,
-                  source_run=str(args.run), lineage=[x['seed'] for x in chain])
+    report = dict(
+        status='running',
+        privileged=True,
+        split='training',
+        engine=engine_rev,
+        project=revision(r.m.REPO),
+        base=args.base,
+        arm=args.arm,
+        source_run=str(args.run),
+        lineage=[x['seed'] for x in chain],
+    )
     try:
         r.m.torch.set_num_threads(1)
         with r.m.Engine(1) as native:
-            setup,_ = r.m.prepare(native,'bases/'+args.base+'.json')
-            env = r.m.LaloEnv(native,setup)
-            setup_hash = digest(dict(setup=setup,cards=env.cards,engine=engine_rev))
+            setup, _ = r.m.prepare(native, 'bases/' + args.base + '.json')
+            env = r.m.LaloEnv(native, setup)
+            setup_hash = digest(dict(setup=setup, cards=env.cards, engine=engine_rev))
             if any(row['setup_hash'] != setup_hash for row in chain[1:]):
                 raise ValueError('Setup does not match the saved lineage')
             report['setup_hash'] = setup_hash
-            with (args.out/'trials.jsonl').open('x') as log:
-                report.update(analyze(env,chain,log,args.max_edits))
+            with (args.out / 'trials.jsonl').open('x') as log:
+                report.update(analyze(env, chain, log, args.max_edits))
         if not report['reference_match']:
             raise RuntimeError('Previously observed reference scores did not reproduce')
-        report['status']='completed'
+        report['status'] = 'completed'
     except BaseException as e:
-        report.update(status='failed',error=f'{type(e).__name__}: {e}')
+        report.update(status='failed', error=f'{type(e).__name__}: {e}')
         raise
     finally:
-        r.m.write_json(args.out/'summary.json',report)
+        r.m.write_json(args.out / 'summary.json', report)
 
 
 if __name__ == '__main__':

@@ -1,4 +1,5 @@
 """Transactional experience/archive for the continuous private training loop."""
+
 import json
 import sqlite3
 import zlib
@@ -16,8 +17,8 @@ def unpack(value):
 
 
 class Store:
-    def __init__(self,path,config):
-        self.db=sqlite3.connect(path)
+    def __init__(self, path, config):
+        self.db = sqlite3.connect(path)
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.executescript('''
         CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value BLOB);
@@ -31,144 +32,227 @@ class Store:
         CREATE TABLE IF NOT EXISTS policy_rollouts(id TEXT PRIMARY KEY, payload BLOB);
         CREATE TABLE IF NOT EXISTS rounds(cycle INTEGER PRIMARY KEY, payload BLOB);
         ''')
-        current=self.db.execute("SELECT value FROM meta WHERE key='config'").fetchone()
-        if current and unpack(current[0])!=config:
+        current = self.db.execute("SELECT value FROM meta WHERE key='config'").fetchone()
+        if current and unpack(current[0]) != config:
             raise ValueError('Resume configuration/engine/project changed; use a new output directory')
         with self.db:
-            self.db.execute("INSERT OR IGNORE INTO meta VALUES('config',?)",(pack(config),))
+            self.db.execute("INSERT OR IGNORE INTO meta VALUES('config',?)", (pack(config),))
 
-    def close(self): self.db.close()
+    def close(self):
+        self.db.close()
 
-    def import_history(self,root,engine):
-        counts={'imported':0,'skipped_runs':0,'malformed':0}
-        if not root.is_dir():return counts
+    def import_history(self, root, engine):
+        counts = {'imported': 0, 'skipped_runs': 0, 'malformed': 0}
+        if not root.is_dir():
+            return counts
         for path in sorted(root.glob('*/summary.json')):
-            try: manifest=json.loads(path.read_text())
-            except (OSError,ValueError):counts['malformed']+=1;continue
-            if not (manifest.get('status')=='completed' and manifest.get('privileged') is True
-                    and manifest.get('split')=='training' and manifest.get('engine')==engine):
-                counts['skipped_runs']+=1;continue
+            try:
+                manifest = json.loads(path.read_text())
+            except (OSError, ValueError):
+                counts['malformed'] += 1
+                continue
+            if not (
+                manifest.get('status') == 'completed'
+                and manifest.get('privileged') is True
+                and manifest.get('split') == 'training'
+                and manifest.get('engine') == engine
+            ):
+                counts['skipped_runs'] += 1
+                continue
             for base in TRAINING_BASES:
-                if base not in manifest.get('bases',{}):continue
-                folder=path.parent/base
+                if base not in manifest.get('bases', {}):
+                    continue
+                folder = path.parent / base
                 # Explicit schema families; never treat apparent native batch scores as labels.
-                paths=[src for pattern in ('best.json','games.json','parents.json','trials.json','trials.jsonl','exploration.jsonl','refinement.json','references.json') for src in folder.rglob(pattern)]
+                paths = [
+                    src
+                    for pattern in (
+                        'best.json',
+                        'games.json',
+                        'parents.json',
+                        'trials.json',
+                        'trials.jsonl',
+                        'exploration.jsonl',
+                        'refinement.json',
+                        'references.json',
+                    )
+                    for src in folder.rglob(pattern)
+                ]
                 for src in sorted(set(paths)):
                     try:
-                        raw=([json.loads(l) for l in src.read_text().splitlines() if l.strip()] if src.suffix=='.jsonl' else json.loads(src.read_text()))
-                        rows=raw if isinstance(raw,list) else [raw]
-                    except (OSError,ValueError):counts['malformed']+=1;continue
+                        raw = (
+                            [json.loads(l) for l in src.read_text().splitlines() if l.strip()]
+                            if src.suffix == '.jsonl'
+                            else json.loads(src.read_text())
+                        )
+                        rows = raw if isinstance(raw, list) else [raw]
+                    except (OSError, ValueError):
+                        counts['malformed'] += 1
+                        continue
                     with self.db:
-                        for ix,row in enumerate(rows):
-                            if not isinstance(row,dict):continue
-                            if isinstance(row.get('live'),dict):
-                                row=dict(row['live'],privileged=row.get('privileged',row['live'].get('privileged',True)),
-                                         historical_candidate={k:v for k,v in row.items() if k not in ('live','batch')})
+                        for ix, row in enumerate(rows):
+                            if not isinstance(row, dict):
+                                continue
+                            if isinstance(row.get('live'), dict):
+                                row = dict(
+                                    row['live'],
+                                    privileged=row.get('privileged', row['live'].get('privileged', True)),
+                                    historical_candidate={k: v for k, v in row.items() if k not in ('live', 'batch')},
+                                )
                                 if not row.get('actions') and row.get('valid') is False:
-                                    row['actions']=row['historical_candidate'].get('actions',[])
-                            if (row.get('privileged') is not True or not isinstance(row.get('actions'),list)
-                                    or (row.get('valid') is not False and not all(type(row.get(k)) is int for k in ('stars','destruction','tick')))):continue
-                            origin=f'{src}:{ix}'
-                            ident=digest([base,row.get('actions'),row.get('stars'),row.get('destruction'),row.get('tick')])
-                            saved=dict(row,legacy_evaluation=manifest.get('evaluation','unknown'),legacy_source=origin)
-                            n=self.db.execute('INSERT OR IGNORE INTO legacy VALUES(?,?,?,?)',(ident,base,origin,pack(saved))).rowcount
-                            counts['imported']+=n
+                                    row['actions'] = row['historical_candidate'].get('actions', [])
+                            if (
+                                row.get('privileged') is not True
+                                or not isinstance(row.get('actions'), list)
+                                or (
+                                    row.get('valid') is not False
+                                    and not all(type(row.get(k)) is int for k in ('stars', 'destruction', 'tick'))
+                                )
+                            ):
+                                continue
+                            origin = f'{src}:{ix}'
+                            ident = digest(
+                                [base, row.get('actions'), row.get('stars'), row.get('destruction'), row.get('tick')]
+                            )
+                            saved = dict(
+                                row, legacy_evaluation=manifest.get('evaluation', 'unknown'), legacy_source=origin
+                            )
+                            n = self.db.execute(
+                                'INSERT OR IGNORE INTO legacy VALUES(?,?,?,?)', (ident, base, origin, pack(saved))
+                            ).rowcount
+                            counts['imported'] += n
         return counts
 
-    def inherit_training(self,source,config):
+    def inherit_training(self, source, config):
         """Copy training material only. Source DB remains untouched."""
-        marker=self.db.execute("SELECT value FROM meta WHERE key='inherited'").fetchone()
-        if marker:return unpack(marker[0])
-        src=sqlite3.connect(Path(source).resolve().as_uri()+'?mode=ro',uri=True)
+        marker = self.db.execute("SELECT value FROM meta WHERE key='inherited'").fetchone()
+        if marker:
+            return unpack(marker[0])
+        src = sqlite3.connect(Path(source).resolve().as_uri() + '?mode=ro', uri=True)
         try:
-            old=unpack(src.execute("SELECT value FROM meta WHERE key='config'").fetchone()[0])
-            if old.get('schema') not in (1,2,3,4) or old.get('engine')!=config['engine'] or old.get('bases')!=config['bases']:
+            old = unpack(src.execute("SELECT value FROM meta WHERE key='config'").fetchone()[0])
+            if (
+                old.get('schema') not in (1, 2, 3, 4)
+                or old.get('engine') != config['engine']
+                or old.get('bases') != config['bases']
+            ):
                 raise ValueError('Inherited archive engine/schema/base split mismatch')
-            counts={}
+            counts = {}
             with self.db:
-                for table in ('legacy','experience','setups'):
-                    rows=src.execute(f'SELECT * FROM {table}')
-                    n=0
+                for table in ('legacy', 'experience', 'setups'):
+                    rows = src.execute(f'SELECT * FROM {table}')
+                    n = 0
                     for row in rows:
-                        if row[1] not in TRAINING_BASES:raise ValueError('Non-training row in source archive')
-                        n+=self.db.execute(f"INSERT OR IGNORE INTO {table} VALUES({','.join('?' for _ in row)})",row).rowcount
-                    counts[table]=n
-                n=0
+                        if row[1] not in TRAINING_BASES:
+                            raise ValueError('Non-training row in source archive')
+                        n += self.db.execute(
+                            f"INSERT OR IGNORE INTO {table} VALUES({','.join('?' for _ in row)})", row
+                        ).rowcount
+                    counts[table] = n
+                n = 0
                 for row in src.execute('SELECT * FROM lessons'):
-                    if self.db.execute('SELECT 1 FROM experience WHERE id=?',(row[0],)).fetchone():
-                        n+=self.db.execute('INSERT OR IGNORE INTO lessons VALUES(?,?)',row).rowcount
-                counts['lessons']=n
-                n=0
-                if old.get('schema') in (3,4):
+                    if self.db.execute('SELECT 1 FROM experience WHERE id=?', (row[0],)).fetchone():
+                        n += self.db.execute('INSERT OR IGNORE INTO lessons VALUES(?,?)', row).rowcount
+                counts['lessons'] = n
+                n = 0
+                if old.get('schema') in (3, 4):
                     for row in src.execute('SELECT * FROM policy_rollouts'):
-                        if self.db.execute('SELECT 1 FROM experience WHERE id=?',(row[0],)).fetchone():
-                            n+=self.db.execute('INSERT OR IGNORE INTO policy_rollouts VALUES(?,?)',row).rowcount
-                counts['policy_rollouts']=n
-                self.db.execute("INSERT INTO meta VALUES('inherited',?)",(pack(counts),))
+                        if self.db.execute('SELECT 1 FROM experience WHERE id=?', (row[0],)).fetchone():
+                            n += self.db.execute('INSERT OR IGNORE INTO policy_rollouts VALUES(?,?)', row).rowcount
+                counts['policy_rollouts'] = n
+                self.db.execute("INSERT INTO meta VALUES('inherited',?)", (pack(counts),))
             return counts
-        finally:src.close()
+        finally:
+            src.close()
 
-    def legacy(self,base):
-        if base not in TRAINING_BASES:raise ValueError('Training only')
-        for ident,raw in self.db.execute('SELECT id,payload FROM legacy WHERE base=?',(base,)):
-            yield ident,unpack(raw)
+    def legacy(self, base):
+        if base not in TRAINING_BASES:
+            raise ValueError('Training only')
+        for ident, raw in self.db.execute('SELECT id,payload FROM legacy WHERE base=?', (base,)):
+            yield ident, unpack(raw)
 
-    def get(self,ident):
-        row=self.db.execute('SELECT payload FROM experience WHERE id=?',(ident,)).fetchone()
+    def get(self, ident):
+        row = self.db.execute('SELECT payload FROM experience WHERE id=?', (ident,)).fetchone()
         return unpack(row[0]) if row else None
 
-    def add(self,ident,base,setup,candidate,row):
-        if base not in TRAINING_BASES:raise ValueError('Training experience only')
-        with self.db:self.db.execute('INSERT OR IGNORE INTO experience VALUES(?,?,?,?,?)',(ident,base,setup,pack(candidate),pack(row)))
+    def add(self, ident, base, setup, candidate, row):
+        if base not in TRAINING_BASES:
+            raise ValueError('Training experience only')
+        with self.db:
+            self.db.execute(
+                'INSERT OR IGNORE INTO experience VALUES(?,?,?,?,?)', (ident, base, setup, pack(candidate), pack(row))
+            )
 
-    def experiences(self,base=None,setup=None):
-        if base is not None and base not in TRAINING_BASES:raise ValueError('Training only')
-        if base is None:query,args='SELECT id,base,setup,candidate,payload FROM experience',()
-        else:query,args='SELECT id,base,setup,candidate,payload FROM experience WHERE base=? AND setup=?',(base,setup)
-        for ident,b,s,c,r in self.db.execute(query,args):yield ident,b,s,unpack(c),unpack(r)
+    def experiences(self, base=None, setup=None):
+        if base is not None and base not in TRAINING_BASES:
+            raise ValueError('Training only')
+        if base is None:
+            query, args = 'SELECT id,base,setup,candidate,payload FROM experience', ()
+        else:
+            query, args = (
+                'SELECT id,base,setup,candidate,payload FROM experience WHERE base=? AND setup=?',
+                (base, setup),
+            )
+        for ident, b, s, c, r in self.db.execute(query, args):
+            yield ident, b, s, unpack(c), unpack(r)
 
     def strategic_experiences(self):
-        for ident,b,s,c,r in self.db.execute("SELECT id,base,setup,candidate,payload FROM experience WHERE id LIKE 'public-%'"):
-            if b not in TRAINING_BASES:raise ValueError('Non-training strategic experience')
-            yield ident,b,s,unpack(c),unpack(r)
+        for ident, b, s, c, r in self.db.execute(
+            "SELECT id,base,setup,candidate,payload FROM experience WHERE id LIKE 'public-%'"
+        ):
+            if b not in TRAINING_BASES:
+                raise ValueError('Non-training strategic experience')
+            yield ident, b, s, unpack(c), unpack(r)
 
-    def batch(self,cycle,base):
-        row=self.db.execute('SELECT payload,done FROM batches WHERE cycle=? AND base=?',(cycle,base)).fetchone()
-        return (unpack(row[0]),bool(row[1])) if row else (None,False)
+    def batch(self, cycle, base):
+        row = self.db.execute('SELECT payload,done FROM batches WHERE cycle=? AND base=?', (cycle, base)).fetchone()
+        return (unpack(row[0]), bool(row[1])) if row else (None, False)
 
-    def save_batch(self,cycle,base,plan,done=False):
-        with self.db:self.db.execute('INSERT OR REPLACE INTO batches VALUES(?,?,?,?)',(cycle,base,pack(plan),int(done)))
+    def save_batch(self, cycle, base, plan, done=False):
+        with self.db:
+            self.db.execute('INSERT OR REPLACE INTO batches VALUES(?,?,?,?)', (cycle, base, pack(plan), int(done)))
 
-    def evaluation(self,cycle,base,mode,value=None):
+    def evaluation(self, cycle, base, mode, value=None):
         if value is not None:
-            with self.db:self.db.execute('INSERT OR REPLACE INTO evaluations VALUES(?,?,?,?)',(cycle,base,mode,pack(value)))
-            return value
-        row=self.db.execute('SELECT payload FROM evaluations WHERE cycle=? AND base=? AND mode=?',(cycle,base,mode)).fetchone()
-        return unpack(row[0]) if row else None
-
-    def setup(self,ident,base,value):
-        if base not in TRAINING_BASES:raise ValueError('Training only')
-        with self.db:self.db.execute('INSERT OR IGNORE INTO setups VALUES(?,?,?)',(ident,base,pack(value)))
-
-    def lesson(self,ident,value=None):
-        if value is not None:
-            with self.db:self.db.execute('INSERT OR IGNORE INTO lessons VALUES(?,?)',(ident,pack(value)))
-            return value
-        row=self.db.execute('SELECT payload FROM lessons WHERE id=?',(ident,)).fetchone()
-        return unpack(row[0]) if row else None
-
-    def policy_rollout(self,ident,base=None,setup=None,candidate=None,game=None,trajectory=None):
-        if trajectory is not None:
-            if base not in TRAINING_BASES:raise ValueError('Training only')
             with self.db:
-                self.db.execute('INSERT OR IGNORE INTO experience VALUES(?,?,?,?,?)',(ident,base,setup,pack(candidate),pack(game)))
-                self.db.execute('INSERT OR IGNORE INTO policy_rollouts VALUES(?,?)',(ident,pack(trajectory)))
+                self.db.execute('INSERT OR REPLACE INTO evaluations VALUES(?,?,?,?)', (cycle, base, mode, pack(value)))
+            return value
+        row = self.db.execute(
+            'SELECT payload FROM evaluations WHERE cycle=? AND base=? AND mode=?', (cycle, base, mode)
+        ).fetchone()
+        return unpack(row[0]) if row else None
+
+    def setup(self, ident, base, value):
+        if base not in TRAINING_BASES:
+            raise ValueError('Training only')
+        with self.db:
+            self.db.execute('INSERT OR IGNORE INTO setups VALUES(?,?,?)', (ident, base, pack(value)))
+
+    def lesson(self, ident, value=None):
+        if value is not None:
+            with self.db:
+                self.db.execute('INSERT OR IGNORE INTO lessons VALUES(?,?)', (ident, pack(value)))
+            return value
+        row = self.db.execute('SELECT payload FROM lessons WHERE id=?', (ident,)).fetchone()
+        return unpack(row[0]) if row else None
+
+    def policy_rollout(self, ident, base=None, setup=None, candidate=None, game=None, trajectory=None):
+        if trajectory is not None:
+            if base not in TRAINING_BASES:
+                raise ValueError('Training only')
+            with self.db:
+                self.db.execute(
+                    'INSERT OR IGNORE INTO experience VALUES(?,?,?,?,?)',
+                    (ident, base, setup, pack(candidate), pack(game)),
+                )
+                self.db.execute('INSERT OR IGNORE INTO policy_rollouts VALUES(?,?)', (ident, pack(trajectory)))
             return trajectory
-        row=self.db.execute('SELECT payload FROM policy_rollouts WHERE id=?',(ident,)).fetchone()
+        row = self.db.execute('SELECT payload FROM policy_rollouts WHERE id=?', (ident,)).fetchone()
         return unpack(row[0]) if row else None
 
     def reports(self):
         return [unpack(r[0]) for r in self.db.execute('SELECT payload FROM rounds ORDER BY cycle')]
 
-    def report(self,cycle,value):
-        with self.db:self.db.execute('INSERT OR REPLACE INTO rounds VALUES(?,?)',(cycle,pack(value)))
+    def report(self, cycle, value):
+        with self.db:
+            self.db.execute('INSERT OR REPLACE INTO rounds VALUES(?,?)', (cycle, pack(value)))

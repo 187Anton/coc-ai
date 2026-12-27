@@ -37,17 +37,6 @@ CRAFTED_VALUE = 7                # Anton: Cake-a-pult (Handwerks-Verteidigung) "
 HERO_TYPES = range(28_000_000, 29_000_000)
 
 
-def enemy_heroes(state, start_ids=None):
-    """IDs der lebenden GEGNERISCHEN Helden (Team 1). Ohne Team-Info: Helden, die schon bei Tick 0 da waren."""
-    alive = set()
-    for actor in state.get("actors", []):
-        if actor["data_id"] not in HERO_TYPES or actor["hp"] <= 0:
-            continue
-        if actor.get("team") == 1 or (actor.get("team") is None and start_ids and actor["id"] in start_ids):
-            alive.add(actor["id"])
-    return alive
-
-
 def center(item):
     """Mittelpunkt eines Gebäudes in Feldern."""
     return item["x"] + (item["width"] or 1) / 2, item["y"] + (item["height"] or 1) / 2
