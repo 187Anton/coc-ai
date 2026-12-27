@@ -43,6 +43,7 @@ class PublicView:
         self._types = {hero: public._hero_type(hero) for hero in self.heroes}
         self.battle = SimpleNamespace(tick=0, state={})
         self._remaining = None
+        self._building_keys = []
 
     def _hero_type(self, hero):
         return self._types[hero]
@@ -77,8 +78,8 @@ class PublicView:
                     self.seen_tesla = np.append(self.seen_tesla, True)
                 visible[(b.name, b.x, b.y)] = b
         buildings = {}
-        for native_id, item in zip(self.native_ids, self.buildings):
-            b = visible.get((item["name"], *center(item)))
+        for native_id, key in self._keys():
+            b = visible.get(key)
             hp = 1.0 if b is None or b.hp_fraction is None else b.hp_fraction
             if b is not None and b.hp != 0:
                 hp = max(.01, hp)  # a rounded zero bar is not a destruction event
@@ -94,6 +95,13 @@ class PublicView:
                   and u.visible is True and u.hp != 0]
         self.battle.tick = observation.tick
         self.battle.state = dict(actors=actors, buildings=buildings, tick=observation.tick)
+
+    def _keys(self):
+        """(native ID, geometry key) per building. Buildings are only appended."""
+        if len(self._building_keys) != len(self.buildings):
+            self._building_keys = [(native_id, (item["name"], *center(item)))
+                                   for native_id, item in zip(self.native_ids, self.buildings)]
+        return self._building_keys
 
     def sync_revealed(self, layout):
         """Attach only observed dynamic targets to a battle-local layout."""
