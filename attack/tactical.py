@@ -1,8 +1,8 @@
-"""Lalo-Analyse ausschließlich aus einer Beobachtung, ohne Zugriff auf das Szenen-JSON.
+"""Lalo analysis based on a single observation, without access to the scene document.
 
-Direkt beobachtet sind Positionen und ggf. target_id. Gruppen, Routen, Aufteilung und
-Zaubervergleiche sind geometrische Hypothesen, keine Vorhersagen der nativen Runtime.
-Alle Entfernungen in Feldern, Geschwindigkeiten in Feldern/s, Zeiten in Sekunden.
+Positions and target_id (when present) are observed. Groups, routes, splits and spell
+comparisons are geometric estimates, not predictions of the native runtime.
+Distances are in tiles, speeds in tiles/s, times in seconds.
 """
 from __future__ import annotations
 
@@ -14,8 +14,7 @@ from game_state import BuildingState, GameState
 Point = tuple[float, float]
 BALLOON, DRAGON = 4_000_005, 4_000_063
 WARDEN, PRINCE = 28_000_002, 28_000_006
-# game_database 19.32.4, Radius / 100: GrandWardenRangeRing, Freeze 8,
-# Haste 8 und Overgrowth 3. Keine automatische Änderung an der Armee.
+# game_database 19.32.4, radius / 100: GrandWardenRangeRing, Freeze 8, Haste 8, Overgrowth 3
 WARDEN_RADIUS, FREEZE_RADIUS, HASTE_RADIUS, ROOT_RADIUS = 9., 3.5, 5., 6.
 
 
@@ -23,18 +22,18 @@ WARDEN_RADIUS, FREEZE_RADIUS, HASTE_RADIUS, ROOT_RADIUS = 9., 3.5, 5., 6.
 class Track:
     id: int
     position: Point
-    target_id: int | None        # aus Beobachtung, nie mit Schätzung aufgefüllt
+    target_id: int | None        # observed, never filled with an estimate
     predicted_target_id: int | None
-    path: tuple[Point, ...]      # ab Position, bis zu zwei Gebäudezentren
-    projected: Point             # bis zum ersten Ziel, ohne Kampfzeit
-    lateral_speed: float | None  # quer zur Achse Hauptgruppe -> Hauptziel, vorzeichenbehaftet
+    path: tuple[Point, ...]      # from the position through up to two building centres
+    projected: Point             # up to the first target, without combat time
+    lateral_speed: float | None  # signed, perpendicular to the axis main group -> main target
     defense_distances: dict[int, float]
     covering_ids: tuple[int, ...]
-    splash_neighbors: int        # weitere Ballons im größten relevanten Explosionsradius
-    damage_estimate: float       # statische, gleichmäßig geteilte Luft-DPS * Horizont
+    splash_neighbors: int        # other balloons within the largest relevant splash radius
+    damage_estimate: float       # static, evenly shared air DPS * horizon
     warden_distance: float | None
     prince_distance: float | None
-    dragon_distance: float | None  # nächster Infernodrache
+    dragon_distance: float | None  # nearest Inferno Dragon
 
 
 @dataclass(frozen=True)
@@ -46,10 +45,10 @@ class Report:
     warden: Point | None
     warden_radius: float
     warden_coverage: float | None
-    split_risk: float            # projizierter Anteil außerhalb der größten Gruppe
+    split_risk: float            # projected share outside the largest group
     freeze_damage_saved: float | None
     haste_coverage_delta: float | None
-    roots_redirects: dict[int, int | None] | None  # Ballon -> neues Ziel, nur Änderungen
+    roots_redirects: dict[int, int | None] | None  # balloon -> new target, changes only
 
 
 def _point(obj):
@@ -57,7 +56,7 @@ def _point(obj):
 
 
 def _groups(points, radius):
-    """Zusammenhangskomponenten. Auch Ballonketten bilden eine Gruppe."""
+    """Connected components, so a chain of balloons forms one group."""
     remaining = set(points)
     result = []
     while remaining:
@@ -80,18 +79,16 @@ def _advance(start, goal, distance):
 
 def analyze(state: GameState, *, group_radius=4., horizon=2., freeze_at=None,
             haste_at=None, roots_at=None, haste_factor=1.6) -> Report:
-    """Vergleiche unabhängige Zauber ab Wirkungseintritt mit einer Referenz ohne Zauber.
+    """Compare independent spells, from the moment they take effect, with no spell.
 
-    Nur Gebäudezentren und Kreise, keine Schusszyklen, Winkel, Spezialfähigkeiten,
-    laufenden Effekte oder unbekannten Fallen. Schaden teilt jede Luftabwehr auf alle
-    Ballons in Reichweite auf, ohne andere Truppen, Mehrfachtreffer oder Bewegung.
-    Frost unterdrückt diese DPS höchstens 6 s. Wurzeln sperren Ziele bei der nächsten
-    Zielwahl. Eile ab Start im Kreis mit experimentellem Faktor für den Horizont,
-    Wächter dabei ortsfest. Kein SpeedBoost-Konvertierungsfaktor der Engine bekannt.
-    None beim Zaubervergleich bedeutet kein Testpunkt oder fehlende Beobachtung.
+    Uses building centres and circles only: no attack cycles, angles, special abilities,
+    active effects or unknown traps. Each air defense splits its damage evenly between the
+    balloons in range. Freeze suppresses that DPS for at most 6 s. Overgrowth blocks targets
+    at the next target choice. Haste applies an experimental factor over the horizon while
+    the warden stays in place. None in a spell comparison means no test point or no observation.
     """
     if any(not isfinite(v) or v <= 0 for v in (group_radius, horizon, haste_factor)):
-        raise ValueError("Radius, Horizont und Eilfaktor müssen endlich und positiv sein")
+        raise ValueError("Radius, horizon and haste factor must be finite and positive")
     own = [u for u in state.units if u.team == 0 and u.hp != 0 and u.visible is not False]
     loons = sorted((u for u in own if u.data_id == BALLOON), key=lambda u: u.id)
     pos = {u.id: _point(u) for u in loons}
@@ -131,7 +128,7 @@ def analyze(state: GameState, *, group_radius=4., horizon=2., freeze_at=None,
             if first in blocked:
                 redirects[u.id] = nearest(p, blocked)
         routes[u.id] = tuple(path)
-        # 1.3 ist eine Näherung aus Balloon.Speed=130, keine gemessene Bewegung.
+        # 1.3 approximates Balloon.Speed=130, it is not a measured speed.
         speed = 1.3 if u.speed is None else u.speed
         projected[u.id] = _advance(p, goal, speed*horizon)
         if haste_at is not None:
