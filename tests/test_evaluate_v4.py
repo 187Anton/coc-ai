@@ -55,6 +55,28 @@ class PoolTests(unittest.TestCase):
         self.assertEqual(e.evaluation_schedule("historical",(11,12),historical),
                          list(historical.items()))
 
+    def test_native_summary_reuses_complete_pools_only(self):
+        rows=[dict(id=str(i), public=outcome(i,30+10*i), actual=outcome(i,30+10*i),model_score=i)
+              for i in range(3)]
+        metrics=e.pool_metrics(rows,[2,1,0])
+        result=dict(status="time_limit",plan=dict(pool=3, mode="frozen",seeds=[10,20],
+                    historical_seeds={}),pools=[
+                    dict(base="Base17",seed=10,entries=rows,metrics=metrics)],
+                    partial=dict(base="Base18",seed=10,entries=[]))
+        summary=e.native_summary(result)
+        self.assertEqual(summary["complete_pools"],1)
+        self.assertEqual(summary["expected_pools"],6)
+        self.assertEqual(len(summary["missing"]),5)
+        self.assertEqual(len(summary["exact_comparisons"]),2)
+        oracle=next(r for r in summary["overall"] if r["mode"]=="oracle")
+        self.assertEqual(oracle["mean_stars"],2)
+        self.assertIsNone(oracle["layout_sd_stars"])
+        self.assertEqual(oracle["mean_within_layout_seed_sd_stars"],0)
+        # No reserved-test data may be accepted in a development report.
+        result["pools"][0]["base"]="Base20"
+        with self.assertRaises(ValueError):
+            e.native_summary(result)
+
     def test_constant_scores_and_incomplete_pool(self):
         rows=[dict(public=outcome(2,70),actual=outcome(2,70),model_score=1)]*2
         result=e.pool_metrics(rows,[0,1])

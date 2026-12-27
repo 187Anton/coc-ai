@@ -812,13 +812,146 @@ def plot(path, curves, field, ylabel, maximum):
     path.write_text("\n".join(svg))
 
 
+def native_summary(result):
+    """Summarize only completed pools, separating layouts and seed variability."""
+    plan = result["plan"]
+    pool_size = plan["pool"]
+    pool_rows = []
+    exact_rows = []
+    seen = set()
+    for pool in result["pools"]:
+        base, seed = pool["base"], pool["seed"]
+        if base not in VALIDATION or (base, seed) in seen:
+            raise ValueError("Unexpected layout or duplicate layout/seed in scored pools")
+        seen.add((base, seed))
+        entries = pool["entries"]
+        if len(entries) != pool_size or len({e["id"] for e in entries}) != pool_size:
+            raise ValueError("Expected complete, distinct candidate identities")
+        if any("actual" not in e or "public" not in e for e in entries):
+            raise ValueError("Incomplete scored pool")
+        # Match the historical stable shuffle-before-sort tie break. Older
+        # reports did not persist the rank permutation or exact comparisons.
+        ranked = list(range(pool_size))
+        random.Random(seed).shuffle(ranked)
+        ranked.sort(key=lambda i: entries[i]["model_score"], reverse=True)
+        measured = pool["metrics"]
+        metrics = pool_metrics(entries, ranked)
+        if tuple(measured["model_selected"]) != metrics["model_selected"]:
+            raise ValueError("Saved model selection disagrees with score and tie-break order")
+        if any(tuple(measured["top_k"][str(k)]["selected_score"]) != metrics["top_k"][str(k)]["selected_score"]
+               for k in (1, 3, 5)):
+            raise ValueError("Saved public selection disagrees with score and tie-break order")
+        # Preserve the archived training-only preference controls; do not
+        # estimate preferences from retrospective development scores.
+        metrics.update({k: v for k, v in measured.items()
+                        if k in ("training_preference_selected", "training_preference_budgeted",
+                                 "learned_budgeted", "blind_budgeted")})
+        random_single, random_pair = metrics["random_single"], metrics["random_pair"]
+        scores = {
+            "oracle": metrics["actual_best"],
+            "learned_single": metrics["model_selected"],
+            "random_single_expected": (random_single["mean_stars"], random_single["mean_damage"]),
+            "random_pair_expected": (random_pair["mean_stars"], random_pair["mean_damage"]),
+            "learned_top2": score(entries[max(ranked[:2], key=lambda i: selection_rank(entries[i]["public"]))]["actual"]),
+            "top3_public": metrics["top_k"]["3"]["selected_score"],
+            "top5_public": metrics["top_k"]["5"]["selected_score"],
+            "top3_oracle": metrics["top_k"]["3"]["oracle_score"],
+            "top5_oracle": metrics["top_k"]["5"]["oracle_score"],
+        }
+        for key in ("training_preference_selected", "training_preference_budgeted",
+                    "learned_budgeted", "blind_budgeted"):
+            if key in metrics:
+                scores[key] = metrics[key]
+        for mode, value in scores.items():
+            pool_rows.append(dict(base=base, seed=seed, mode=mode,
+                                  mean_stars=value[0], mean_damage=value[1],
+                                  note="Retrospective upper bound" if "oracle" in mode else
+                                  "Exact expectation, not sampled games" if "expected" in mode else
+                                  "Deterministic choice"))
+        for mode in ("learned_vs_random_single", "learned_top_two_vs_random_pair"):
+            exact_rows.append(dict(base=base, seed=seed, mode=mode, **metrics[mode]))
+    by_base = []
+    for base in VALIDATION:
+        for mode in sorted({r["mode"] for r in pool_rows}):
+            values = [r for r in pool_rows if r["base"] == base and r["mode"] == mode]
+            if values:
+                by_base.append(dict(base=base, mode=mode, pools=len(values),
+                    mean_stars=mean(r["mean_stars"] for r in values),
+                    mean_damage=mean(r["mean_damage"] for r in values),
+                    seed_sd_stars=pstdev(r["mean_stars"] for r in values),
+                    seed_sd_damage=pstdev(r["mean_damage"] for r in values)))
+    overall = []
+    for mode in sorted({r["mode"] for r in by_base}):
+        rows = [r for r in by_base if r["mode"] == mode]
+        overall.append(dict(mode=mode, layouts=len(rows), pools=sum(r["pools"] for r in rows),
+            mean_stars=mean(r["mean_stars"] for r in rows),
+            mean_damage=mean(r["mean_damage"] for r in rows),
+            layout_sd_stars=pstdev(r["mean_stars"] for r in rows) if len(rows) > 1 else None,
+            layout_sd_damage=pstdev(r["mean_damage"] for r in rows) if len(rows) > 1 else None,
+            mean_within_layout_seed_sd_stars=mean(r["seed_sd_stars"] for r in rows),
+            mean_within_layout_seed_sd_damage=mean(r["seed_sd_damage"] for r in rows)))
+    expected = {(b, int(seed)) for b, seed in evaluation_schedule(
+        plan["mode"], plan["seeds"], plan["historical_seeds"])}
+    if not seen <= expected:
+        raise ValueError("Scored pools disagree with pre-registered schedule")
+    return dict(status=result["status"], expected_pools=len(expected), complete_pools=len(seen),
+                missing=[dict(base=b,seed=s) for b,s in sorted(expected-seen)],
+                per_pool=pool_rows, per_layout=by_base, overall=overall, exact_comparisons=exact_rows,
+                note="Overall means weight layouts equally; incomplete seed coverage is not a full benchmark.")
+
+
+def plot_native(path, rows, field, ylabel, maximum):
+    """Grouped layout means for the most important full-pool comparators."""
+    modes = ("oracle", "learned_single", "random_single_expected", "learned_top2",
+             "random_pair_expected", "training_preference_selected")
+    colors = ("#64748b", "#2563eb", "#94a3b8", "#059669", "#f59e0b", "#9333ea")
+    svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="370" viewBox="0 0 1000 370">',
+           '<rect width="1000" height="370" fill="white"/>',
+           f'<text x="60" y="24" font-size="16">{escape(ylabel)} by layout (complete pools)</text>']
+    y = lambda v: 300-250*v/maximum
+    for i in range(5):
+        val = maximum*i/4
+        svg.append(f'<path d="M60 {y(val)} H650" stroke="#ddd"/><text x="10" y="{y(val)+4}" font-size="12">{val:g}</text>')
+    lookup = {(r["base"],r["mode"]):r[field] for r in rows}
+    for b, base in enumerate(VALIDATION):
+        x = 70+b*195
+        svg.append(f'<text x="{x+50}" y="322" font-size="13">{base}</text>')
+        for i, mode in enumerate(modes):
+            val = lookup.get((base,mode))
+            if val is not None:
+                svg.append(f'<rect x="{x+i*29}" y="{y(val)}" width="24" height="{300-y(val)}" fill="{colors[i]}"><title>{escape(mode)}: {val:.3f}</title></rect>')
+    for i, mode in enumerate(modes):
+        svg.append(f'<rect x="675" y="{48+i*30}" width="14" height="14" fill="{colors[i]}"/><text x="696" y="{60+i*30}" font-size="13">{escape(mode)}</text>')
+    svg.append('</svg>')
+    path.write_text("\n".join(svg))
+
+
+def render_native(out, result):
+    summary = native_summary(result)
+    save_json(out/"native_summary.json", summary)
+    for key in ("per_pool", "per_layout", "overall", "exact_comparisons"):
+        write_csv(out/f"native_{key}.csv", summary[key])
+    plot_native(out/"native_stars.svg", summary["per_layout"], "mean_stars", "Mean stars", 3)
+    plot_native(out/"native_destruction.svg", summary["per_layout"], "mean_damage", "Mean damage (%)", 100)
+    with (out/"report.md").open("a") as f:
+        f.write("\n## Native diagnostics\n\n")
+        f.write(f"Status: {summary['status']}; complete pools: {summary['complete_pools']}/{summary['expected_pools']}.\n\n")
+        f.write("| Method | Mean stars | Mean destruction | Layouts / pools |\n|---|---:|---:|---:|\n")
+        for r in summary["overall"]:
+            f.write(f"| {r['mode']} | {r['mean_stars']:.3f} | {r['mean_damage']:.2f} | {r['layouts']} / {r['pools']} |\n")
+        f.write("\n"+summary["note"]+"\n")
+    return summary
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input",type=Path,nargs="+",default=[ROOT/"results/training/continuous"])
     parser.add_argument("--console",type=Path,nargs="*",default=[])
     parser.add_argument("--aggregate",type=Path,nargs="*",default=[],help="Separate documented aggregate evidence; never treated as rounds")
     parser.add_argument("--out",type=Path,required=True,help="New directory under results/evaluation/")
-    parser.add_argument("--native-run",type=Path,help="Optional archived run to diagnose")
+    native_source=parser.add_mutually_exclusive_group()
+    native_source.add_argument("--native-run",type=Path,help="Optional archived run to diagnose")
+    native_source.add_argument("--scored-pools",type=Path,help="Re-analyze previously saved native_results.json without an engine")
     parser.add_argument("--native-root",type=Path,default=ROOT,help="Clean checkout at archived revision")
     parser.add_argument("--checkpoint",type=Path)
     parser.add_argument("--native-mode",choices=("historical","frozen"),default="historical")
@@ -834,8 +967,16 @@ def main(argv=None):
         parser.error("Output must be under results/evaluation/")
     if not 0<args.native_seconds<=3600:
         parser.error("Native evaluation must be limited to 60 minutes")
+    sources=discover(args.input)
+    protected=[p.resolve() for p in sources]
+    if args.native_run:
+        protected.append(args.native_run.resolve())
+    if args.scored_pools:
+        protected.append(args.scored_pools.resolve().parent)
+    if any(p == out or p in out.parents for p in protected):
+        parser.error("Output must not be inside an input archive or scored-pool directory")
     out.mkdir(parents=True,exist_ok=False)
-    runs=[inspect_run(p) for p in discover(args.input)]
+    runs=[inspect_run(p) for p in sources]
     runs.extend(inspect_console(p) for p in args.console)
     report=dict(schema=1,runs=runs,aggregate_evidence=[dict(path=str(p.resolve()),data=json.loads(p.read_text())) for p in args.aggregate],notes=["Runs are never pooled across revisions or source types.",
                 "Fixed validation bases/seeds are repeated observations, not independent layouts.",
@@ -883,8 +1024,10 @@ def main(argv=None):
                                                 for p in report["native"]["pools"]])
         write_csv(out/"native_candidates.csv",[dict(base=p["base"],seed=p["seed"],**e)
                                                for p in report["native"]["pools"] for e in p["entries"]])
-        with (out/"report.md").open("a") as f:
-            f.write("\n## Native diagnostics\n\n"+f"Status: {report['native']['status']}; complete pools: {len(report['native']['pools'])}.\n")
+        render_native(out, report["native"])
+    elif args.scored_pools:
+        result=json.loads(args.scored_pools.read_text())
+        render_native(out, result)
     print(out)
 
 
