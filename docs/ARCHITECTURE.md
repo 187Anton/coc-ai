@@ -31,7 +31,9 @@ Some modules in `training/` can also be run as experiments of their own, for exa
 | `continuous_strategy.py` | Public plan selection and its validation |
 | `continuous_policy.py`, `continuous_ppo.py` | Network input, imitation and optional PPO |
 | `continuous_store.py` | SQLite archive for resuming and inheriting runs |
-| `multi_data.py` | Base split and checks for duplicates and missing settings |
+| `multi_data.py` | Base split and dataset checks: placement, settings, duplicates and related layouts |
+
+`attack/orientation.py` contains the eight rotations and reflections. The engine connection, the training code and `attack/layout_identity.py`, which compares layouts, all use it.
 
 ## Coordinates
 
@@ -55,6 +57,7 @@ These points affect what the results mean. They are documented here because fixi
 
 - The strategy ranker is a linear model on hashed plan and layout features. It learns which generated plan to choose. The plans come from fixed generators and the battle decisions from a rule-based controller, so the system does not learn new tactics end to end.
 - The training set contains 13 base layouts. More rounds add attacks but no new layouts.
+- Related layouts are found by exact comparison of objects or walls. Variants with a few moved walls must be listed in `data/layout_relations.json` by hand.
 
 **Visible information**
 

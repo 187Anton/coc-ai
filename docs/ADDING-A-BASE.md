@@ -25,4 +25,23 @@ The additional bases for [Issue #1](https://github.com/187Anton/coc-ai/issues/1)
 python3 training/multi_data.py
 ```
 
-The script checks all assigned bases and the reference files, including rotated and mirrored duplicates. It lists new numbers without a group but does not check their content. A base is included once it is added to `GROUPS` in [multi_data.py](../training/multi_data.py). Changing the groups requires a new training run. Base20 and Base21 stay reserved for the final test.
+The script checks all assigned bases and the reference files. It lists new numbers without a group but does not check their content. A base is included once it is added to `GROUPS` in [multi_data.py](../training/multi_data.py). Changing the groups requires a new training run. Base20 and Base21 stay reserved for the final test.
+
+## 4. Resolve related layouts
+
+`multi_data.py` compares all assigned bases in all eight rotations and reflections.
+
+| Finding | Result |
+| --- | --- |
+| Same type and position of every object | Error in every group. The message states whether the defense settings also match |
+| Same walls, different objects, different groups | Error until the pair is reviewed |
+| Same walls, different objects, same group | Note only |
+| Listed as variants, different groups | Error. Move the bases to the same group |
+
+Record the result of a review in [layout_relations.json](../data/layout_relations.json). Use `variants` for bases derived from the same original layout, and `distinct` for a pair that shares its walls but is a separate layout. Each entry needs a reason:
+
+```json
+{"bases": ["Base22", "Base23"], "reason": "Same original, Town Hall and Eagle Artillery exchanged"}
+```
+
+The comparison uses exact positions. A variant with a single moved wall is not detected, so add known variants to the list yourself.

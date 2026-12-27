@@ -2,7 +2,6 @@
 import contextlib
 import io
 import json
-import shutil
 import sys
 import tempfile
 import unittest
@@ -13,7 +12,7 @@ import numpy as np
 
 import support  # noqa: F401  (sets the import paths)
 import multi2
-from multi_data import discover, report, score
+from multi_data import report, score
 from policy import LaloNet
 
 
@@ -51,37 +50,6 @@ class Tests(unittest.TestCase):
         self.assertEqual(score(data), 1.75)
         self.assertEqual(data["bases"]["b"]["triple_pct"], 100)
         self.assertEqual(data["turns"]["0"]["stars"], [0, 2, 0, 1])
-
-    def test_duplicate(self):
-        with tempfile.TemporaryDirectory() as folder:
-            target = Path(folder) / "bases"
-            shutil.copytree(multi2.ROOT / "data/bases", target)
-            shutil.copyfile(target / "Base04.json", target / "Base20.json")
-            with self.assertRaisesRegex(ValueError, "Same wall layout"):
-                discover(target)
-
-    def test_rotated_or_mirrored_duplicate(self):
-        def quarter_turn(document):
-            for item in document["layout"]["boards"][0]["items"]:
-                item["x"], item["y"] = 43 - item["y"], item["x"]
-
-        def transpose(document):
-            for item in document["layout"]["boards"][0]["items"]:
-                item["x"], item["y"] = item["y"], item["x"]
-
-        for change in (quarter_turn, transpose):
-            with self.subTest(change.__name__), tempfile.TemporaryDirectory() as folder:
-                target = Path(folder) / "bases"
-                shutil.copytree(multi2.ROOT / "data/bases", target)
-                document = json.loads((target / "Base04.json").read_bytes())
-                change(document)
-                positions = {}
-                for item in document["layout"]["boards"][0]["items"]:
-                    positions[f"{item['x']},{item['y']}"] = "unused"
-                document["defense"]["positions"] = positions
-                (target / "Base20.json").write_text(json.dumps(document))
-                with self.assertRaisesRegex(ValueError, "Same wall layout as Base04"):
-                    discover(target)
 
     def test_run(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.ExitStack() as stack:

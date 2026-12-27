@@ -11,7 +11,6 @@ Run scripts that use this module with an environment that provides jsonschema.
 
 import copy
 import json
-import math
 import sys
 from contextlib import ExitStack
 from functools import lru_cache
@@ -28,9 +27,10 @@ from live_battle import LiveOrders            # noqa: E402
 from local_replay import build_replay         # noqa: E402
 from recorded_replay import make_recording    # noqa: E402
 
-from defense_profile import ANGLES            # noqa: E402  (engine directions in degrees)
 from armies import DATABASE                   # noqa: E402  (game_database folder)
 from trial_stats import building_stats        # noqa: E402
+
+from orientation import DIRECTION_ANGLES, turn_direction, turn_point    # noqa: E402
 
 TICKS_PER_SECOND = 1000 / TICK_MS             # 62.5
 TILE_UNITS = 512                              # engine units per tile
@@ -123,39 +123,20 @@ class Engine:
 BOARD = 50                                    # the engine map has 50 x 50 cells including a 3-cell border
 
 
-def turn_point(x, y, turn: int, size=BOARD, width=0, height=0):
-    """Rotate or mirror a point with the whole map.
-
-    The eight variants (turn 0 to 7) combine three switches: 1 swaps x and y, 2 mirrors
-    horizontally, 4 mirrors vertically. With width and height the result is the new top
-    left corner of a building."""
-    if turn & 1:
-        x, y, width, height = y, x, height, width
-    if turn & 2:
-        x = size - x - width
-    if turn & 4:
-        y = size - y - height
-    return x, y
-
-
 def turn_village(village: dict, scene: dict, turn: int) -> dict:
     """Move all buildings, walls and traps to their rotated position."""
     sizes = {item["id"]: (item["width"] or 1, item["height"] or 1) for item in scene["objects"]}
     village = copy.deepcopy(village)
     for item in village["village"]["layout"]["objects"]:
         width, height = sizes[item["record_index"]]
-        item["x"], item["y"] = turn_point(item["x"], item["y"], turn, width=width, height=height)
+        item["x"], item["y"] = turn_point(item["x"], item["y"], turn, size=BOARD, width=width, height=height)
     return village
 
 
 def turn_document(document: dict | None, turn: int) -> dict | None:
     """Rotate the direction of air sweepers and firespitters with the base."""
     def turned(value):
-        if not isinstance(value, str) or value not in ANGLES:
-            return value
-        angle = math.radians(ANGLES[value])
-        x, y = turn_point(math.cos(angle), math.sin(angle), turn, size=0)
-        return max(ANGLES, key=lambda name: x * math.cos(math.radians(ANGLES[name])) + y * math.sin(math.radians(ANGLES[name])))
+        return turn_direction(value, turn) if isinstance(value, str) and value in DIRECTION_ANGLES else value
     if not document:
         return document
     return {**document, "placements": {key: turned(value) for key, value in document["placements"].items()}}

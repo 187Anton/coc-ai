@@ -4,7 +4,7 @@ from statistics import median
 
 from lalo_env import ABILITY_NAME, MAP_SIZE, TROOP_KINDS
 from base_map import BaseMap, HERO_TYPES, angle_between, center, line_distance
-from engine_live import ANGLES
+from orientation import DIRECTION_ANGLES
 from opening_lines import facing, line_plans
 
 DUKE, QUEEN, PRINCE, WARDEN = "Dragon Duke", "Archer Queen", "Minion Prince", "Grand Warden"
@@ -25,9 +25,9 @@ def cone(item, pos, profiles):
     if item["name"] not in ("Firespitter", "Air Sweeper"):
         return False
     direction = (item.get("defense") or {}).get("initial")
-    if direction not in ANGLES:
+    if direction not in DIRECTION_ANGLES:
         return False
-    angle = math.radians(ANGLES[direction])
+    angle = math.radians(DIRECTION_ANGLES[direction])
     reach = profiles.get(item["id"], {}).get("range", 15)
     return (math.dist(center(item), pos) <= reach and
             angle_between((math.cos(angle), math.sin(angle)), delta(pos, center(item))) < 55)
