@@ -72,7 +72,6 @@ class HeroOpening:
         self.queen_facings = []        # (Tick, Winkel in Grad) beim Zuschauen
         self.queen_previous = None
         self.scheduled = []            # geplante Erdbeben: (Tick, Feld)
-        self.queen_fired_angle = None
 
     def start(self):
         self.battle.deploy("hero", "Dragon Duke", *self.plan["duke_cell"])
@@ -123,7 +122,6 @@ class HeroOpening:
                 if tick >= fire_tick:
                     battle.ability("Archer Queen")
                     self.ticks["queen"] = tick
-                    self.queen_fired_angle = angle
                     hits = ", ".join(plan.get("queen_hits", [])) or "nur Kleinkram"
                     self.log.append((tick, f"Riesenpfeil auf den Tick genau (Probe: trifft {hits})"))
             elif wanted is None:
@@ -136,7 +134,6 @@ class HeroOpening:
                 if (error is not None and error <= QUEEN_AIM_TOLERANCE) or timeout:
                     battle.ability("Archer Queen")
                     self.ticks["queen"] = tick
-                    self.queen_fired_angle = angle
                     text = f"schaut {error:.0f}° neben der Plan-Richtung" if not timeout else "Notfall nach 6 s"
                     self.log.append((tick, f"Riesenpfeil Richtung {wanted:.0f}° ({text})"))
 
@@ -159,9 +156,6 @@ class HeroOpening:
         limit = self.ticks["duke"] + ticks(4)
         points = [(x, y) for tick, x, y in self.duke_path if tick <= limit] or [self.duke_path[-1][1:]]
         return max(points, key=lambda point: math.dist(point, self.plan["duke_cell"]))
-
-    def last_action_tick(self):
-        return max(self.ticks.values(), default=0)
 
 
 # ---------------------------------------------------------------------------

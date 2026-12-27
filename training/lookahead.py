@@ -9,9 +9,11 @@ import json
 from math import isfinite
 from time import perf_counter
 
+from multi_data import GROUPS
+
 BASES = ("Base07", "Base10")
-VALIDATION_BASES = ("Base17", "Base18", "Base19")
-TRAINING_BASES = tuple(f"Base{i:02}" for i in range(4, 17))
+TRAINING_BASES = tuple(f"Base{number:02}" for number in GROUPS["training"])
+VALIDATION_BASES = tuple(f"Base{number:02}" for number in GROUPS["validation"])
 
 
 def public_layout(layout, profiles, tables):

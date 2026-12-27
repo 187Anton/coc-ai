@@ -106,7 +106,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
-from base_map import BUILDING_ID_OFFSET, BaseMap, cell_of, center, enemy_heroes, unit_vector
+from base_map import BUILDING_ID_OFFSET, BaseMap, cell_of, center, unit_vector
 from engine_live import ENGINE_DIR, Engine, describe_defenses, guardian_types, ticks
 from army_levels import apply_levels
 from battle_modifiers import battle_modifiers
@@ -226,7 +226,6 @@ class LaloController:
         self.entry = self.corner_cell
         self.entry_angle = base.ring_angle(self.entry)
         self.ring_targets = []
-        self.heroes_seen = set()      # gegnerische Helden, die schon aufgetaucht sind (R4)
         self.corner_free_tick = None  # R4: wann die Ecke zum ersten Mal frei war
         self.freeze_targets = [item for item in base.buildings
                                if item["name"] in ("Firecracker Tower", "Super Wizard Tower") or base.is_multi_inferno(item)]
@@ -423,7 +422,6 @@ class LaloController:
 
         # R4: Ecke frei? = keine Verteidigung UND kein gegnerischer Held mehr in der Ecke.
         # Erst DANN Seite wählen, Lavahund (allein zur Luftabwehr), danach die Hauptlinie.
-        self.heroes_seen |= enemy_heroes(state, self.start_ids)
         if "hound" not in done and quakes_tick is not None and tick > quakes_tick:
             corner_left = [item for item in self.corner if self._alive(item, state)]
             hero_left = [enemy for enemy in enemies if enemy["data_id"] in HERO_TYPES
