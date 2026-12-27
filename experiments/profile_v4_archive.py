@@ -5,6 +5,7 @@ import argparse
 from collections import defaultdict
 from contextlib import closing
 import json
+import math
 from pathlib import Path
 import sqlite3
 import sys
@@ -48,6 +49,45 @@ def compact_ranker_rows(db):
         if len(samples) < 32:
             samples.append((ident, base, setup, candidate, payload))
     return batches, samples, stats
+
+
+def coarse_representatives(legal):
+    """Deterministic legal representative in each 2x2 bin, no tactical heuristic."""
+    groups = defaultdict(list)
+    for fine in sorted(set(legal)):
+        if not 0 <= fine < 2500:
+            raise ValueError("Invalid 50x50 cell")
+        x,y=fine%50,fine//50
+        groups[(x//2,y//2)].append(fine)
+    # Every fine tile center in a bin is equidistant to the bin center.
+    return {cell: min(group) for group in groups.values() for cell in group}
+
+
+def grid_precision(static, decisions):
+    """Measure coordinate coverage, not tactical quality or training benefit."""
+    maps = {"deploy":coarse_representatives(static["deployable_cells"]),
+            "spell":coarse_representatives(range(2500))}
+    rows = {kind:dict(legal_fine_cells=len(mapping), coarse_bins=len(set(mapping.values())),
+                      exact_fine_fraction=len(set(mapping.values()))/len(mapping) if mapping else None,
+                      actions=0,exact_actions=0,distance_tiles_sum=0.,max_distance_tiles=0.,
+                      illegal_archived_actions=0) for kind,mapping in maps.items()}
+    for row in decisions:
+        kind=static["cards"][row["card"]]["kind"]
+        group="deploy" if kind in ("troop","squad","siege","hero") else "spell" if kind=="spell" else None
+        if group is None:
+            continue
+        cell=row["cell"]
+        r=rows[group]
+        if cell not in maps[group]:
+            r["illegal_archived_actions"]+=1
+            continue
+        representative=maps[group][cell]
+        distance=math.hypot(cell%50-representative%50,cell//50-representative//50)
+        r["actions"]+=1
+        r["exact_actions"]+=cell==representative
+        r["distance_tiles_sum"]+=distance
+        r["max_distance_tiles"]=max(r["max_distance_tiles"],distance)
+    return rows
 
 
 def benchmark(run, repo, out, fit_steps, inference_samples):
@@ -108,6 +148,7 @@ def benchmark(run, repo, out, fit_steps, inference_samples):
             return result
         state, load_time = timed(lambda:torch.load(ckpt,map_location="cpu",weights_only=True))
         episodes = defaultdict(list)
+        precision = {}
         count = 0
         def read_lessons():
             nonlocal count
@@ -128,10 +169,25 @@ def benchmark(run, repo, out, fit_steps, inference_samples):
                 view.allowed[static["deployable_cells"]] = True
                 episodes[base].append((view,lesson["decisions"]))
                 count += len(lesson["decisions"])
+                for kind,row in grid_precision(static,lesson["decisions"]).items():
+                    key=(base,kind)
+                    if key not in precision:
+                        precision[key]=row
+                    else:
+                        old=precision[key]
+                        if (old["legal_fine_cells"],old["coarse_bins"]) != (row["legal_fine_cells"],row["coarse_bins"]):
+                            raise ValueError("Public masks vary between lessons for the same base")
+                        for n in ("actions","exact_actions","distance_tiles_sum","illegal_archived_actions"):
+                            old[n]+=row[n]
+                        old["max_distance_tiles"]=max(old["max_distance_tiles"],row["max_distance_tiles"])
         _, lesson_time = timed(read_lessons)
         result["policy"] = dict(checkpoint_load=load_time, lesson_read=lesson_time,
                                 lessons=sum(map(len,episodes.values())), decisions=count,
                                 bases=len(episodes))
+        result["grid_precision"] = [dict(base=base,kind=kind,**r,
+                 exact_action_fraction=r["exact_actions"]/r["actions"] if r["actions"] else None,
+                 mean_distance_tiles=r["distance_tiles_sum"]/r["actions"] if r["actions"] else None)
+                 for (base,kind),r in sorted(precision.items())]
         if not episodes:
             result["policy"]["status"]="unavailable"
             return result

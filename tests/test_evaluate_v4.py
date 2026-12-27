@@ -160,6 +160,19 @@ class ArchiveTests(unittest.TestCase):
                 with self.assertRaises(sqlite3.OperationalError):
                     db.execute("DELETE FROM meta")
 
+    def test_coarse_grid_uses_only_legal_fine_cells(self):
+        from profile_v4_archive import coarse_representatives, grid_precision
+        self.assertEqual(coarse_representatives([1,50,51,102]),
+                         {1:1,50:1,51:1,102:102})
+        static=dict(deployable_cells=[1,50,51,102],
+                    cards=[dict(kind="troop"),dict(kind="spell"),dict(kind="wait")])
+        r=grid_precision(static,[dict(card=0,cell=51),dict(card=0,cell=0),
+                                 dict(card=1,cell=51),dict(card=2,cell=0)])
+        self.assertEqual(r["deploy"]["coarse_bins"],2)
+        self.assertEqual(r["deploy"]["illegal_archived_actions"],1)
+        self.assertEqual(r["deploy"]["max_distance_tiles"],1)
+        self.assertEqual(r["spell"]["exact_fine_fraction"],0.25)
+
     def test_profile_ranker_scan_is_training_only(self):
         from profile_v4_archive import compact_ranker_rows
         with closing(sqlite3.connect(":memory:")) as db:
