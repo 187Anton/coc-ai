@@ -84,3 +84,38 @@ To use the results of an older run with new code, start a new run that inherits 
 ```
 
 The old run stays unchanged. The engine revision, base split and setup must match. Validation results are not inherited as training data.
+
+## Verify a new version
+
+The unit tests replace the engine with synthetic battles. Before training with changed code, run the following checks in the Codespace. Wait for active runs to finish first, because the checks share the processors with them. A separate checkout keeps the code of earlier runs unchanged.
+
+```sh
+cd /workspaces/coc-ai
+git fetch origin
+git worktree add /workspaces/coc-ai-check origin/BRANCH
+cd /workspaces/coc-ai-check
+export PY=/workspaces/coc-ai/.venv/bin/python
+
+$PY training/multi_data.py
+$PY -B -m unittest discover -s tests
+$PY -B tests/native_check.py \
+  --archive /workspaces/coc-ai/results/training/continuous/run04/experience.sqlite
+```
+
+`native_check.py` tests deployment coordinates, a blocked cell, the recorded attack and stored attacks from an earlier run. It opens the archive read-only, uses training bases only, and ends with exit code 1 if a check fails. A stored attack can only match if the engine revision is the one used for that run.
+
+Then complete at least one short round and resume it. The budgets are too small for a meaningful training result.
+
+```sh
+smoke() {
+  $PY training/continuous.py --seed 2499 --budget 1 --pool 6 --strategy-budget 2 \
+    --search-budget 1 --offline-budget 2 --policy-steps 8 \
+    --out results/training/continuous/smoke01 "$@"
+}
+smoke --minutes 20
+cat results/training/continuous/smoke01/progress.json
+smoke --minutes 10 --resume
+cat results/training/continuous/smoke01/progress.json
+```
+
+`completed_rounds` must be at least 1 after the first command and must not decrease after the second. If the first command ends before a round is complete, repeat the second one. Remove the checkout with `git worktree remove` after copying any results you want to keep.
