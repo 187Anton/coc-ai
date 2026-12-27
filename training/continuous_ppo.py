@@ -80,7 +80,7 @@ def collect(actual, public, model, critic, seed):
                 invalid = 'public action rejected'
             else:
                 view.record(frame, card, cell)
-                _, reward, _, _ = actual.step((card, cell))
+                _, reward, _, _ = actual.step((card, cell), observe=False)
                 step['reward'] = float(reward)
                 total += float(reward)
                 if actual.rejected:

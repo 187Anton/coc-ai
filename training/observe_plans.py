@@ -152,7 +152,7 @@ def reactive(actual, public, layout, params, *, capture=False, handoff=None, pre
     visible_enemy_seen = False
     try:
         actual.capture_visible_combat = visible_combat
-        actual.reset()
+        actual.reset(observe=False)
         provider = EngineStateProvider(actual.battle, visible_combat=visible_combat)
         if handoff is not None:
             prefix = prefix[:handoff["steps"]]
@@ -169,7 +169,7 @@ def reactive(actual, public, layout, params, *, capture=False, handoff=None, pre
                     return dict(ineligible="unavailable_prefix_action", tick=actual.battle.tick)
                 if actual.cards[card]["kind"] != "wait":
                     commands.append([actual.battle.tick, actual.cards[card]["name"], cell])
-                actual.step((card, cell))
+                actual.step((card, cell), observe=False)
                 actions.append((card, cell))
                 if actual.rejected:
                     return dict(ineligible="rejected_prefix_action", tick=actual.battle.tick)
@@ -203,7 +203,7 @@ def reactive(actual, public, layout, params, *, capture=False, handoff=None, pre
             if unavailable:
                 skipped.append([tick, card, cell])
                 card, cell = 0, 0
-            _, _, _, info = actual.step((card, cell), skipped_placement=unavailable)
+            _, _, _, info = actual.step((card, cell), skipped_placement=unavailable, observe=False)
         return dict(info, planned=actions, rejected=list(actual.rejected), skipped=skipped,
                     planning_s=planning_s, commands=commands, checkpoints=checkpoints,
                     revealed_teslas=len(view._revealed),

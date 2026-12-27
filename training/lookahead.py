@@ -167,9 +167,9 @@ def _rollout(env, layout, prefix, previous, expected, params, horizon, interval,
     from tactical import analyze
 
     try:
-        env.reset()
+        env.reset(observe=False)
         for action in prefix:
-            env.step(action)
+            env.step(action, observe=False)
         provider = EngineStateProvider(env.battle, layout.base.profiles)
         if expected is not None and provider.observe() != expected:
             raise RuntimeError("Observed state diverged while rebuilding prefix")
@@ -187,7 +187,7 @@ def _rollout(env, layout, prefix, previous, expected, params, horizon, interval,
             boundary = begin + interval if commit is None else end
             if action[0] == 1 and boundary - env.battle.tick < 64:
                 action = (0, 0)
-            env.step(action)
+            env.step(action, observe=False)
             if commit is None and (env.done or env.battle.tick >= begin + interval):
                 checkpoint = EngineStateProvider(env.battle, layout.base.profiles).observe()
                 commit = (list(env.actions), _copy_controller(policy), checkpoint, env.done)
@@ -265,7 +265,7 @@ def evaluate(env, actions, recorder=None):
                 card, cell = 0, 0
             if env.cards[card]["kind"] != "wait":
                 moves.append([env.battle.tick, env.cards[card]["name"], cell % 50, cell // 50])
-            _, reward, _, info = env.step((card, cell), skipped_placement=unavailable)
+            _, reward, _, info = env.step((card, cell), skipped_placement=unavailable, observe=False)
             if recorder:
                 recorder(env, reward)
         return dict(info, actions=list(env.actions), moves=moves, rejected=list(env.rejected), skipped=skipped)

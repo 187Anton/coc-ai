@@ -130,7 +130,7 @@ def replay_lesson(actual, public, row, seed):
             ):
                 samples.append(dict(frame=frame, card=card, cell=cell))
             view.record(frame, card, cell)
-            actual.step((card, cell))
+            actual.step((card, cell), observe=False)
         if (
             not actual.done
             or actual.rejected
@@ -220,7 +220,7 @@ def rollout(actual, public, model, seed, temperature=0.0):
                 invalid = 'public action rejected'
                 break
             view.record(frame, card, cell)
-            actual.step((card, cell))
+            actual.step((card, cell), observe=False)
             if actual.rejected:
                 invalid = 'native rejection'
                 break

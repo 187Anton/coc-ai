@@ -98,7 +98,7 @@ def execute(env, actions, *, rewrite=None, trace=None, observer=None):
             tick = env.battle.tick
             if observer is not None:
                 observer(env, (card, cell))
-            env.step((card, cell))
+            env.step((card, cell), observe=False)
             if trace is not None and env.cards[card]['kind'] != 'wait':
                 trace.setdefault('native_rejections', []).extend(
                     dict(tick=tick, card=env.cards[card]['name'], command=cmd)
@@ -107,7 +107,7 @@ def execute(env, actions, *, rewrite=None, trace=None, observer=None):
         while not env.done:
             if observer is not None:
                 observer(env, (1, 0))
-            env.step((1, 0))
+            env.step((1, 0), observe=False)
         if observer is not None:
             observer(env, None)
         state = env.battle.state

@@ -165,8 +165,12 @@ class LaloEnv:
     # ------------------------------------------------------------------
     # Game loop
     # ------------------------------------------------------------------
-    def reset(self):
-        """Start a new battle and return the first observation."""
+    def reset(self, *, observe=True):
+        """Start a new battle and return the first observation.
+
+        observe=False skips building the tensors and returns None. The
+        tracked state (revealed Teslas, hero health) is updated either way.
+        """
         self.close()
         self.battle = self.engine.battle(self.setup)
         self.battle.capture_projectiles = getattr(self, "capture_visible_combat", False)
@@ -185,11 +189,14 @@ class LaloEnv:
         self.rejected = []
         self.max_hp = {}                  # highest observed health per hero
         self.seen_tesla = np.zeros(len(self.buildings), dtype=bool)
-        return self._observe()
+        return self._observe() if observe else self._track()
 
-    def step(self, action, *, skipped_placement=False):
+    def step(self, action, *, skipped_placement=False, observe=True):
         """Execute one action. skipped_placement waits exactly PLACE_TICKS in place of an illegal
         placement, so an offline transfer keeps the timing of the remaining commands.
+
+        observe=False returns None in place of the observation for callers that
+        discard it. The tracked state is updated exactly as with observe=True.
         """
         if self.done:
             raise RuntimeError("The battle is over, call reset() first")
@@ -227,7 +234,7 @@ class LaloEnv:
                                                and self._nothing_left())
         reward = (state["destruction"] - before["destruction"]) / 100 + STAR_REWARD * (state["stars"] - before["stars"])
         info = {"tick": self.battle.tick, "stars": state["stars"], "destruction": state["destruction"]}
-        return self._observe(), reward, self.done, info
+        return (self._observe() if observe else self._track()), reward, self.done, info
 
     def close(self):
         """End the battle and release the engine worker."""
@@ -284,16 +291,7 @@ class LaloEnv:
         state = self.battle.state
         actors = [actor for actor in state["actors"] if actor["hp"] > 0]
         own = [actor for actor in actors if actor["team"] == 0]
-        health = np.array([self._health(state, native_id) for native_id in self.native_ids], dtype=np.float32)
-        # Hidden Teslas appear once they would have been revealed.
-        visible = ~self.is_tesla | self.seen_tesla | (health < 1)
-        if own:
-            positions = np.array([(actor["x"], actor["y"]) for actor in own])
-            for number in np.flatnonzero(~visible):
-                nearest = np.hypot(*(positions - self.centers[number]).T).min()
-                visible[number] = nearest <= TESLA_REVEAL_TILES
-        self.seen_tesla |= self.is_tesla & visible
-        health = health * visible
+        health = self._visible_health(state, own)
         alive = (health > 0).astype(np.float32)
 
         maps = np.zeros((len(self.channels), MAP_SIZE, MAP_SIZE), dtype=np.float32)
@@ -316,14 +314,40 @@ class LaloEnv:
         remaining = self.battle.orders.remaining
         numbers = [state["tick"] / self.battle.end_tick, state["destruction"] / 100, state["stars"] / 3]
         numbers += [remaining[card["kind"], card["source"]] / card["count"] for card in self.cards if card["kind"] != "wait"]
-        for hero in self.heroes:
-            hp = max((actor["hp"] for actor in own if actor["data_id"] == self._hero_type(hero)), default=0)
-            self.max_hp[hero] = max(self.max_hp.get(hero, 1), hp)
-            numbers.append(hp / self.max_hp[hero])
+        numbers += self._hero_health(own)
         action_tick, action_card = self.last_action
         numbers += [float(number == action_card) for number in range(len(self.cards))]
         numbers += list(clock((state["tick"] - action_tick) * 0.016))
         return {"map": maps, "numbers": np.array(numbers, dtype=np.float32)}
+
+    def _track(self):
+        """Update the state that _observe keeps between steps, without building tensors."""
+        state = self.battle.state
+        own = [actor for actor in state["actors"] if actor["hp"] > 0 and actor["team"] == 0]
+        self._visible_health(state, own)
+        self._hero_health(own)
+
+    def _visible_health(self, state, own):
+        """Building health with unrevealed Teslas set to zero. Updates seen_tesla."""
+        health = np.array([self._health(state, native_id) for native_id in self.native_ids], dtype=np.float32)
+        # Hidden Teslas appear once they would have been revealed.
+        visible = ~self.is_tesla | self.seen_tesla | (health < 1)
+        if own:
+            positions = np.array([(actor["x"], actor["y"]) for actor in own])
+            for number in np.flatnonzero(~visible):
+                nearest = np.hypot(*(positions - self.centers[number]).T).min()
+                visible[number] = nearest <= TESLA_REVEAL_TILES
+        self.seen_tesla |= self.is_tesla & visible
+        return health * visible
+
+    def _hero_health(self, own):
+        """Health of each hero relative to its highest observed value. Updates max_hp."""
+        values = []
+        for hero in self.heroes:
+            hp = max((actor["hp"] for actor in own if actor["data_id"] == self._hero_type(hero)), default=0)
+            self.max_hp[hero] = max(self.max_hp.get(hero, 1), hp)
+            values.append(hp / self.max_hp[hero])
+        return values
 
     def count_numbers(self):
         """Length of the "numbers" part, needed to build the network."""

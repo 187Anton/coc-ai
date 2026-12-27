@@ -159,7 +159,7 @@ def replay_episode(actual, public, example, target, *, visible_combat=False):
                     counts['excluded_public_mask'] += 1
                 if kind != 'wait':
                     history.append(dict(tick=obs.tick, card=card, cell=cell if kind != 'hero_ability' else None))
-                actual.step((card, cell))
+                actual.step((card, cell), observe=False)
             result = dict(
                 tick=actual.battle.tick,
                 stars=actual.battle.state['stars'],
