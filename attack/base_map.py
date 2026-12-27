@@ -57,8 +57,8 @@ def center(item):
 
 
 def cell_of(point):
-    """Kommazahl-Punkt -> Feld (x, y) innerhalb der Karte 0..49."""
-    return tuple(min(49, max(0, round(value))) for value in point)
+    """Cell (x, y) within 0..49 that contains a position in map coordinates."""
+    return tuple(min(49, max(0, math.floor(value))) for value in point)
 
 
 def unit_vector(dx, dy):

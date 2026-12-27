@@ -60,13 +60,23 @@ def retime(actions, cards, index, shift):
     return (*actions[:lo], *waits(left), actions[index], *waits(right), *actions[hi:])
 
 
-def nearest_allowed(env, card, point):
+def nearest_allowed(env, card, cell):
+    """Closest permitted flat cell index for a (possibly fractional) cell coordinate.
+
+    Cell coordinates are map coordinates minus 0.5, because the engine deploys at
+    the centre of a cell. Use nearest_to_point for building centres and unit positions.
+    """
     if env.cards[card]['kind'] not in TROOP_KINDS:
-        x,y = (min(MAP_SIZE-1, max(0, round(v))) for v in point)
+        x,y = (min(MAP_SIZE-1, max(0, round(v))) for v in cell)
         return y*MAP_SIZE+x
     # The static placement mask is the same one used when executing commands.
     allowed = env.cell_mask(card).nonzero()[0]
-    return int(min(allowed, key=lambda cell: ((cell%MAP_SIZE-point[0])**2 + (cell//MAP_SIZE-point[1])**2, cell)))
+    return int(min(allowed, key=lambda index: ((index%MAP_SIZE-cell[0])**2 + (index//MAP_SIZE-cell[1])**2, index)))
+
+
+def nearest_to_point(env, card, point):
+    """Closest permitted flat cell index for a position in map coordinates."""
+    return nearest_allowed(env, card, (point[0]-.5, point[1]-.5))
 
 
 def execute(env, actions, *, rewrite=None, trace=None, observer=None):
@@ -220,7 +230,7 @@ def finishing_proposals(env, parent):
         for targets in ((defenses[0],defenses[1]),(defenses[1],defenses[0])):
             changed=list(actions)
             for (index,_,card,_),target in zip(balloons[-2:],targets):
-                changed[index]=(card,nearest_allowed(env,card,target['position']))
+                changed[index]=(card,nearest_to_point(env,card,target['position']))
             if tuple(changed)!=actions:
                 yield tuple(changed),dict(kind='finish_two_targets',targets=[t['name'] for t in targets],indices=[c[0] for c in balloons[-2:]])
     if defenses and cleanup and balloons:
@@ -228,8 +238,8 @@ def finishing_proposals(env, parent):
         if junk:
             changed=list(actions)
             bi,_,bc,_=balloons[-1]; ci,_,cc,_=cleanup[-1]
-            changed[bi]=(bc,nearest_allowed(env,bc,defenses[0]['position']))
-            changed[ci]=(cc,nearest_allowed(env,cc,junk['position']))
+            changed[bi]=(bc,nearest_to_point(env,bc,defenses[0]['position']))
+            changed[ci]=(cc,nearest_to_point(env,cc,junk['position']))
             if tuple(changed)!=actions:
                 yield tuple(changed),dict(kind='finish_defense_cleanup',targets=[defenses[0]['name'],junk['name']],indices=[bi,ci])
     for target in remaining[:4]:
@@ -244,27 +254,27 @@ def finishing_proposals(env, parent):
             if (target['defense'] and name not in ('Balloon Squad','Freeze','Earthquake','Inferno Dragon')) or (not target['defense'] and name not in ('Minion','Archer')):
                 continue
             for index,_,_,_ in pool[-2:]:
-                new=nearest_allowed(env,card,(x,y))
+                new=nearest_to_point(env,card,(x,y))
                 yield (*actions[:index],(card,new),*actions[index:]),dict(kind='finish_unused_card',card=name,target=target['name'],index=index)
         # Try coordinated direct reinforcements before enumerating small offsets.
         if len(pool)>=2:
             changed=list(actions)
             for index,_,card,_ in pool[-2:]:
-                changed[index]=(card,nearest_allowed(env,card,(x,y)))
+                changed[index]=(card,nearest_to_point(env,card,(x,y)))
             if tuple(changed)!=actions:
                 yield tuple(changed),dict(kind='finish_pair',target=target['name'],indices=[c[0] for c in pool[-2:]])
         if target['defense']:
             for fi,_,fc,_ in reversed(freeze[-2:]):
                 bi,_,bc,_=pool[-1]
                 changed=list(actions)
-                changed[fi]=(fc,nearest_allowed(env,fc,(x,y)))
-                changed[bi]=(bc,nearest_allowed(env,bc,(x,y)))
+                changed[fi]=(fc,nearest_to_point(env,fc,(x,y)))
+                changed[bi]=(bc,nearest_to_point(env,bc,(x,y)))
                 if tuple(changed)!=actions:
                     yield tuple(changed),dict(kind='finish_freeze_pair',target=target['name'],indices=[fi,bi])
         # Nearby legal alternatives can lead to different native target choices.
         for dx,dy in ((0,0),(-2,0),(2,0),(0,-2),(0,2)):
             for index, _, card, cell in reversed(pool):
-                new = nearest_allowed(env,card,(x+dx,y+dy))
+                new = nearest_to_point(env,card,(x+dx,y+dy))
                 if new != cell:
                     changed = list(actions)
                     changed[index] = (card,new)
@@ -321,7 +331,7 @@ def proposals(env, parent, rng, *, finish=False):
     for target in remaining[:8]:
         pool = balloons[-4:] if target['defense'] else cleanup[-4:]
         for index, _, card, cell in pool:
-            new = nearest_allowed(env, card, target['position'])
+            new = nearest_to_point(env, card,target['position'])
             if new != cell:
                 changed = list(actions)
                 changed[index] = (card, new)

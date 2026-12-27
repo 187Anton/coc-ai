@@ -11,6 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'training'))
 import replay_search as search
 import strength_probe as strength
+from base_map import cell_of, center
 from lalo_tactics import Layout
 from test_multi3 import fixture
 
@@ -28,6 +29,22 @@ class ReplaySearchTests(unittest.TestCase):
             self.assertEqual([x[2:] for x in after],[x[2:] for x in before])
         self.assertIsNone(search.retime(actions,env.cards,2,80))
         self.assertIsNone(search.retime(actions,env.cards,2,6))
+
+    def test_building_centres_map_to_the_cell_that_contains_them(self):
+        env,_=fixture('Base07')
+        spell = next(i for i,c in enumerate(env.cards) if c['kind']=='spell')
+        self.assertEqual({b['x']%2 for b in env.buildings if b['width']==3},{0,1})
+        for building in env.buildings:
+            x,y = center(building)
+            cell = search.nearest_to_point(env,spell,(x,y))
+            # The engine casts at the cell centre. It must not miss the target by more than half a tile.
+            self.assertLessEqual(abs(cell%50+.5-x),.5,building['name'])
+            self.assertLessEqual(abs(cell//50+.5-y),.5,building['name'])
+            cast = cell_of((x,y))
+            self.assertLessEqual(max(abs(cast[0]+.5-x),abs(cast[1]+.5-y)),.5,building['name'])
+        squad = next(i for i,c in enumerate(env.cards) if c['kind']=='squad')
+        allowed = int(env.cell_mask(squad).nonzero()[0][0])
+        self.assertEqual(search.nearest_to_point(env,squad,(allowed%50+.5,allowed//50+.5)),allowed)
 
     def test_original_replay_and_refinement(self):
         env,_=fixture('Base07')

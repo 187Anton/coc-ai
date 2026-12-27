@@ -286,7 +286,7 @@ def proposals(env,parent,trace,category,guided,rng):
                                   if a.get('target') in trace.buildings)
                 points.extend(b['position'] for b in parent['remaining']
                               if b['defense']==(name=='Balloon Squad'))
-            cells=[r.nearest_allowed(env,c,q) for q in points]
+            cells=[r.nearest_to_point(env,c,q) for q in points]
         elif guided and category=='opening_position':
             # Use observed Queen/Duke target sequence, and actual nearby
             # defenses where quake was deployed. Propose nearby approach
@@ -297,7 +297,7 @@ def proposals(env,parent,trace,category,guided,rng):
                 near=[trace.buildings[k] for k in f['alive']
                       if dist(center(trace.buildings[k]),(cell%50,cell//50))<=8
                       and (trace.base.is_defense(trace.buildings[k]) or trace.buildings[k]['name'] in EXTRA)]
-                cells=[r.nearest_allowed(env,c,center(b)) for b in near]
+                cells=[r.nearest_to_point(env,c,center(b)) for b in near]
             else:
                 hero=env._hero_type(name)
                 observed=[a for f in trace.frames if t<f['tick']<=t+256
@@ -306,7 +306,7 @@ def proposals(env,parent,trace,category,guided,rng):
                 for actor in observed:
                     target=center(trace.buildings[actor['target']])
                     for dx,dy in ((0,0),(-3,0),(3,0),(0,-3),(0,3)):
-                        cells.append(r.nearest_allowed(env,c,(target[0]+dx,target[1]+dy)))
+                        cells.append(r.nearest_to_point(env,c,(target[0]+dx,target[1]+dy)))
         else:
             cells=[r.nearest_allowed(env,c,(cell%50+dx,cell//50+dy))
                    for dx in (-6,-4,-2,0,2,4,6) for dy in (-6,-4,-2,0,2,4,6)]

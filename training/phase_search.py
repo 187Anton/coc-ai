@@ -110,10 +110,10 @@ def mutate(env, parent, rng, phase, operator, count):
                     targets = [center(b) for b in env.buildings if b['name'] != 'Hidden Tesla']
                 if not targets:
                     return None
-                point = rng.choice(targets)
+                cell = r.nearest_to_point(env,c,rng.choice(targets))
             else:
-                point = (p%MAP_SIZE+rng.randint(-6,6), p//MAP_SIZE+rng.randint(-6,6))
-            replacement = (t,c,r.nearest_allowed(env,c,point))
+                cell = r.nearest_allowed(env,c,(p%MAP_SIZE+rng.randint(-6,6), p//MAP_SIZE+rng.randint(-6,6)))
+            replacement = (t,c,cell)
         if replacement == changed[i]:
             return None
         edits.append(dict(index=i, card=card['name'], before=changed[i], after=replacement))
