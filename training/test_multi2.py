@@ -56,8 +56,31 @@ class Tests(unittest.TestCase):
             target = Path(folder) / "bases"
             shutil.copytree(m.ROOT / "data/bases", target)
             shutil.copyfile(target / "Base04.json", target / "Base20.json")
-            with self.assertRaisesRegex(ValueError, "Identisches Layout"):
+            with self.assertRaisesRegex(ValueError, "Same wall layout"):
                 discover(target)
+
+    def test_rotated_or_mirrored_duplicate(self):
+        def quarter_turn(document):
+            for item in document["layout"]["boards"][0]["items"]:
+                item["x"], item["y"] = 43 - item["y"], item["x"]
+
+        def transpose(document):
+            for item in document["layout"]["boards"][0]["items"]:
+                item["x"], item["y"] = item["y"], item["x"]
+
+        for change in (quarter_turn, transpose):
+            with self.subTest(change.__name__), tempfile.TemporaryDirectory() as folder:
+                target = Path(folder) / "bases"
+                shutil.copytree(m.ROOT / "data/bases", target)
+                document = json.loads((target / "Base04.json").read_bytes())
+                change(document)
+                positions = {}
+                for item in document["layout"]["boards"][0]["items"]:
+                    positions[f"{item['x']},{item['y']}"] = "unused"
+                document["defense"]["positions"] = positions
+                (target / "Base20.json").write_text(json.dumps(document))
+                with self.assertRaisesRegex(ValueError, "Same wall layout as Base04"):
+                    discover(target)
 
     def test_run(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.ExitStack() as stack:

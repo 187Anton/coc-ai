@@ -10,6 +10,23 @@ ROOT = Path(__file__).resolve().parents[1]
 GROUPS = {"training": range(4, 17), "validation": range(17, 20), "test": range(20, 22)}
 IMPORTANT = {"Air Sweeper", "Firespitter", "EmptyHeroFlag", "Clan Castle",
              "X-Bow", "Spell Tower", "Inferno Tower"}
+BOARD_SIZE = 44
+
+
+def wall_signature(items):
+    """Orientation-independent identity of a layout.
+
+    Walls occupy one cell, so their positions can be rotated and mirrored without
+    knowing object sizes. The smallest of the eight variants identifies the layout.
+    """
+    cells = [(item["x"], item["y"]) for item in items if item["key"] == "Wall"]
+    variants = []
+    for mirrored in (False, True):
+        points = [(y, x) for x, y in cells] if mirrored else cells
+        for _ in range(4):
+            points = [(BOARD_SIZE - 1 - y, x) for x, y in points]
+            variants.append(tuple(sorted(points)))
+    return min(variants)
 
 
 def discover(folder=ROOT / "data/bases"):
@@ -48,7 +65,7 @@ def discover(folder=ROOT / "data/bases"):
             missing = []
             for item in items:
                 x, y = item["x"], item["y"]
-                if not (0 <= x < 44 and 0 <= y < 44) or (x, y) in cells:
+                if not (0 <= x < BOARD_SIZE and 0 <= y < BOARD_SIZE) or (x, y) in cells:
                     raise ValueError(f"Ungültiger oder doppelter Startpunkt {x},{y}")
                 cells[x, y] = item["key"]
                 if item["key"] in IMPORTANT and f"{x},{y}" not in positions:
@@ -57,9 +74,9 @@ def discover(folder=ROOT / "data/bases"):
                 if number != 1:
                     raise ValueError(f"Fehlende Einstellungen: {missing}")
                 print(f"Hinweis: Base01 nutzt Engine-Vorgaben für {dict(Counter(missing))}")
-            signature = frozenset(cells.items())
+            signature = wall_signature(items)
             if signature in known:
-                raise ValueError(f"Identisches Layout wie {known[signature]}")
+                raise ValueError(f"Same wall layout as {known[signature]}, possibly rotated or mirrored")
             known[signature] = path.name
         except (ValueError, KeyError, TypeError, IndexError) as error:
             raise ValueError(f"{path.name}: {error}") from error
