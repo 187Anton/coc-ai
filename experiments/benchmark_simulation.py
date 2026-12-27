@@ -50,7 +50,7 @@ import numpy as np  # noqa: E402
 
 MODES = {"A": "native_fixed_commands", "B": "replay_fixed_actions", "C": "env_fixed_actions_observed",
          "D": "reactive_v4_controller", "E": "neural_policy", "F": "random_actions_observed"}
-SECTIONS = ("components", "inference", "vector", "prefix")
+SECTIONS = ("components", "inference", "vector", "prefix", "storage")
 HELD_OUT = ("Base20", "Base21")
 DEFAULT_BASES = ("Base04", "Base08", "Base12")
 VARIANTS = ("original", "without_provider_cache", "without_observe_skip", "without_view_keys", "optimized")
@@ -782,6 +782,103 @@ def replay_prefix(engine, env, commands, target, *, observe):
     return elapsed, comparable
 
 
+def synthetic_archive(path, records, seed=5):
+    """An archive with run04-like row counts and compressed sizes (about 2.6 kB per row)."""
+    import random
+    import continuous
+    import continuous_store
+    rng = random.Random(seed)
+    store = continuous.Store(path, {})
+    bases = [f"Base{number:02}" for number in range(4, 17)]
+    with store.db:
+        for index in range(records):
+            public = index % 12 == 0
+            features = [rng.uniform(-1, 1) for _ in range(209 if public else 192)]
+            candidate = dict(public_features=features) if public else dict(features=features,
+                                                                           params=dict(seed=index, opening=index % 5))
+            actions = [[rng.randrange(22), rng.randrange(2500)] for _ in range(180)]
+            row = dict(valid=rng.random() < 0.9, stars=rng.randrange(4), destruction=rng.randrange(101),
+                       tick=rng.randrange(11250), actions=actions,
+                       moves=[[rng.randrange(11250), "Balloon Squad", rng.randrange(50), rng.randrange(50)]
+                              for _ in range(60)])
+            ident = ("public-" if public else "") + f"{index:08x}"
+            store.db.execute("INSERT OR IGNORE INTO experience VALUES(?,?,?,?,?)",
+                             (ident, bases[index % len(bases)], "setup", continuous_store.pack(candidate),
+                              continuous_store.pack(row)))
+    store.close()
+
+
+def run_storage(args, report):
+    """Archive reads for the linear rankers, original full decode against cached inputs."""
+    import shutil
+    import sqlite3
+    import tempfile
+    import continuous
+    import continuous_store
+    import continuous_strategy
+    folder = Path(tempfile.mkdtemp(prefix="archive-benchmark-"))
+    try:
+        copy_path = folder / "experience.sqlite"
+        if args.archive:
+            # Read the historical archive read-only and benchmark a private copy.
+            source = sqlite3.connect(f"file:{args.archive}?mode=ro", uri=True)
+            target = sqlite3.connect(copy_path)
+            source.backup(target)
+            source.close()
+            target.close()
+            origin = str(args.archive)
+        else:
+            synthetic_archive(copy_path, args.archive_records)
+            origin = "synthetic"
+        config = continuous.Store(copy_path, {}).db.execute("SELECT value FROM meta WHERE key='config'").fetchone()
+        store = continuous.Store(copy_path, continuous_store.unpack(config[0]) if config else {})
+        rows = store.db.execute("SELECT count(*), sum(length(candidate)+length(payload)) FROM experience").fetchone()
+        timings = {}
+
+        def clock(name, function):
+            started = time.perf_counter()
+            value = function()
+            timings[name] = time.perf_counter() - started
+            return value
+
+        clock("full_decode_scan_s", lambda: list(store.experiences()))
+        original = clock("offline_fit_original_s", lambda: continuous.fit_ranker(store.experiences()))
+        cached = clock("offline_fit_cached_cold_s", lambda: continuous.fit_ranker(store.ranker_inputs()))
+        clock("offline_fit_cached_warm_s", lambda: continuous.fit_ranker(store.ranker_inputs()))
+        strategic_original = clock("strategic_fit_original_s", lambda: continuous.fit_ranker(
+            (i, b, s, dict(features=c["public_features"]), r) for i, b, s, c, r in store.strategic_experiences()))
+        strategic_cached = clock("strategic_fit_cached_warm_s",
+                                 lambda: continuous_strategy.fit(store, continuous.fit_ranker))
+        writes = []
+        for index in range(32):
+            started = time.perf_counter()
+            store.db.execute("BEGIN")
+            store.db.execute("INSERT INTO experience VALUES(?,?,?,?,?)",
+                             (f"benchmark-{index}", "Base04", "setup", continuous_store.pack(dict(params=dict(index=index))),
+                              continuous_store.pack(dict(valid=True, stars=1, destruction=50))))
+            store.db.execute("COMMIT")
+            writes.append(time.perf_counter() - started)
+        clock("offline_fit_cached_after_32_writes_s", lambda: continuous.fit_ranker(store.ranker_inputs()))
+        store.close()
+
+        def same(a, b):
+            return (a is None and b is None) or (a is not None and b is not None and bool(np.array_equal(a, b)))
+
+        result = dict(origin=origin, rows=rows[0], compressed_bytes=rows[1], **timings,
+                      write_commit_ms_median=1e3 * statistics.median(writes),
+                      offline_weights_identical=same(original, cached),
+                      strategic_weights_identical=same(strategic_original, strategic_cached),
+                      per_round_estimate_s=dict(
+                          original=13 * (timings["offline_fit_original_s"] + 2 * timings["strategic_fit_original_s"]),
+                          cached=13 * (timings["offline_fit_cached_warm_s"] + 2 * timings["strategic_fit_cached_warm_s"])))
+        report["storage"] = result
+        print(f"storage: original fit {timings['offline_fit_original_s']:.3f} s, cached warm "
+              f"{timings['offline_fit_cached_warm_s']:.4f} s, identical {result['offline_weights_identical']}",
+              flush=True)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 # ---------------------------------------------------------------------------
 # Output
 # ---------------------------------------------------------------------------
@@ -852,6 +949,15 @@ def write_outputs(report, out):
         for row in report["prefix"]:
             lines.append(f"| {row['base']} | {row['prefix_seconds']} | {row['prefix_observed_s']:.3f} | "
                          f"{row['prefix_unobserved_s']:.3f} | {row['full_battle_s']:.3f} | {row['states_equal']} |")
+    if report.get("storage"):
+        storage = report["storage"]
+        lines += ["", f"## Archive ({storage['origin']}, {storage['rows']} rows)", "",
+                  "| Step | Seconds |", "|---|---:|"]
+        lines += [f"| {key} | {value:.4f} |" for key, value in storage.items() if key.endswith("_s") and isinstance(value, float)]
+        lines += [f"| per_round_estimate original | {storage['per_round_estimate_s']['original']:.2f} |",
+                  f"| per_round_estimate cached | {storage['per_round_estimate_s']['cached']:.2f} |",
+                  "", f"Weights identical: offline {storage['offline_weights_identical']}, "
+                      f"strategic {storage['strategic_weights_identical']}."]
     if report["projections"]:
         lines += ["", "## Projected hours (extrapolated from the measured rates)", "",
                   "| Mode | Workers | " + " | ".join(f"{n:,}" for n in PROJECTION_BATTLES) + " |",
@@ -887,6 +993,8 @@ def main(argv=None):
     parser.add_argument("--vector-battles", type=int, default=8)
     parser.add_argument("--prefix-seconds", nargs="+", type=float, default=[10, 30, 60, 90])
     parser.add_argument("--prefix-plans", type=int, default=2)
+    parser.add_argument("--archive", type=Path, help="training archive to benchmark; opened read-only and copied")
+    parser.add_argument("--archive-records", type=int, default=12_607, help="rows of the synthetic archive")
     parser.add_argument("--minutes", type=float, default=30, help="stop starting new sections after this time")
     parser.add_argument("--allow-busy", action="store_true", help="run although training processes are active")
     parser.add_argument("--out", type=Path, required=True)
@@ -914,6 +1022,8 @@ def main(argv=None):
             run_vector(args, report)
         if "prefix" in args.sections and budget.left() and plans:
             run_prefix(args, factory, report, plans)
+        if "storage" in args.sections and budget.left():
+            run_storage(args, report)
         report["status"] = "completed"
     except BaseException as error:
         report["status"] = f"failed: {type(error).__name__}: {error}"
