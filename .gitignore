@@ -3,10 +3,25 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
-.env
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+.envrc
+.netrc
+.pypirc
+**/.streamlit/secrets.toml
+**/.claude/settings.local.json
+*.pem
+*.key
+*.p8
+*.p12
+*.cer
+*.mobileprovision
 
 # Editors and operating system
 .idea/
@@ -17,23 +32,29 @@ venv/
 # Local runs, checkpoints and engine assets
 /results/
 *.pt
+*.pth
+*.ckpt
+*.safetensors
 *.sqlite*
+*.db
 *.apk
 *.tar
 *.tar.gz
+*.tgz
 *.zip
 
 # Private screenshots, recordings, drafts and device exports
 /screenshots/
+/local-test/
+/*.[pP][nN][gG]
+Base*_*.[pP][nN][gG]
 /videos/
 drafts/
 *.draft.json
 *.coccapture.json
 
-# iPad build output and signing material
+# iPad build output
 iPad/Resources/open-layout-index.json
 iPad/build/
 iPad/**/xcuserdata/
 iPad/**/project.xcworkspace/
-*.p12
-*.mobileprovision
