@@ -28,6 +28,7 @@ import lookahead
 import continuous_policy as policy
 import continuous_ppo as ppo
 import continuous_strategy as strategy
+from continuous_preflight import PreflightError, check_run, experience_setups
 from continuous_store import Store
 from engine_probe import revision, ENGINE_DIR, digest
 from multi_data import GROUPS
@@ -831,12 +832,19 @@ def import_previous_data(store, args, config):
         print('History import', store.import_history(args.history, args.engine), flush=True)
 
 
-def check_inherited_setups(store, native):
+def check_archived_setups(archives, native):
+    """Archived results are only comparable if the engine still builds the same battle for each base."""
     for base in lookahead.TRAINING_BASES:
+        archived = {path: experience_setups(path, base) for path in archives}
+        if not any(archived.values()):
+            continue
         _, _, current = setup_for(native, base)
-        known = {row[0] for row in store.db.execute('SELECT DISTINCT setup FROM experience WHERE base=?', (base,))}
-        if known and known != {current}:
-            raise ValueError(f'Inherited setup mismatch: {base}')
+        for path, setups in archived.items():
+            if setups - {current}:
+                raise PreflightError(
+                    f'{path}: the battle setup of {base} has changed. Restore the base, army and defense files '
+                    'of that run or start a new run without this archive'
+                )
 
 
 def train_bases(train_base):
@@ -997,43 +1005,50 @@ def print_round(report):
     print('ROUND', report['cycle'], json.dumps(summary), flush=True)
 
 
-def main():
-    args = parse_arguments()
-    deadline = monotonic() + args.minutes * 60
+def train(args, config, dataset, native, deadline):
     args.out.mkdir(parents=True, exist_ok=args.resume)
-    config = run_config(args)
-    store = Store(args.out / 'experience.sqlite', config)
+    store = Store(args.out / 'experience.sqlite', config, dataset)
     try:
         import_previous_data(store, args, config)
         torch.set_num_threads(1)
-        with multi3.Engine(1) as native:
-            if args.from_run and not store.reports():
-                check_inherited_setups(store, native)
-            while monotonic() < deadline:
-                cycle = len(store.reports()) + 1
-                report = run_round(store, native, args, cycle, deadline)
-                if report is None:
-                    break
-                if args.strategy_budget:
-                    save_strategy_ranker(store, args, cycle)
-                store.report(cycle, report)
-                if args.strategy_budget:
-                    save_best_strategy(store, args)
-                save_best_policy(store, args)
-                write_atomically(args.out / 'report.json', store.reports(), indent=2)
-                write_atomically(args.out / 'summary.json', compact_report(store.reports()), indent=2)
-                print_round(report)
-                if report['stagnation_rounds'] >= args.patience:
-                    print(
-                        f"Stagnation: {report['stagnation_rounds']} completed rounds without training archive "
-                        'or validation improvement; stop.',
-                        flush=True,
-                    )
-                    break
+        while monotonic() < deadline:
+            cycle = len(store.reports()) + 1
+            report = run_round(store, native, args, cycle, deadline)
+            if report is None:
+                break
+            if args.strategy_budget:
+                save_strategy_ranker(store, args, cycle)
+            store.report(cycle, report)
+            if args.strategy_budget:
+                save_best_strategy(store, args)
+            save_best_policy(store, args)
+            write_atomically(args.out / 'report.json', store.reports(), indent=2)
+            write_atomically(args.out / 'summary.json', compact_report(store.reports()), indent=2)
+            print_round(report)
+            if report['stagnation_rounds'] >= args.patience:
+                print(
+                    f"Stagnation: {report['stagnation_rounds']} completed rounds without training archive "
+                    'or validation improvement; stop.',
+                    flush=True,
+                )
+                break
     finally:
         counts = save_progress(store, args)
         store.close()
         print('PROGRESS', json.dumps(counts), flush=True)
+
+
+def main():
+    args = parse_arguments()
+    deadline = monotonic() + args.minutes * 60
+    config = run_config(args)
+    try:
+        dataset, archives = check_run(args, config)
+        with multi3.Engine(1) as native:
+            check_archived_setups(archives, native)
+            train(args, config, dataset, native, deadline)
+    except PreflightError as error:
+        raise SystemExit(f'Preflight failed, nothing was changed. {error}') from error
     print('Checkpoint saved; resume with same parameters and --resume (new time budget).', flush=True)
 
 

@@ -10,7 +10,7 @@
 4. **PPO (optional).** `--ppo-games` adds on-policy training games for the network. It is off by default because it lowered the validation results in V3.
 5. **Validation.** Base17 to Base19 are evaluated without using the results for training.
 
-Base20 and Base21 are never loaded.
+Base20 and Base21 are never attacked. Their files are read only by the dataset check.
 
 ## Validation results
 
@@ -44,6 +44,18 @@ The plan pool and both random controls use a fixed seed per base. They return th
 | `--offline-budget` | Privileged reference simulations per validation base, first round only |
 | `--teachers` | Maximum distinct teacher attacks per training base |
 | `--patience` | Stop after this many rounds without a new record |
+
+## Checks before a run
+
+Every start, `--resume` and `--from-run` first checks the dataset and the archives involved. If a check fails, the program stops with a message and does not create or change any file in the output directory.
+
+- All assigned bases exist, are valid and belong to one group. No layout or known variant appears in two groups. This is the same check as `python3 training/multi_data.py`, see [ADDING-A-BASE.md](ADDING-A-BASE.md#4-resolve-related-layouts).
+- `--resume` requires the same settings, revisions and base files as the first start.
+- `--from-run` requires the same engine revision, base split and training bases, and at least one completed round. The archive must not contain training results from other groups.
+- Search manifests in `--history` that are marked as training must only name training bases.
+- After the engine has started, the battle setup of each archived training base must be unchanged.
+
+Archives from earlier versions contain no dataset fingerprint. For these, the object positions in the stored battle setups are compared with the current base files.
 
 ## Output
 

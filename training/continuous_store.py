@@ -16,8 +16,21 @@ def unpack(value):
     return json.loads(zlib.decompress(value))
 
 
+def check_inheritable(old, config):
+    """Raise ValueError unless an archive can be inherited by a run with this configuration."""
+    problems = [
+        f'{name} is {old.get(name)!r}, expected {config[name]!r}'
+        for name in ('engine', 'bases')
+        if old.get(name) != config[name]
+    ]
+    if old.get('schema') not in (1, 2, 3, 4):
+        problems.append(f"schema {old.get('schema')!r} is not supported")
+    if problems:
+        raise ValueError('Inherited archive does not match this run: ' + '; '.join(problems))
+
+
 class Store:
-    def __init__(self, path, config):
+    def __init__(self, path, config, dataset=None):
         self.db = sqlite3.connect(path)
         self.db.execute('PRAGMA journal_mode=WAL')
         self.db.executescript('''
@@ -37,6 +50,8 @@ class Store:
             raise ValueError('Resume configuration/engine/project changed; use a new output directory')
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO meta VALUES('config',?)", (pack(config),))
+            if dataset is not None:
+                self.db.execute("INSERT OR IGNORE INTO meta VALUES('dataset',?)", (pack(dataset),))
 
     def close(self):
         self.db.close()
@@ -131,12 +146,7 @@ class Store:
         src = sqlite3.connect(Path(source).resolve().as_uri() + '?mode=ro', uri=True)
         try:
             old = unpack(src.execute("SELECT value FROM meta WHERE key='config'").fetchone()[0])
-            if (
-                old.get('schema') not in (1, 2, 3, 4)
-                or old.get('engine') != config['engine']
-                or old.get('bases') != config['bases']
-            ):
-                raise ValueError('Inherited archive engine/schema/base split mismatch')
+            check_inheritable(old, config)
             counts = {}
             with self.db:
                 for table in ('legacy', 'experience', 'setups'):

@@ -30,6 +30,7 @@ Some modules in `training/` can also be run as experiments of their own, for exa
 | `continuous.py` | Round sequence, offline candidates, network training, validation and reports |
 | `continuous_strategy.py` | Public plan selection and its validation |
 | `continuous_policy.py`, `continuous_ppo.py` | Network input, imitation and optional PPO |
+| `continuous_preflight.py` | Checks of dataset and archives before a run writes anything |
 | `continuous_store.py` | SQLite archive for resuming and inheriting runs |
 | `multi_data.py` | Base split and dataset checks: placement, settings, duplicates and related layouts |
 
