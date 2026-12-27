@@ -33,6 +33,10 @@ class PoolTests(unittest.TestCase):
         self.assertEqual(result["model_regret"],[1,30])
         self.assertTrue(result["model_missed_triple"])
         self.assertEqual(result["top_k"]["3"]["oracle_score"],(3,100))
+        self.assertEqual(result["learned_vs_random_single"]["wins"],1)
+        self.assertEqual(result["learned_vs_random_single"]["losses"],1)
+        self.assertEqual(result["learned_vs_random_single"]["ties"],1)
+        self.assertEqual(result["learned_top_two_vs_random_pair"]["ties"],3)
 
     def test_eighteen_candidates(self):
         rows=[dict(public=outcome(i%3,20+i),actual=outcome(i%3,20+i),model_score=i)
@@ -42,6 +46,14 @@ class PoolTests(unittest.TestCase):
         self.assertEqual(result["random_pair"]["games"],306)
         self.assertEqual(result["public_ranking"]["spearman"],1)
         self.assertEqual(result["public_ranking"]["accuracy"],1)
+
+    def test_frozen_schedule_interleaves_layouts(self):
+        bases=e.VALIDATION
+        self.assertEqual(e.evaluation_schedule("frozen",(11,12),{}),
+                         [(b,s) for s in (11,12) for b in bases])
+        historical={b:i for i,b in enumerate(bases)}
+        self.assertEqual(e.evaluation_schedule("historical",(11,12),historical),
+                         list(historical.items()))
 
     def test_constant_scores_and_incomplete_pool(self):
         rows=[dict(public=outcome(2,70),actual=outcome(2,70),model_score=1)]*2

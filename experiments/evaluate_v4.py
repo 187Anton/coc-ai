@@ -491,6 +491,15 @@ def pairwise_accuracy(pred, actual):
     return dict(accuracy=wins/count if count else None, comparable_pairs=count, prediction_ties=ties)
 
 
+def exact_comparison(selected, alternatives):
+    """Compare a fixed choice against each equally likely control outcome."""
+    outcomes = [score(row) for row in alternatives]
+    return dict(pairs=len(outcomes), wins=sum(selected > v for v in outcomes),
+                losses=sum(selected < v for v in outcomes), ties=sum(selected == v for v in outcomes),
+                stars_delta=selected[0]-mean(v[0] for v in outcomes) if outcomes else None,
+                destruction_delta=selected[1]-mean(v[1] for v in outcomes) if outcomes else None)
+
+
 def pool_metrics(entries, ranked, baseline=None):
     """Exact random expectation, including both random orderings of a public tie."""
     if not entries or set(ranked) != set(range(len(entries))) or len(ranked) != len(entries):
@@ -532,6 +541,9 @@ def pool_metrics(entries, ranked, baseline=None):
                   model_selected=outcomes[selected], model_regret=[best[0]-outcomes[selected][0],best[1]-outcomes[selected][1]],
                   model_missed_triple=best[0]==3 and outcomes[selected][0]!=3,
                   random_single=summarize(actual), random_pair=summarize(pairs),
+                  learned_vs_random_single=exact_comparison(outcomes[selected],actual),
+                  learned_top_two_vs_random_pair=exact_comparison(
+                      outcomes[max(ranked[:2],key=lambda i:predictions[i])],pairs),
                   unordered_pairs=len(entries)*(len(entries)-1)//2, public_tied_pairs=tie_count,
                   top_k=top, model_ranking=ranked_score(model_values) if model_available else None,
                   public_ranking=ranked_score([score(v) for v in public]),
@@ -553,6 +565,13 @@ def save_json(path, value):
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(json.dumps(value, indent=2, allow_nan=False)+"\n")
     tmp.replace(path)
+
+
+def evaluation_schedule(mode, seeds, historical_seeds):
+    """Interleave validation layouts so a timed-out frozen run covers each seed fairly."""
+    if mode == "historical":
+        return [(base,historical_seeds[base]) for base in VALIDATION]
+    return [(base,seed) for seed in seeds for base in VALIDATION]
 
 
 def native_diagnostics(args, out):
@@ -601,6 +620,8 @@ def native_diagnostics(args, out):
                 bases=VALIDATION, limit_seconds=args.native_seconds,
                 historical_seeds={b:600001+int(b[-2:])*101 for b in VALIDATION},
                 selection_budget=search_budget, platform=platform.platform())
+    schedule=evaluation_schedule(args.native_mode,seeds,plan["historical_seeds"])
+    plan["schedule"]=schedule
     save_json(out/"native_plan.json",plan)
     for folder in ("attack","training"):
         sys.path.insert(0,str(repo/folder))
@@ -626,7 +647,7 @@ def native_diagnostics(args, out):
     cpu_start = time.process_time()
     deadline = start+args.native_seconds
     torch.set_num_threads(1)
-    def persist():
+    def persist(partial_only=False):
         results["wall_seconds"]=time.monotonic()-start
         results["python_process_cpu_seconds"]=time.process_time()-cpu_start
         try:
@@ -635,7 +656,15 @@ def native_diagnostics(args, out):
         except ImportError:
             pass
         t=time.monotonic()
-        save_json(out/"native_results.json", results)
+        # Do not rewrite all previous full battles after every candidate. A
+        # separate atomic progress snapshot retains the in-flight pool if the
+        # outer timeout stops execution before the next complete pool.
+        if partial_only:
+            save_json(out/"native_progress.json", {k: v for k,v in results.items() if k != "pools"})
+        else:
+            save_json(out/"native_results.json", results)
+            if (out/"native_progress.json").exists():
+                (out/"native_progress.json").unlink()
         results["timings"]["report_serialization_s"]+=time.monotonic()-t
     def check_time():
         if time.monotonic() >= deadline:
@@ -644,76 +673,78 @@ def native_diagnostics(args, out):
         check_time()
         with multi3.Engine(1) as native:
             results["timings"]["engine_initialization_s"]+=time.monotonic()-start
-            for base in VALIDATION:
+            environments={}
+            for base,seed in schedule:
                 check_time()
+                if base not in environments:
+                    t=time.monotonic()
+                    actual, _, setup = c.setup_for(native,base)
+                    public, layout = strategy.public_env(native,base,False)
+                    environments[base]=(actual,setup,public,layout)
+                    results["timings"]["environment_setup_s"]+=time.monotonic()-t
+                actual,setup,public,layout=environments[base]
                 t=time.monotonic()
-                actual, _, setup = c.setup_for(native,base)
-                public, layout = strategy.public_env(native,base,False)
-                results["timings"]["environment_setup_s"]+=time.monotonic()-t
-                for seed in ((plan["historical_seeds"][base],) if args.native_mode=="historical" else seeds):
-                    check_time()
-                    t=time.monotonic()
-                    feature_seconds=0.
-                    def feature(*items):
-                        nonlocal feature_seconds
-                        begin=time.monotonic()
-                        try:
-                            return c.feature(*items)
-                        finally:
-                            feature_seconds+=time.monotonic()-begin
-                    pool=strategy.candidates(public,layout,base,setup,seed,pool_size,feature)
-                    results["timings"]["candidate_generation_s"]+=time.monotonic()-t
-                    results["timings"]["base_feature_extraction_s"]+=feature_seconds
-                    ids={p["id"] for p in pool}
-                    if len(ids)!=pool_size:
-                        raise ValueError("Duplicate candidate IDs")
-                    known={mode.split(":",1)[1] for (cycle,b,mode) in archived
-                           if cycle==0 and b==base and mode.startswith(("strategy_actual:","strategy_hypothesis:"))}
-                    known.update(r["candidate"] for (cycle,b,mode),r in archived.items()
-                                 if b==base and cycle>0 and mode.startswith("strategy_") and r.get("candidate"))
-                    historical=args.native_mode=="historical"
-                    if historical and (not known or not known <= ids):
-                        raise ValueError(f"{base}: reconstructed pool fails archived identity validation")
-                    t=time.monotonic()
-                    ranked=strategy.order(pool,weights,seed)
-                    blind=strategy.order(pool,None,seed)
-                    baseline=sorted(blind,key=lambda i:preferences.get(strategy_family(pool[i]),(-1,0)),reverse=True)
-                    if historical:
-                        selected=archived.get((snapshot["cycle"],base,"strategy_standalone"),{})
-                        if selected.get("ranker_ready") is not True or selected.get("candidate")!=pool[ranked[0]]["id"]:
-                            raise ValueError(f"{base}: checkpoint prediction does not match archived learned selection")
-                    results["timings"]["ranking_s"]+=time.monotonic()-t
-                    entries=[dict(id=p["id"],style=p["params"]["style"],operator=p["operator"],params=p["params"],
-                                  plan=p.get("plan"),model_score=float(np.dot(p["public_features"],weights))) for p in pool]
-                    # Freeze selection from model and hypothesis before actual outcomes are inspected.
-                    # Cache only in historical mode, after revision/identity checks.
-                    results["partial"]=dict(base=base,seed=seed,entries=entries,ranked=ranked)
-                    for target, env, prefix in (("public",public,"strategy_hypothesis:"),("actual",actual,"strategy_actual:")):
-                        for i,candidate in enumerate(pool):
-                            check_time()
-                            cached=archived.get((0,base,prefix+candidate["id"])) if historical else None
-                            if cached is not None:
-                                row=cached
-                                results["cached_results"]+=1
-                            else:
-                                t=time.monotonic()
-                                row=strategy.play(env,public,layout,candidate)
-                                results["physical_executions"]+=1
-                                results["timings"][target+"_wall_s"]+=time.monotonic()-t
-                                results["timings"][target+"_planning_s"]+=row.get("planning_s",0)
-                            entries[i][target]=row
-                            if target == "actual":
-                                entries[i]["behavior"]=command_diagnostics(row, public.cards)
-                            persist()
-                    metrics=pool_metrics(entries,ranked,baseline if preferences else None)
-                    k=search_budget
-                    for name,order in (("learned",ranked),("blind",blind),("training_preference",baseline)):
-                        index=max(order[:k],key=lambda i:selection_rank(entries[i]["public"]))
-                        metrics[name+"_budgeted"]=score(entries[index]["actual"])
-                    results["pools"].append(dict(base=base,seed=seed,identity_matches=len(ids & known),
-                                                 historical_identity_check=historical,entries=entries,metrics=metrics))
-                    results["partial"]=None
-                    persist()
+                feature_seconds=0.
+                def feature(*items):
+                    nonlocal feature_seconds
+                    begin=time.monotonic()
+                    try:
+                        return c.feature(*items)
+                    finally:
+                        feature_seconds+=time.monotonic()-begin
+                pool=strategy.candidates(public,layout,base,setup,seed,pool_size,feature)
+                results["timings"]["candidate_generation_s"]+=time.monotonic()-t
+                results["timings"]["base_feature_extraction_s"]+=feature_seconds
+                ids={p["id"] for p in pool}
+                if len(ids)!=pool_size:
+                    raise ValueError("Duplicate candidate IDs")
+                known={mode.split(":",1)[1] for (cycle,b,mode) in archived
+                       if cycle==0 and b==base and mode.startswith(("strategy_actual:","strategy_hypothesis:"))}
+                known.update(r["candidate"] for (cycle,b,mode),r in archived.items()
+                             if b==base and cycle>0 and mode.startswith("strategy_") and r.get("candidate"))
+                historical=args.native_mode=="historical"
+                if historical and (not known or not known <= ids):
+                    raise ValueError(f"{base}: reconstructed pool fails archived identity validation")
+                t=time.monotonic()
+                ranked=strategy.order(pool,weights,seed)
+                blind=strategy.order(pool,None,seed)
+                baseline=sorted(blind,key=lambda i:preferences.get(strategy_family(pool[i]),(-1,0)),reverse=True)
+                if historical:
+                    selected=archived.get((snapshot["cycle"],base,"strategy_standalone"),{})
+                    if selected.get("ranker_ready") is not True or selected.get("candidate")!=pool[ranked[0]]["id"]:
+                        raise ValueError(f"{base}: checkpoint prediction does not match archived learned selection")
+                results["timings"]["ranking_s"]+=time.monotonic()-t
+                entries=[dict(id=p["id"],style=p["params"]["style"],operator=p["operator"],params=p["params"],
+                              plan=p.get("plan"),model_score=float(np.dot(p["public_features"],weights))) for p in pool]
+                # Freeze selection from model and hypothesis before actual outcomes are inspected.
+                # Cache only in historical mode, after revision/identity checks.
+                results["partial"]=dict(base=base,seed=seed,entries=entries,ranked=ranked)
+                for target, env, prefix in (("public",public,"strategy_hypothesis:"),("actual",actual,"strategy_actual:")):
+                    for i,candidate in enumerate(pool):
+                        check_time()
+                        cached=archived.get((0,base,prefix+candidate["id"])) if historical else None
+                        if cached is not None:
+                            row=cached
+                            results["cached_results"]+=1
+                        else:
+                            t=time.monotonic()
+                            row=strategy.play(env,public,layout,candidate)
+                            results["physical_executions"]+=1
+                            results["timings"][target+"_wall_s"]+=time.monotonic()-t
+                            results["timings"][target+"_planning_s"]+=row.get("planning_s",0)
+                        entries[i][target]=row
+                        if target == "actual":
+                            entries[i]["behavior"]=command_diagnostics(row, public.cards)
+                        persist(partial_only=True)
+                metrics=pool_metrics(entries,ranked,baseline if preferences else None)
+                k=search_budget
+                for name,order in (("learned",ranked),("blind",blind),("training_preference",baseline)):
+                    index=max(order[:k],key=lambda i:selection_rank(entries[i]["public"]))
+                    metrics[name+"_budgeted"]=score(entries[index]["actual"])
+                results["pools"].append(dict(base=base,seed=seed,identity_matches=len(ids & known),
+                                             historical_identity_check=historical,entries=entries,metrics=metrics))
+                results["partial"]=None
+                persist()
         results["status"]="completed"
     except TimeoutError:
         results["status"]="time_limit"
