@@ -76,4 +76,4 @@ The [editor guide](editor/README.md#development) lists the editor tests.
 - [editor/](editor/) and [iPad/](iPad/) contain the tools for capturing layouts.
 - [tests/](tests/) contains the automated tests.
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes the data flow and the known limitations. The [roadmap](docs/ROADMAP.md) lists the open tasks.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes the data flow and the known limitations. The [roadmap](docs/ROADMAP.md) lists the open tasks. [docs/SIMULATION_PERFORMANCE.md](docs/SIMULATION_PERFORMANCE.md) records simulation throughput measurements and the benchmark tool.
