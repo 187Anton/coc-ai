@@ -84,23 +84,23 @@ def candidates(public, layout, base, setup, seed, count, feature, known=()):
         )[0][1]
         params['opening'] = rng.randrange(len(layout.openings))
         params.update(rng.choice(({},) + attack_search.FORMATIONS))
-        c = dict(kind='macro', operator='fresh', params=params)
+        candidate = dict(kind='macro', operator='fresh', params=params)
         if concept is not None:
             try:
                 plan = strategic_search.geometry(layout, concept, rng.randrange(96))
             except (ValueError, IndexError):
                 continue
             params.update(opening=0, entry_slot=plan['entry_slot'])
-            c.update(operator='concept:' + concept, plan=plan)
-        ident = 'public-' + digest([base, setup, attack_search.key(params), c.get('plan')])
+            candidate.update(operator='concept:' + concept, plan=plan)
+        ident = 'public-' + digest([base, setup, attack_search.key(params), candidate.get('plan')])
         if ident in seen:
             continue
         seen.add(ident)
-        features = feature(public, layout, c) + relative_features(layout, c)
+        features = feature(public, layout, candidate) + relative_features(layout, candidate)
         # Keep distinct label domain: full-information offline results are not
         # labels for a public-reactive policy.
-        c.update(id=ident, kind='public_macro', public_features=features)
-        pool.append(c)
+        candidate.update(id=ident, kind='public_macro', public_features=features)
+        pool.append(candidate)
         if len(pool) == count:
             return pool
     raise RuntimeError('Strategic candidate pool exhausted')
@@ -129,8 +129,8 @@ def mixed_control(pool, shuffled, budget):
 
 def fit(store, fit_ranker):
     return fit_ranker(
-        (ident, b, setup, dict(features=c['public_features']), r)
-        for ident, b, setup, c, r in store.strategic_experiences()
+        (ident, base, setup, dict(features=candidate['public_features']), row)
+        for ident, base, setup, candidate, row in store.strategic_experiences()
     )
 
 
@@ -151,7 +151,7 @@ def train_base(store, native, base, cycle, args, deadline, setup_for, feature, f
     if done:
         return plan['report']
     if plan is None:
-        known = {i for i, b, h, _, _ in store.strategic_experiences() if b == base and h == setup}
+        known = {index for index, b, h, _, _ in store.strategic_experiences() if b == base and h == setup}
         seed = args.seed + cycle * 100003 + int(base[-2:]) * 1039
         pool = candidates(public, layout, base, setup, seed, args.pool, feature, known)
         weights = fit(store, fit_ranker)
@@ -159,20 +159,20 @@ def train_base(store, native, base, cycle, args, deadline, setup_for, feature, f
         ranked = order(pool, weights, seed)
         # Fixed 50% independent exploration; exploit the remaining slots.
         explore = random_order[: max(1, args.strategy_budget // 2)]
-        chosen = (explore + [i for i in ranked if i not in explore])[: args.strategy_budget]
+        chosen = (explore + [index for index in ranked if index not in explore])[: args.strategy_budget]
         plan = dict(setup=setup, pool=pool, chosen=chosen, ranker_ready=weights is not None)
         store.save_batch(cycle, key, plan)
     if plan['setup'] != setup:
         raise ValueError('Strategic setup changed on resume')
     results = []
-    for i in plan['chosen']:
-        c = plan['pool'][i]
-        row = store.get(c['id'])
+    for index in plan['chosen']:
+        candidate = plan['pool'][index]
+        row = store.get(candidate['id'])
         if row is None:
             if monotonic() >= deadline:
                 return None
-            row = play(actual, public, layout, c)
-            store.add(c['id'], base, setup, c, row)
+            row = play(actual, public, layout, candidate)
+            store.add(candidate['id'], base, setup, candidate, row)
         results.append(row)
     report = dict(record_score(results), ranker_ready=plan['ranker_ready'])
     plan['report'] = report

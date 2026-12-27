@@ -193,16 +193,16 @@ class Store:
                 'SELECT id,base,setup,candidate,payload FROM experience WHERE base=? AND setup=?',
                 (base, setup),
             )
-        for ident, b, s, c, r in self.db.execute(query, args):
-            yield ident, b, s, unpack(c), unpack(r)
+        for ident, row_base, row_setup, candidate, result in self.db.execute(query, args):
+            yield ident, row_base, row_setup, unpack(candidate), unpack(result)
 
     def strategic_experiences(self):
-        for ident, b, s, c, r in self.db.execute(
+        for ident, base, setup, candidate, result in self.db.execute(
             "SELECT id,base,setup,candidate,payload FROM experience WHERE id LIKE 'public-%'"
         ):
-            if b not in TRAINING_BASES:
+            if base not in TRAINING_BASES:
                 raise ValueError('Non-training strategic experience')
-            yield ident, b, s, unpack(c), unpack(r)
+            yield ident, base, setup, unpack(candidate), unpack(result)
 
     def batch(self, cycle, base):
         row = self.db.execute('SELECT payload,done FROM batches WHERE cycle=? AND base=?', (cycle, base)).fetchone()
