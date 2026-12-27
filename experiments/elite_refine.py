@@ -17,6 +17,7 @@ import phase_search
 import replay_search
 import strategic_search
 from engine_probe import digest, revision
+from lalo_env import ABILITY_NAME
 from candidate_benchmark import apparent_success
 from replay_benchmark import document, score
 from clash_sim import SimulationError
@@ -87,7 +88,7 @@ def timing_proposals(env, parent, rng):
         x
         for x in replay_search.orders(actions, env.cards)
         if env.cards[x[2]]['name']
-        in ('Haste', 'Freeze', 'Overgrowth', 'Fähigkeit Grand Warden', 'Balloon Squad', 'Minion', 'Archer')
+        in ('Haste', 'Freeze', 'Overgrowth', ABILITY_NAME.format('Grand Warden'), 'Balloon Squad', 'Minion', 'Archer')
     ]
     candidates = [(i, t, c, dt) for i, t, c, _ in orders for dt in (-128, -64, -32, -16, 16, 32, 64, 128)]
     rng.shuffle(candidates)

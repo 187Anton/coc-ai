@@ -1,8 +1,8 @@
-"""Multi3: zwei heuristische Lalo-Controller für Antons Armee, ohne Netzänderung."""
+"""Two rule-based Lalo controllers for the reference army."""
 import math
 from statistics import median
 
-from lalo_env import MAP_SIZE, TROOP_KINDS
+from lalo_env import ABILITY_NAME, MAP_SIZE, TROOP_KINDS
 from base_map import BaseMap, HERO_TYPES, angle_between, center, line_distance
 from engine_live import ANGLES
 from opening_lines import facing, line_plans
@@ -34,7 +34,7 @@ def cone(item, pos, profiles):
 
 
 def path_cost(entry, targets, middle, profiles):
-    """Nächste fünf Ziele näherungsweise. Umwege, Abzweigungen und Gegenwind bestrafen."""
+    """Approximate the next five targets and penalise detours, branches and headwind."""
     here, remaining, cost = entry, list(targets), 0.
     for _ in range(min(5, len(remaining))):
         remaining.sort(key=lambda i: math.dist(center(i), here))
@@ -98,7 +98,7 @@ def route_cost(entry, targets, base):
 class Layout:
     def __init__(self, env, *, diagnostic_full=False):
         base = self.base = BaseMap(env.setup["scene"])
-        # Keine versteckten Teslas für die Vorplanung benutzen.
+        # Hidden Teslas are not available for planning.
         if not diagnostic_full:
             base.buildings = [i for i in base.buildings if i["name"] != "Hidden Tesla"]
         base.center = tuple(sum(center(i)[k] for i in base.buildings)/len(base.buildings) for k in (0, 1))
@@ -109,7 +109,7 @@ class Layout:
         targets = [i for i in base.buildings if self.defense(i)]
         for plan in line_plans(base):
             start, end = plan["duke_cell"], plan["queen_cell"]
-            # Nur eine Prognose. Der tatsächliche Einstieg wird nach dem Pfeil neu geplant.
+            # A forecast only. The entry is planned again after the arrow lands.
             hits = [i for i in targets if line_distance(center(i), start, end) <= 1.8]
             if not hits:
                 continue
@@ -122,7 +122,7 @@ class Layout:
             self.openings.append(dict(duke=start, queen=end, quake=spot, merit=value(spot)-route))
         self.openings.sort(key=lambda p: -p["merit"])
         if not self.openings:
-            raise ValueError("Keine zulässige Eröffnung gefunden")
+            raise ValueError("No valid opening found")
 
     def defense(self, i):
         return self.base.is_defense(i) or i["name"] in EXTRA
@@ -214,7 +214,7 @@ class Controller:
             return can(name) and t-self.last.get(name, -1000) >= gap
 
         def ability(hero):
-            return "Fähigkeit " + hero
+            return ABILITY_NAME.format(hero)
 
         if can(DUKE):
             return put(DUKE, self.plan["duke"])
@@ -376,7 +376,7 @@ class Controller:
             if p.get("reinforce") and loons:
                 # Reinforce the live group from the nearest legal deployment cell.
                 return put(SQUAD, front)
-            # Abseits der Hauptachse gelegene Ziele zuerst, dann übrige Verteidigungen.
+            # Targets away from the main axis first, then the remaining defenses.
             outside = [i for i in targets if i["id"] not in self.flanks]
             def priority(i):
                 pos = center(i)

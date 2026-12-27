@@ -1,19 +1,10 @@
 #!/usr/bin/env python3
-# policy.py - Das neuronale Netz: Beobachtung rein, Aktion raus.
-#
-# WAS MACHT DAS NETZ? Es beantwortet zwei Fragen nacheinander:
-#     1. WELCHE KARTE?  (oder warten)          -> eine Zahl pro Karte
-#     2. WOHIN damit?   (hängt von der Karte ab) -> eine Zahl pro Feld (50 x 50 = 2500)
-# Je größer die Zahl, desto wahrscheinlicher wird die Karte oder das Feld gewählt.
-# Verbotene Karten und Felder bekommen "minus unendlich", also Wahrscheinlichkeit 0.
-#
-# AUFBAU: Die Karte der Basis ist wie ein Bild mit 15 Farben. Dafür nimmt man Faltungen (Conv2d):
-# kleine Fenster (3 x 3 Felder), die über das Bild gleiten und Muster erkennen, z. B.
-# "Luftabwehr neben Mauer". Weil das Fenster überall dasselbe ist, gilt ein gelerntes Muster auch
-# an anderer Stelle der Karte. Das ist wichtig für fremde Basen.
-# Das Bild wird gleich verkleinert (50 -> 25 -> 13 Felder), damit das Netz größere Zusammenhänge
-# sieht, und am Ende wieder vergrößert, damit es ein genaues Feld nennen kann. Fast alle Rechnung
-# passiert im kleinen Bild. So übt das Netz auf dem Codespace in derselben Zeit viel mehr Lagen.
+"""Neural network that maps an observation to a card and a cell.
+
+The network first scores the cards (including waiting) and then the 2500 cells for the chosen
+card. Illegal cards and cells are masked. Strided convolutions reduce the map from 50 to 13
+cells, where most of the computation takes place, before it is upsampled for the cell choice.
+"""
 
 import torch
 from torch import nn
@@ -26,16 +17,16 @@ class LaloNet(nn.Module):
     def __init__(self, channels, numbers, cards, width=32):
         super().__init__()
         self.settings = {"channels": channels, "numbers": numbers, "cards": cards, "width": width}
-        # +2: Zwei Zusatz-Ebenen mit der x- und y-Position, sonst weiß eine Faltung nicht, WO sie gerade ist
-        self.middle = nn.Conv2d(channels + 2, width, 4, stride=2, padding=1)      # 50 -> 25 Felder
-        self.coarse = nn.Conv2d(width, 2 * width, 3, stride=2, padding=1)         # 25 -> 13 Felder
+        # Two extra channels encode the x and y position.
+        self.middle = nn.Conv2d(channels + 2, width, 4, stride=2, padding=1)      # 50 -> 25 cells
+        self.coarse = nn.Conv2d(width, 2 * width, 3, stride=2, padding=1)         # 25 -> 13 cells
         self.think = nn.Conv2d(2 * width, 2 * width, 3, padding=1)
-        # Zusammenfassung der ganzen Lage: Karte (Durchschnitt + Maximum) und die einzelnen Zahlen
+        # Global summary: mean and maximum over the map, plus the numbers
         self.summary = nn.Sequential(nn.Linear(4 * width + numbers, 256), nn.ReLU(), nn.Linear(256, 128), nn.ReLU())
         self.card_head = nn.Linear(128, cards)
-        # Feldwahl: Jede Karte bekommt eine "Suchanfrage", die mit jedem Feld verglichen wird
+        # Each card forms a query that is compared with the features of each cell.
         self.up_middle = nn.Conv2d(3 * width, width, 3, padding=1)
-        # Vergrößern 25 -> 50: Für jedes kleine Feld 4 Werte berechnen und als 2 x 2 Felder auslegen
+        # Upsample 25 -> 50 by arranging four values per cell as 2 x 2 cells.
         self.up_fine = nn.Conv2d(width, 4 * width, 1)
         self.card_query = nn.Embedding(cards, width)
         self.state_query = nn.Linear(128, width)
@@ -43,9 +34,9 @@ class LaloNet(nn.Module):
         self.register_buffer("position", torch.stack([line.expand(MAP_SIZE, -1), line[:, None].expand(-1, MAP_SIZE)]))
 
     def look(self, maps, numbers):
-        """Beobachtung verarbeiten. Ergebnis: (Zusammenfassung, Merkmale pro Feld)."""
+        """Process an observation into (summary, features per cell)."""
         position = self.position.expand(len(maps), -1, -1, -1)
-        # channels_last = andere Reihenfolge im Speicher. Ergebnis gleich, auf dem Prozessor rund 30 % schneller
+        # channels_last gives the same result and is about 30 % faster on the CPU.
         picture = torch.cat([maps, position], dim=1).contiguous(memory_format=torch.channels_last)
         middle = F.relu(self.middle(picture))
         coarse = F.relu(self.coarse(middle))
@@ -66,16 +57,13 @@ class LaloNet(nn.Module):
 
     @torch.inference_mode()
     def choose(self, observation, env, generator, temperature=1.0):
-        """Eine Aktion auswürfeln (nach den Wahrscheinlichkeiten des Netzes).
-
-        Warum würfeln und nicht immer das Beste nehmen? Nur wer auch mal etwas anderes probiert, kann
-        etwas Besseres finden. temperature unter 1 = vorsichtiger, über 1 = experimentierfreudiger."""
+        """Sample an action from the policy. Temperatures below 1 reduce exploration."""
         summary, fields = self.look(torch.from_numpy(observation["map"])[None],
                                     torch.from_numpy(observation["numbers"])[None])
         scores = self.card_scores(summary, torch.from_numpy(env.card_mask())[None])
         card = torch.multinomial(F.softmax(scores / temperature, dim=1), 1, generator=generator)[:, 0]
         if env.cards[int(card)]["kind"] in ("wait", "hero_ability"):
-            return int(card), 0                          # braucht kein Feld
+            return int(card), 0
         scores = self.cell_scores(summary, fields, card, torch.from_numpy(env.cell_mask(int(card)))[None])
         cell = torch.multinomial(F.softmax(scores / temperature, dim=1), 1, generator=generator)
         return int(card), int(cell)

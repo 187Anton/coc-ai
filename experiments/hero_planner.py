@@ -1,28 +1,9 @@
 #!/usr/bin/env python3
-# hero_planner.py - Plant den Helden-Auftakt (Drachenfürst, Königin, Erdbeben) mit PROBE-KÄMPFEN.
+# Plans the hero opening (Dragon Duke, Archer Queen, earthquakes) with probe battles.
 #
-# Antons Punkt (21.12.): "Das Modell muss die genauen Schadenswerte kennen und daraus
-# ermitteln, welche Gebäude mit Riesenpfeil + Raketenrucksack (+ 3 Erdbeben) fallen."
-#
-# Statt Schadenswerte nachzurechnen, fragen wir die Engine selbst: Sie IST das genaue Modell.
-# Ein Probe-Kampf spielt nur den Auftakt (ein paar Sekunden, dauert Sekundenbruchteile) und
-# misst, wie viel WERT danach zerstört ist (Wert = Antons Rangliste, siehe base_map.py).
-#
-# Ablauf (3 Stufen, jede baut auf der besten vorherigen auf):
-#   1. Drachenfürst: 24 Startpunkte rundherum ausprobieren. Er fliegt von dort über die Mitte
-#      zur anderen Seite. Gewinner = meister zerstörter Wert. Dabei merken wir uns, wo er LANDET.
-#   2. Königin: Absetzfelder nahe der Landestelle. Pro Feld schauen wir erst zu, in welche
-#      Richtungen sie nacheinander schaut (sie schaut immer auf ihr aktuelles Ziel), und probieren
-#      dann jede dieser Richtungen als Pfeil-Richtung aus. Gewinner = meister Wert (zusammen
-#      mit dem Drachenfürst).
-#   3. Erdbeben: Kandidaten-Punkte = wertvolle Gebäude, die nach dem Heldendurchgang noch stehen
-#      (und Mitte der Basis). Jeder Punkt bekommt 3 Erdbeben, ca. 1 s nach der späteren Fähigkeit.
-#      Gewinner = meister Wert. So sieht man auch, was OHNE Erdbeben schon fällt.
-#   Für die 3 besten Drachenfürst-Starts wird das komplett gemacht -> 3 fertige Pläne.
-#
-# Die Regeln, nach denen der Auftakt gespielt wird (HeroOpening), benutzt lalo_live.py im echten
-# Kampf GENAUSO. Weil die Engine deterministisch ist, passiert im Kampf dann genau das, was die
-# Probe gemessen hat.
+# A probe battle plays only the opening in the engine and measures which buildings fall, so no damage values
+# have to be modelled here. lalo_live.py uses the same rules (HeroOpening) in the full battle. The engine is
+# deterministic, so the full battle reproduces what the probe measured.
 
 import math
 from concurrent.futures import ThreadPoolExecutor
@@ -32,17 +13,17 @@ from base_map import angle_between, cell_of, center
 from engine_live import ticks
 from opening_lines import facing
 
-OBSERVE_EVERY = 8                 # alle 8 Ticks (0,128 s) hinschauen, wie in lalo_live.py
+OBSERVE_EVERY = 8                 # observe every 8 ticks (0.128 s)
 DUKE, QUEEN = 28_000_007, 28_000_001
-QUEEN_AIM_TOLERANCE = 10          # Grad: so genau muss die Königin in die geplante Richtung schauen (Anton: 20 zu viel)
-QUEEN_TIMEOUT = ticks(6)          # Notfall: so lange nach dem Absetzen spätestens zünden
-DEFAULT_QUAKE_OFFSET = 62         # Ticks nach der späteren Fähigkeit bis zum 1. Erdbeben (~1 s)
-DEFAULT_QUAKE_SPACING = 8         # Ticks zwischen den Erdbeben
+QUEEN_AIM_TOLERANCE = 10          # degrees between the queen's facing and the planned direction
+QUEEN_TIMEOUT = ticks(6)          # fallback: fire at the latest this long after deployment
+DEFAULT_QUAKE_OFFSET = 62         # ticks from the later ability to the first earthquake (~1 s)
+DEFAULT_QUAKE_SPACING = 8         # ticks between the earthquakes
 
 
 def own_unit(state, data_id, start_ids):
-    """Unsere Einheit mit diesem Datentyp (Verteidiger-Helden haben dieselben Typen!).
-    Mit Team-Info: Team 0. Sonst: alles, was bei Tick 0 noch nicht da war."""
+    """Return our unit of this data type. Defending heroes share the same types, so units are separated by
+    team 0 or, without team data, by not being present at tick 0."""
     for actor in state.get("actors", []):
         if actor["data_id"] != data_id or actor["hp"] <= 0:
             continue
@@ -52,33 +33,33 @@ def own_unit(state, data_id, start_ids):
 
 
 class HeroOpening:
-    """Der Helden-Auftakt als Regeln. Wird im Probe-Kampf UND im echten Kampf benutzt.
+    """Rules of the hero opening, used in probe battles and in full battles.
 
-    plan: duke_cell (Pflicht), queen_cell, queen_angle (Grad; None = nur zuschauen),
+    plan: duke_cell (required), queen_cell, queen_angle (degrees, None = only observe),
           quake_spot, quake_offset, quake_spacing
-    Regeln:
-      - Tick 0: Drachenfürst auf duke_cell.
-      - SOBALD er auf dem Feld ist: Raketenrucksack (fliegt von ihm über die Mitte). Im selben Tick
-        die Königin auf queen_cell absetzen, damit Pfeil und Rucksack ungefähr zusammen ankommen.
-      - Riesenpfeil, SOBALD die Königin in die geplante Richtung schaut (± QUEEN_AIM_TOLERANCE).
-      - Erdbeben quake_offset Ticks nach der späteren Fähigkeit, quake_spacing Ticks auseinander.
+    Rules:
+      - Tick 0: Dragon Duke on duke_cell.
+      - Once he is on the field: Rocket Backpack, and in the same tick the Archer Queen on queen_cell, so
+        that arrow and backpack arrive at about the same time.
+      - Giant Arrow at queen_fire_tick or once the queen faces queen_angle (± QUEEN_AIM_TOLERANCE).
+      - Earthquakes quake_offset ticks after the later ability, quake_spacing ticks apart.
     """
 
     def __init__(self, battle, base, plan, start_ids, log=None):
         self.battle, self.base, self.plan, self.start_ids = battle, base, plan, start_ids
         self.log = log if log is not None else []
-        self.ticks = {}                # "duke", "queen", "queen_deploy", "quakes" -> Tick
-        self.duke_path = []            # (Tick, x, y) des Drachenfürsten nach der Fähigkeit
-        self.queen_facings = []        # (Tick, Winkel in Grad) beim Zuschauen
+        self.ticks = {}                # "duke", "queen", "queen_deploy", "quakes" -> tick
+        self.duke_path = []            # (tick, x, y) of the Dragon Duke after his ability
+        self.queen_facings = []        # (tick, angle in degrees) while observing
         self.queen_previous = None
-        self.scheduled = []            # geplante Erdbeben: (Tick, Feld)
+        self.scheduled = []            # planned earthquakes: (tick, cell)
 
     def start(self):
         self.battle.deploy("hero", "Dragon Duke", *self.plan["duke_cell"])
-        self.log.append((self.battle.tick, f"Drachenfürst bei {self.plan['duke_cell']}"))
+        self.log.append((self.battle.tick, f"Dragon Duke at {self.plan['duke_cell']}"))
 
     def next_tick(self):
-        """Nächster Tick, an dem der Auftakt etwas tun muss (oder None)."""
+        """Return the next tick with a planned action, or None."""
         ticks_due = [tick for tick, _ in self.scheduled]
         fire = self.plan.get("queen_fire_tick")
         if fire is not None and "queen" not in self.ticks:
@@ -87,24 +68,23 @@ class HeroOpening:
 
     def update(self, state):
         battle, plan, tick = self.battle, self.plan, self.battle.tick
-        # Hat die Engine einen Befehl abgelehnt (z. B. Fähigkeit zu früh)? Ins Protokoll, damit wir es sehen.
+
         for command in state.get("rejected", []):
-            self.log.append((tick, f"ACHTUNG: Engine hat einen Befehl abgelehnt: {command}"))
-        # Fällige Erdbeben werfen
+            self.log.append((tick, f"WARNING: The engine rejected a command: {command}"))
         for due_tick, cell in [entry for entry in self.scheduled if entry[0] <= tick]:
             battle.deploy("spell", plan["ids"]["Earthquake"], *cell)
-            self.log.append((tick, f"Erdbeben auf {cell}"))
+            self.log.append((tick, f"Earthquake on {cell}"))
         self.scheduled = [entry for entry in self.scheduled if entry[0] > tick]
 
         duke = own_unit(state, DUKE, self.start_ids)
         if duke and "duke" not in self.ticks:
             battle.ability("Dragon Duke")
             self.ticks["duke"] = tick
-            self.log.append((tick, "Raketenrucksack"))
+            self.log.append((tick, "Rocket Backpack"))
             if plan.get("queen_cell"):
                 battle.deploy("hero", "Archer Queen", *plan["queen_cell"])
                 self.ticks["queen_deploy"] = tick
-                self.log.append((tick, f"Königin bei {plan['queen_cell']}"))
+                self.log.append((tick, f"Archer Queen at {plan['queen_cell']}"))
         if duke and "duke" in self.ticks:
             self.duke_path.append((tick, duke["x"], duke["y"]))
 
@@ -116,17 +96,15 @@ class HeroOpening:
             wanted = plan.get("queen_angle")
             fire_tick = plan.get("queen_fire_tick")
             if fire_tick is not None:
-                # v6c: Pfeil auf den TICK genau, der vorher im Probe-Kampf ausprobiert wurde. Die Engine ist
-                # deterministisch: Die Königin schaut in diesem Tick genau so wie in der Probe -> der Pfeil
-                # trifft genau die Gebäude, die die Probe gemessen hat. Kein Schätzen der Blickrichtung mehr.
+                # The tick was tested in a probe battle, so the arrow hits the same buildings here.
                 if tick >= fire_tick:
                     battle.ability("Archer Queen")
                     self.ticks["queen"] = tick
-                    hits = ", ".join(plan.get("queen_hits", [])) or "nur Kleinkram"
-                    self.log.append((tick, f"Riesenpfeil auf den Tick genau (Probe: trifft {hits})"))
+                    hits = ", ".join(plan.get("queen_hits", [])) or "only minor buildings"
+                    self.log.append((tick, f"Giant Arrow at the planned tick (probe: hits {hits})"))
             elif wanted is None:
                 if angle is not None:
-                    self.queen_facings.append((tick, angle))      # nur zuschauen (Probe)
+                    self.queen_facings.append((tick, angle))
             else:
                 error = angle_between(direction, (math.cos(math.radians(wanted)), math.sin(math.radians(wanted)))) \
                     if direction else None
@@ -134,10 +112,10 @@ class HeroOpening:
                 if (error is not None and error <= QUEEN_AIM_TOLERANCE) or timeout:
                     battle.ability("Archer Queen")
                     self.ticks["queen"] = tick
-                    text = f"schaut {error:.0f}° neben der Plan-Richtung" if not timeout else "Notfall nach 6 s"
-                    self.log.append((tick, f"Riesenpfeil Richtung {wanted:.0f}° ({text})"))
+                    text = f"{error:.0f}° off the planned direction" if not timeout else "fallback after 6 s"
+                    self.log.append((tick, f"Giant Arrow towards {wanted:.0f}° ({text})"))
 
-        # Erdbeben planen, sobald beide Fähigkeiten gezündet sind (oder nur der Drachenfürst geplant ist)
+        # Plan the earthquakes once both abilities were used (or only the Dragon Duke is planned)
         abilities_done = "duke" in self.ticks and ("queen" in self.ticks or (
             plan.get("queen_angle") is None and plan.get("queen_fire_tick") is None))
         if plan.get("quake_spot") and abilities_done and "quakes" not in self.ticks:
@@ -149,8 +127,8 @@ class HeroOpening:
             self.ticks["quakes"] = later + offset + 2 * spacing
 
     def landing(self):
-        """Wo ist der Drachenfürst gelandet? Der Punkt seines Weges, der am weitesten vom Start weg ist
-        (innerhalb von 4 s nach der Fähigkeit)."""
+        """Return where the Dragon Duke landed: the point of his path that is furthest from the start within
+        4 s after the ability."""
         if not self.duke_path:
             return self.plan["duke_cell"]
         limit = self.ticks["duke"] + ticks(4)
@@ -158,31 +136,18 @@ class HeroOpening:
         return max(points, key=lambda point: math.dist(point, self.plan["duke_cell"]))
 
 
-# ---------------------------------------------------------------------------
-# v6: Auftakt-Kandidaten als LINIEN, bewertet durch GANZE Kämpfe (nicht durch eine Wertzahl)
-# ---------------------------------------------------------------------------
-# Antons Punkt (21.12. abends): Der Planer hat nach "zerstörtem Wert" gewählt und dabei immer eine
-# seitliche Linie genommen. Was wirklich zählt (Ring offen, richtiger Ballon-Weg), sieht nur ein
-# ganzer Kampf. Darum: pro Winkel EINE Linie bauen und jede komplett durchspielen (lalo_live.py).
-#
-# Eine Linie (wie in Antons Video):
-#   - Drachenfürst am Rand, Raketenrucksack fliegt über die Mitte zur anderen Seite.
-#   - Königin an der anderen Seite (wo der Drachenfürst landet), Pfeil zurück Richtung Mitte
-#     -> beide Fähigkeiten treffen dieselbe Schneise und beide Helden enden auf derselben Seite.
-#   - 3 Erdbeben auf ein wertvolles Gebäude nahe der Linie (nah an der Mitte), sonst auf die Mitte.
-
 def describe_line(plan):
-    text = (f"{plan['label']}: Drachenfürst {tuple(plan['duke_cell'])}, Königin {tuple(plan['queen_cell'])} "
-            f"(Pfeil {plan['queen_angle']:.0f}°), Erdbeben-Ziele: {' / '.join(o['name'] for o in plan['quake_options'])}")
+    text = (f"{plan['label']}: Dragon Duke {tuple(plan['duke_cell'])}, Archer Queen {tuple(plan['queen_cell'])} "
+            f"(arrow {plan['queen_angle']:.0f}°), earthquake targets: {' / '.join(o['name'] for o in plan['quake_options'])}")
     if "opening_result" in plan:
         result = plan["opening_result"]
-        text += f" -> {result['stars']} Sterne, {result['destruction']} %"
+        text += f" -> {result['stars']} stars, {result['destruction']} %"
     return text
 
 
 def _short_probe(engine, setup, base, ids, plan, until, quakes=False):
-    """Nur der Helden-Auftakt bis Tick `until` (Erdbeben nur mit quakes=True und plan["quake_spot"]).
-    Gibt die IDs der zerstörten Gebäude zurück."""
+    """Play only the hero opening up to tick `until` and return the ids of the destroyed buildings.
+    Earthquakes are used only with quakes=True and plan["quake_spot"]."""
     plan = dict(plan, ids=ids) if quakes else dict(plan, ids=ids, quake_spot=None)
     with engine.battle(setup) as battle:
         start_ids = {actor["id"] for actor in battle.state.get("actors", [])}
@@ -201,13 +166,12 @@ def _short_probe(engine, setup, base, ids, plan, until, quakes=False):
 
 
 def queen_options(engine, setup, base, ids, plan, workers=2, keep=3, step=6, window=ticks(5)):
-    """Pfeil-Zeitpunkte für eine Linie VORHER ausprobieren (Antons Idee: "vorher simulieren, was man raushaben will").
+    """Test arrow ticks for a line in probe battles and return the best ones.
 
-    1. Probe ohne Pfeil -> was fällt schon durch den Drachenfürsten (Grundlinie).
-    2. Für jeden Tick (alle `step` Ticks, bis `window` nach dem Absetzen der Königin) den Pfeil genau dann
-       zünden und messen, welche Gebäude ZUSÄTZLICH fallen.
-    3. Die `keep` besten Zeitpunkte (nach Wert der zusätzlich zerstörten Gebäude) zurückgeben.
-    Weil die Engine deterministisch ist, passiert im echten Kampf beim selben Tick genau dasselbe."""
+    1. A probe without an arrow gives the baseline destroyed by the Dragon Duke.
+    2. For every `step`-th tick up to `window` after the queen's deployment, the arrow is fired at that tick
+       and the ADDITIONALLY destroyed buildings are measured.
+    3. The `keep` best ticks by the value of these buildings are returned."""
     watch = {key: plan[key] for key in ("duke_cell", "queen_cell")}
     baseline, opening = _short_probe(engine, setup, base, ids, watch, until=ticks(13))
     deploy = opening.ticks.get("queen_deploy")
@@ -233,26 +197,20 @@ def queen_options(engine, setup, base, ids, plan, workers=2, keep=3, step=6, win
         if len(options) == keep:
             break
     if not options and results:
-        # Pfeil trifft von hier nichts Zusätzliches: trotzdem einen Zeitpunkt liefern (der späteste,
-        # dann ist die Königin am weitesten in der Basis), damit das Feld nicht wegfällt
+        # The arrow hits nothing additional from this cell. Return the latest tick, so the cell stays usable.
         options.append({"tick": results[-1][0], "value": 0, "hits": []})
     return options
 
 
-# ---------------------------------------------------------------------------
-# Plan A (Drehbuch): Auftakt KOMPLETT messen statt nach Faustregeln vorwählen
-# ---------------------------------------------------------------------------
-
 def base_corner_cell(base, direction):
-    """Absetzfeld an der äußersten Ecke der Basis in Richtung `direction` (Raster-Richtung von der Mitte).
-    Anton: "einfacher wäre es gewesen, die Queen einfach ganz in der Ecke zu platzieren"."""
+    """Return the deployment cell at the outermost corner of the base in grid direction `direction`."""
     extreme = max((center(item) for item in base.buildings),
                   key=lambda point: (point[0] - base.center[0]) * direction[0] + (point[1] - base.center[1]) * direction[1])
     return base.nearest_cell(extreme)
 
 
 def queen_cells_around(base, around, extra=(), radius=5, spacing=2, limit=6):
-    """Absetzfelder um `around` (mind. `spacing` auseinander) + feste Extra-Felder (z. B. die Ecke)."""
+    """Return deployment cells around `around`, at least `spacing` apart, plus fixed extra cells."""
     chosen = [tuple(cell) for cell in extra]
     for cell in sorted((cell for cell in base.cells if math.dist(cell, around) <= radius),
                        key=lambda cell: math.dist(cell, around)):
@@ -264,12 +222,12 @@ def queen_cells_around(base, around, extra=(), radius=5, spacing=2, limit=6):
 
 
 def measure_opening(engine, setup, base, ids, plan, queen_cells, quake_names=(), workers=2, keep=4, must_cells=()):
-    """Den Auftakt einer Linie komplett durchmessen:
-      1. Für jedes Königin-Feld die besten Pfeil-Ticks (queen_options).
-      2. Für die 3 besten (Feld, Tick): Erdbeben auf jedes wertvolle Gebäude in Reichweite der Linie
-         (und auf die Wunsch-Ziele aus dem Drehbuch) -> messen, was zusätzlich fällt.
-    Gibt die `keep` besten Varianten zurück: {queen_cell, queen_fire_tick, queen_hits, quake_spot, quake_name,
-    value, destroyed}. Gemessen wird mit der Engine, also mit dem echten Erdbeben-Radius."""
+    """Measure the complete opening of a line.
+      1. The best arrow ticks for each queen cell (queen_options).
+      2. For the best 3 (cell, tick) pairs: earthquakes on each valuable building near the line and on the
+         targets named in the playbook.
+    Returns the `keep` best variants and all variants: {queen_cell, queen_fire_tick, queen_hits, quake_spot,
+    quake_name, value, destroyed}."""
     from base_map import line_distance
     combos = []
     for cell in queen_cells:
@@ -295,7 +253,7 @@ def measure_opening(engine, setup, base, ids, plan, queen_cells, quake_names=(),
                 "destroyed": sorted(by_id[i]["name"] for i in destroyed if i in by_id and base.value(by_id[i]) >= 3)}
 
     chosen = combos[:3]
-    for cell in must_cells:             # Drehbuch-Feld (z. B. die Ecke) immer mitmessen, auch wenn es nicht top 3 ist
+    for cell in must_cells:             # always measure the playbook cell, even outside the best 3
         best_here = next((combo for combo in combos if tuple(combo["queen_cell"]) == tuple(cell)), None)
         if best_here is not None and best_here not in chosen:
             chosen.append(best_here)
@@ -307,7 +265,7 @@ def measure_opening(engine, setup, base, ids, plan, queen_cells, quake_names=(),
 
 
 def describe_opening(variant):
-    return (f"Königin {tuple(variant['queen_cell'])}, Pfeil bei {variant['queen_fire_tick'] / 62.5:.2f} s "
-            f"(trifft {', '.join(variant['queen_hits']) or '-'}), Erdbeben auf {variant['quake_name']} "
-            f"-> Wert {variant['value']} ({', '.join(variant['destroyed'])})")
+    return (f"Archer Queen {tuple(variant['queen_cell'])}, arrow at {variant['queen_fire_tick'] / 62.5:.2f} s "
+            f"(hits {', '.join(variant['queen_hits']) or '-'}), earthquakes on {variant['quake_name']} "
+            f"-> value {variant['value']} ({', '.join(variant['destroyed'])})")
 

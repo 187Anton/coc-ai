@@ -12,6 +12,7 @@ from pathlib import Path
 import multi3
 import strength_probe as strength
 from engine_probe import revision, ENGINE_DIR
+from lalo_env import ABILITY_NAME
 from lalo_tactics import Layout
 
 # Larger initial waves, narrow center-out deployment, and two ways of spending
@@ -234,7 +235,7 @@ def opening_timing_branch(env, layout, previous, keep, run, rows, folder):
                for k in ('stars', 'destruction', 'tick', 'moves', 'rejected')):
             raise RuntimeError(f'Timing reference mismatch {parent["seed"]}')
     arrow_card = next(i for i, card in enumerate(env.cards)
-                      if card['name'] == 'Fähigkeit Archer Queen')
+                      if card['name'] == ABILITY_NAME.format('Archer Queen'))
     def valid_prefix(probe):
         return probe['opening'] is not None and not probe['rejected']
     def has_arrow(probe):

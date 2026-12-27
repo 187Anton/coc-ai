@@ -69,7 +69,7 @@ def probe(env, repeat, workers, horizons, prefix_seconds=5):
             frames = prefix(session)
             cut = clock()
             if frames[-1]["finalTick"] != split:
-                raise RuntimeError("Kampf vor Verzweigung beendet")
+                raise RuntimeError("Battle ended before the branch point")
             commands = [program[-1][1]] if branch else []
             end = session.live_step(split + ticks(seconds), commands, **options)
             finish = clock()

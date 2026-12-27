@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from support import fixture
+from lalo_env import ABILITY_NAME
 import lookahead as planner
 
 
@@ -16,7 +17,7 @@ class PlannerTests(unittest.TestCase):
                       tome=14, roots=17, freeze_gap=6)
         cards = [dict(name="Freeze", kind="spell", source=1),
                  dict(name="Balloon Squad", kind="squad", source=2),
-                 dict(name="Fähigkeit Grand Warden", kind="hero_ability", source="warden")]
+                 dict(name=ABILITY_NAME.format("Grand Warden"), kind="hero_ability", source="warden")]
         state = GameState(tick=2000, army=ArmyState((("spell", 1, 1), ("squad", 2, 0),
                                                      ("hero_ability", "warden", 0))))
         choices = list(planner.active_variants(params, state, SimpleNamespace(start=10), 8, cards, 2))

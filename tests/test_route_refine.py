@@ -8,6 +8,7 @@ import phase_search
 import replay_search
 import strategic_search
 import route_refine
+from lalo_env import ABILITY_NAME
 
 
 def actor(i,x,y,target=1,hp=100,kind=4_000_005):
@@ -51,7 +52,7 @@ class RouteTests(unittest.TestCase):
     def test_ability_swap_after_deploy_only(self):
         env=self.env
         by_name={c['name']:i for i,c in enumerate(env.cards)}
-        names=['Freeze','Grand Warden','Haste','Fähigkeit Grand Warden','Overgrowth','Archer Queen']
+        names=['Freeze','Grand Warden','Haste',ABILITY_NAME.format('Grand Warden'),'Overgrowth','Archer Queen']
         cmds=[(i*70,by_name[name],0) for i,name in enumerate(names)]
         self.assertEqual(route_refine.ability_swaps(cmds,env.cards,3),[2,4])
 

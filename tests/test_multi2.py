@@ -1,4 +1,4 @@
-"""Integrationstest mit echtem Netz und kurzen künstlichen Episoden."""
+"""Integration test with a real network and short synthetic episodes."""
 import contextlib
 import io
 import json
@@ -19,7 +19,7 @@ from policy import LaloNet
 
 class Arena:
     cards = [{"kind": "hero_ability"}, {"kind": "hero_ability"}]
-    channels = ["Absetzbar"]
+    channels = ["deployable"]
     def __init__(self, engine, setup):
         self.setup = setup
 
@@ -104,7 +104,7 @@ class Tests(unittest.TestCase):
                 with patch.object(sys, "argv", argv):
                     multi2.main()
 
-            # Jede Runde kostet hier künstlich 20 Sekunden.
+            # Each round costs 20 synthetic seconds here.
             clock = [0]
             original = multi2.Multi.train_round
             def step(*args):

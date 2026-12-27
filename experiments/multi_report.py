@@ -1,4 +1,4 @@
-"""Kompakte Offline-Auswertung nach jeder Runde, ohne weitere Abhängigkeiten."""
+"""HTML report without further dependencies, written after each round."""
 from html import escape
 
 
@@ -17,7 +17,7 @@ def chart(series, key, title):
         coords = " ".join(f"{x:.2f},{y:.2f}" for x,y in points)
         lines.append(f'<polyline points="{coords}" stroke="{color}" stroke-width="2.5" fill="none"/>')
         for (x,y), (n,value) in zip(points,rows):
-            lines.append(f'<circle cx="{x}" cy="{y}" r="3" fill="{color}"><title>Runde {n} · {value[key]:.2f}</title></circle>')
+            lines.append(f'<circle cx="{x}" cy="{y}" r="3" fill="{color}"><title>Round {n} · {value[key]:.2f}</title></circle>')
     return "".join(lines) + "</svg>"
 
 
@@ -25,22 +25,22 @@ def dashboard(folder, baseline, history, best):
     rows = [dict(round=0, **baseline), *history]
     colors = {"training": "#1559bd", "validation": "#b44110"}
     series = {color: [(r["round"], r[k]["total"]) for r in rows if k in r] for k,color in colors.items()}
-    text = ['''<!doctype html><html lang="de"><meta charset="utf-8"><title>COC-AI · multi2</title>
+    text = ['''<!doctype html><html lang="en"><meta charset="utf-8"><title>COC-AI · multi2</title>
     <style>body{font:16px system-ui;color:#17283d;max-width:820px;margin:40px auto;padding:0 20px}
     svg,table{width:100%}svg{font-size:13px;fill:#445069}th,td{text-align:right;border-bottom:1px solid #ddd;padding:7px}
     th:first-child,td:first-child{text-align:left}h2{margin-top:34px;font-size:19px}</style>
     <h1>COC-AI · multi2</h1>''',
-    f"<p>Beste Validierung in Runde <b>{best['round']}</b> mit {best['score']:.4f} Belohnung.</p>",
-    '<b style="color:#1559bd">Training vor dem Update</b> · <b style="color:#b44110">Validierung nach dem Update</b>',
-    '<p>Runde 0 zeigt das Startnetz. Die waagerechte Achse zählt Trainingsrunden.</p>']
-    for key, title in (("reward", "Mittlere Belohnung"), ("damage", "Mittlere Zerstörung in %"),
-                       ("triple_pct", "Angriffe mit drei Sternen in %")):
+    f"<p>Best validation in round <b>{best['round']}</b> with a reward of {best['score']:.4f}.</p>",
+    '<b style="color:#1559bd">Training before the update</b> · <b style="color:#b44110">Validation after the update</b>',
+    '<p>Round 0 shows the initial network. The horizontal axis counts training rounds.</p>']
+    for key, title in (("reward", "Mean reward"), ("damage", "Mean destruction in %"),
+                       ("triple_pct", "Attacks with three stars in %")):
         text.append(chart(series, key, title))
-    for k,title in (("validation","Validierung"), ("training","Training")):
+    for k,title in (("validation","Validation"), ("training","Training")):
         row = next(r for r in reversed(rows) if k in r)
-        for group,label in (("bases","Basis"), ("turns","Lage")):
-            text.append(f"<h2>{title} · Runde {row['round']}</h2><table><tr><th>{label}</th><th>Start Ø</th>"
-                        "<th>Jetzt Ø</th><th>3 Sterne</th><th>Quote</th></tr>")
+        for group,label in (("bases","Base"), ("turns","Orientation")):
+            text.append(f"<h2>{title} · round {row['round']}</h2><table><tr><th>{label}</th><th>Start Ø</th>"
+                        "<th>Now Ø</th><th>3 stars</th><th>Rate</th></tr>")
             for name,g in row[k][group].items():
                 start = baseline[k][group][str(name)]
                 text.append(f"<tr><td>{escape(str(name))}</td><td>{start['damage']:.1f}%</td>"

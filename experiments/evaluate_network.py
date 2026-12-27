@@ -1,14 +1,10 @@
 #!/usr/bin/env python3
-# test_base.py - Wie gut spielt das gelernte Netz auf einer Basis, die es noch NIE gesehen hat?
+# Compares a trained network with random play on its training base and on an unseen base.
 #
-# Das ist die ehrlichste Prüfung: Auf der Trainingsbasis könnte das Netz einfach alles auswendig
-# wissen. Auf einer fremden Basis hilft Auswendiglernen nicht.
+# A network that is hardly better than random play on the unseen base has only memorized its training base.
 #
-# Verglichen wird jeweils mit zufälligem Spielen. Ist das Netz auf der neuen Basis kaum besser als
-# Zufall, hat es nur auswendig gelernt und braucht mehr verschiedene Basen.
-#
-# Aufruf im Codespace (erst, wenn learn.py fertig ist):
-#     .venv/bin/python training/test_base.py
+# Usage (after learn.py has finished):
+#     .venv/bin/python experiments/evaluate_network.py
 
 import argparse
 import json
@@ -26,7 +22,7 @@ from policy import LaloNet
 
 
 def play_net(env, net, seed, temperature):
-    """Das Netz spielt einen Kampf. Gibt Ergebnis und Aufnahme zurück."""
+    """Play one battle with the network and return its result and recording."""
     generator = torch.Generator().manual_seed(seed)
     observation = env.reset()
     while not env.done:
@@ -35,7 +31,7 @@ def play_net(env, net, seed, temperature):
 
 
 def play_all(engine, setup, workers, jobs):
-    """Kämpfe parallel spielen. Jeder Job ist eine Funktion, die eine Umgebung bekommt."""
+    """Play battles in parallel. Each job is a function that receives an environment."""
     envs = queue.Queue()
     for _ in range(workers):
         envs.put(LaloEnv(engine, setup))
@@ -55,18 +51,18 @@ def report(name, games):
     percent = sorted(game["destruction"] for game in games)
     stars = [game["stars"] for game in games]
     print(f"  {name:8} {percent[0]:3} / {percent[len(percent) // 2]:3} / {percent[-1]:3} %   "
-          + "  ".join(f"{stars.count(number)}x {number} Sterne" for number in range(4)), flush=True)
+          + "  ".join(f"{stars.count(number)}x {number} stars" for number in range(4)), flush=True)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Gelerntes Netz auf einer neuen Basis testen")
-    parser.add_argument("--base", default="bases/base01.json", help="neue Basis (Pfad innerhalb von data/)")
+    parser = argparse.ArgumentParser(description="Evaluate a trained network on an unseen base")
+    parser.add_argument("--base", default="bases/base01.json", help="unseen base (path inside data/)")
     parser.add_argument("--defense", default=None,
-                        help="nur für alte Dateien ohne Einstellungen: eigene Verteidigungs-Datei")
+                        help="only for old files without settings: separate defense file")
     parser.add_argument("--net", type=Path, default=REPO / "results/training/learn/net_best.pt")
     parser.add_argument("--games", type=int, default=40)
     parser.add_argument("--temperature", type=float, default=0.7,
-                        help="unter 1 = vorsichtiger, weniger Würfeln (0,7 wie beim Training)")
+                        help="below 1 = less random choices (0.7 as in training)")
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--out", type=Path, default=REPO / "results/training/test_base_replay.json")
     args = parser.parse_args()
@@ -74,24 +70,24 @@ def main():
     saved = torch.load(args.net)
     net = LaloNet(**saved["settings"])
     net.load_state_dict(saved["weights"])
-    torch.set_num_threads(1)                             # die Prozessorkerne gehören den Kämpfen
+    torch.set_num_threads(1)                             # the processor cores belong to the battles
     with Engine(workers=args.workers) as engine:
-        bases = [("Trainingsbasis", prepare(engine)[0]), (f"Neue Basis {args.base}", prepare(engine, args.base, args.defense)[0])]
-        print("\nProzent: schlechtester / mittlerer / bester Kampf")
+        bases = [("Training base", prepare(engine)[0]), (f"Unseen base {args.base}", prepare(engine, args.base, args.defense)[0])]
+        print("\nDestruction: worst / median / best battle")
         for title, setup in bases:
             env = LaloEnv(engine, setup)
             if (len(env.cards), len(env.channels)) != (net.settings["cards"], net.settings["channels"]):
-                raise SystemExit("Das Netz wurde mit einer anderen Armee trainiert und passt hier nicht.")
+                raise SystemExit("The network was trained with a different army and cannot be used here.")
             print(title)
-            report("Zufall", play_all(engine, setup, args.workers,
+            report("Random", play_all(engine, setup, args.workers,
                                       [lambda env, seed=seed: play_random(env, seed) for seed in range(args.games)]))
             games = play_all(engine, setup, args.workers,
                              [lambda env, seed=seed: play_net(env, net, seed, args.temperature) for seed in range(args.games)])
-            report("Netz", games)
-    # games enthält jetzt die Kämpfe auf der neuen Basis: den besten zum Ansehen speichern
+            report("Network", games)
+    # games now holds the battles on the unseen base
     best = max(games, key=lambda game: (game["stars"], game["destruction"]))
     args.out.write_text(json.dumps(best["recording"]), encoding="utf-8")
-    print(f"\nBester Kampf auf der neuen Basis: {args.out} (im Playground öffnen)")
+    print(f"\nBest battle on the unseen base: {args.out} (open it in the Playground)")
 
 
 if __name__ == "__main__":

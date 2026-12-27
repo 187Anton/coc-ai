@@ -20,7 +20,7 @@ import replay_search
 import phase_search
 from base_map import BaseMap, center
 from engine_probe import revision
-from lalo_env import PLACE_TICKS, WAIT_TICKS
+from lalo_env import ABILITY_NAME, PLACE_TICKS, WAIT_TICKS
 from lalo_tactics import cone
 from lookahead import TRAINING_BASES
 from tactical import FREEZE_RADIUS, WARDEN_RADIUS
@@ -33,7 +33,7 @@ ARMS = (
     ('combined_early', True, 2, 0.85),
     ('combined_late', True, 2, 0.60),
 )
-TOME = 'Fähigkeit Grand Warden'
+TOME = ABILITY_NAME.format('Grand Warden')
 FREEZE = 'Freeze'
 
 

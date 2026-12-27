@@ -1,4 +1,4 @@
-"""Echte Layouts, Armee, Aktionsmasken und Befehlsübersetzung, synthetische Kampfzustände."""
+"""Real layouts, army, action masks and command translation with synthetic battle states."""
 import contextlib
 import io
 import json

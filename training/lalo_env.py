@@ -1,21 +1,12 @@
 #!/usr/bin/env python3
-# lalo_env.py - Die Trainingsumgebung: ein Kampf als "Spiel", das eine KI Zug für Zug spielen kann.
-#
-# WAS IST EINE UMGEBUNG? Beim Lernen läuft immer derselbe Kreislauf:
-#     1. Die KI bekommt eine BEOBACHTUNG (was ist gerade auf dem Feld los?)
-#     2. Sie wählt eine AKTION (welche Karte, auf welches Feld, oder warten)
-#     3. Die Engine rechnet ein Stück weiter
-#     4. Die KI bekommt eine BELOHNUNG (wie viel hat das gebracht?) und die nächste Beobachtung
-# Diese Datei baut genau diesen Kreislauf um engine_live.py. Sie enthält KEINE Taktik.
-# Die Funktionen heißen wie in der verbreiteten Bibliothek "Gymnasium" (reset, step), damit
-# fertige Lernverfahren später ohne Umbau passen.
-#
-# EREIGNISSE STATT SEKUNDEN: Die KI wählt nie "bei Sekunde 38". Sie sieht alle 0,1 bis 1 s den
-# aktuellen Zustand und entscheidet neu. So kann sie lernen: "Wutturm löst aus -> Frost".
-#
-# FAIR SPIELEN: Fallen und versteckte Teslas sieht man im echten Spiel vor dem Angriff nicht.
-# Deshalb zeigt die Umgebung sie der KI auch nicht. Sonst lernt sie etwas, das ihr bei einer
-# fremden Basis (nur Screenshot) nichts nützt.
+"""Step-by-step battle environment with a Gymnasium-like reset/step interface.
+
+Each action is a card and a cell, or waiting. Decisions depend on the current state and are
+possible every 0.1 to 1 s. The environment contains no tactics.
+
+Traps are never part of the observation. Hidden Teslas appear when a unit comes close or they
+take damage, which approximates the real reveal. Building health is exact, unlike on screen.
+"""
 
 import json
 import sys
@@ -23,42 +14,42 @@ from pathlib import Path
 
 import numpy as np
 
-REPO = Path(__file__).resolve().parents[1]           # Hauptordner coc-ai
-sys.path.insert(0, str(REPO / "attack"))             # dort liegen engine_live.py und base_map.py
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "attack"))
 
 from base_map import BUILDING_ID_OFFSET, BaseMap, center   # noqa: E402
 from engine_live import ticks                              # noqa: E402
 
-MAP_SIZE = 50                     # Engine-Felder 0..49
-CELLS = MAP_SIZE * MAP_SIZE       # 2500 Felder, durchnummeriert: Feld = y * 50 + x
+MAP_SIZE = 50
+CELLS = MAP_SIZE * MAP_SIZE       # cell index = y * 50 + x
 
-# --- Zeit pro Aktion (1 Tick = 16 ms) ---
-PLACE_TICKS = 6                   # eine Karte setzen dauert rund 0,1 s (so schnell hat Anton im Video getippt)
-WAIT_TICKS = (16, 64)             # kurz warten (0,26 s) oder lang warten (1,02 s)
+# Duration of an action (1 tick = 16 ms)
+PLACE_TICKS = 6                   # about 0.1 s, the tapping speed in the recorded attack
+WAIT_TICKS = (16, 64)             # 0.26 s or 1.02 s
 
-# --- Belohnung ---
-STAR_REWARD = 0.5                 # pro Stern. Dazu kommt 0,01 pro Prozent. Ein 3-Sterne-Angriff = 2,5
+STAR_REWARD = 0.5                 # per star, plus 0.01 per percent of destruction
 
-SPELL_MEMORY = ticks(15)          # so lange bleibt ein gesetzter Zauber in der Beobachtung sichtbar (verblasst)
-TESLA_REVEAL_TILES = 7            # GESCHÄTZT: ab diesem Abstand taucht ein versteckter Tesla auf
-# STOPPUHR seit der letzten eigenen Aktion (in Sekunden). Damit kann das Netz Abstände wie "Pfeil 0,5 s
-# nach der Königin" lernen. Eine einzige Zahl wäre zu grob: 0,5 s sind nur 0,3 % der Kampfzeit, das
-# übersieht ein Netz. Deshalb gibt es viele Marken, und jede leuchtet auf, wenn die Uhr dort steht.
-# Zwischen zwei Marken leuchten beide anteilig.
+SPELL_MEMORY = ticks(15)          # a placed spell fades from the observation over this time
+TESLA_REVEAL_TILES = 7            # estimate
+# Soft one-hot marks for the seconds since the last own action. A single scaled number would
+# hide short gaps such as 0.5 s between a deployment and an ability.
 CLOCK_MARKS = np.array([*np.arange(0, 3, 0.25), 3, 3.5, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20, 23, 26, 30], dtype=np.float32)
-IDLE_TICKS = ticks(5)             # alles verloren und nichts mehr zu setzen: nach 5 s abbrechen (spart Rechenzeit)
+IDLE_TICKS = ticks(5)             # end the game early once all troops are lost
 
-# Gruppe im Engine-Katalog je Kartenart (nur für lesbare Namen)
 GROUP_OF_KIND = {"troop": "units", "squad": "squads", "spell": "spells", "siege": "sieges"}
-TROOP_KINDS = ("troop", "squad", "siege", "hero")    # Karten, die Truppen aufs Feld bringen
+TROOP_KINDS = ("troop", "squad", "siege", "hero")
+# Card names are stored in run files and are part of the setup digest that identifies
+# experience, so these German prefixes must not change.
+WAIT_NAME = "warten {} ms"
+ABILITY_NAME = "Fähigkeit {}"
 
 
 def flying_types(library):
-    """Datentypen aller fliegenden Einheiten, direkt aus den Spieldaten (Spalte IsFlying).
+    """Data types of all flying units from the game data (column IsFlying).
 
-    Truppen haben ihre Nummer in der Datei stehen. Helden kennt der Engine-Katalog (nativeId).
-    Tiere zählt die Engine ab 73000000 in der Reihenfolge der Originaltabelle."""
-    from engine_live import DATABASE                       # Ordner game_database der Engine
+    Troops store their ID in the file, heroes use the nativeId of the engine catalogue, and the
+    engine numbers pets from 73000000 in the order of the source table."""
+    from engine_live import DATABASE
     flying = set()
     for group in ("troops", "heroes", "pets"):
         tables = [json.loads(path.read_bytes()) for path in (DATABASE / group).glob("*.json")
@@ -75,28 +66,28 @@ def flying_types(library):
                     flying.add(library.groups["heroes"][identity["name"]].get("nativeId"))
             else:
                 flying.add(identity["global_id"])
-    if 4_000_005 not in flying:                            # der Ballon MUSS dabei sein, sonst stimmt etwas nicht
-        raise RuntimeError(f"Fliegende Einheiten nicht gefunden in {DATABASE}")
+    if 4_000_005 not in flying:                            # Balloon, guards against missing data
+        raise RuntimeError(f"No flying units found in {DATABASE}")
     return flying
 
 
 def clock(seconds):
-    """Zeit -> Leuchtstärke jeder Marke (0 bis 1). Beispiel: 0,3 s -> Marke 0,25 zu 80 % und Marke 0,5 zu 20 %."""
+    """Activation of each clock mark, linearly shared between the two neighbouring marks."""
     seconds = min(seconds, CLOCK_MARKS[-1])
     return [np.interp(seconds, CLOCK_MARKS, row) for row in np.eye(len(CLOCK_MARKS))]
 
 
 class LaloEnv:
-    """Ein Kampf nach dem anderen auf EINER Basis mit EINER Armee.
+    """Consecutive battles on one base with one army.
 
-    Aktion = (Karte, Feld). Karte ist eine Nummer in self.cards, Feld ist y * 50 + x.
-    Bei Warten und Heldenfähigkeiten wird das Feld ignoriert.
+    An action is (card, cell): an index into self.cards and y * 50 + x. Waiting and hero
+    abilities ignore the cell.
 
         env = LaloEnv(engine, setup)
         observation = env.reset()
         while not env.done:
-            card_mask = env.card_mask()              # welche Karten gehen gerade?
-            cell_mask = env.cell_mask(card)          # welche Felder gehen für diese Karte?
+            card_mask = env.card_mask()
+            cell_mask = env.cell_mask(card)
             observation, reward, done, info = env.step((card, cell))
         env.close()
     """
@@ -110,16 +101,16 @@ class LaloEnv:
         self._build_static_maps()
 
     # ------------------------------------------------------------------
-    # Vorbereitung (einmal pro Basis)
+    # Preparation, once per base
     # ------------------------------------------------------------------
     def _build_cards(self):
-        """Kartenliste: 2x Warten, dann alles aus der Armee, dann die Heldenfähigkeiten."""
+        """Cards: two waits, then the army, then the hero abilities."""
         names = {}
         catalogue = self.engine.library.catalogue()
         for kind, group in GROUP_OF_KIND.items():
             for row in catalogue["groups"][group]:
                 names[kind, row["id"]] = row["name"]
-        self.cards = [{"kind": "wait", "source": wait, "name": f"warten {wait * 16} ms", "count": 1}
+        self.cards = [{"kind": "wait", "source": wait, "name": WAIT_NAME.format(wait * 16), "count": 1}
                       for wait in WAIT_TICKS]
         army = self.setup["army"]
         for kind, group in (("hero", "heroes"), ("squad", "squads"), ("troop", "units"),
@@ -129,12 +120,12 @@ class LaloEnv:
                                    "count": 1 if kind in ("hero", "siege") else row["count"]})
         self.heroes = [row["id"] for row in army["heroes"]]
         for hero in self.heroes:
-            self.cards.append({"kind": "hero_ability", "source": hero, "name": f"Fähigkeit {hero}", "count": 1})
+            self.cards.append({"kind": "hero_ability", "source": hero, "name": ABILITY_NAME.format(hero), "count": 1})
         self.card_index = {(card["kind"], card["source"]): number for number, card in enumerate(self.cards)}
         self.spell_cards = [card["source"] for card in self.cards if card["kind"] == "spell"]
 
     def _build_static_maps(self):
-        """Alles, was sich im Kampf nicht ändert, einmal als Zahlenfelder (50 x 50) vorbereiten."""
+        """Precompute all maps that do not change during a battle."""
         scene = self.setup["scene"]
         base = BaseMap(scene)
         self.buildings = base.buildings
@@ -142,11 +133,11 @@ class LaloEnv:
         self.is_tesla = np.array([item["name"] == "Hidden Tesla" for item in self.buildings])
         self.centers = np.array([center(item) for item in self.buildings], dtype=np.float32)
         count = len(self.buildings)
-        self.footprint = np.zeros((count, MAP_SIZE, MAP_SIZE), dtype=np.float32)     # wo steht Gebäude i?
-        self.air_cover = np.zeros_like(self.footprint)       # welche Felder trifft es in der Luft (mit welcher Stärke)?
-        self.ground_cover = np.zeros_like(self.footprint)    # dasselbe für Bodentruppen
+        self.footprint = np.zeros((count, MAP_SIZE, MAP_SIZE), dtype=np.float32)
+        self.air_cover = np.zeros_like(self.footprint)
+        self.ground_cover = np.zeros_like(self.footprint)
         self.value = np.array([base.value(item) for item in self.buildings], dtype=np.float32) / 10
-        rows, columns = np.mgrid[0:MAP_SIZE, 0:MAP_SIZE] + 0.5       # Mittelpunkte aller Felder
+        rows, columns = np.mgrid[0:MAP_SIZE, 0:MAP_SIZE] + 0.5       # cell centres
         for number, item in enumerate(self.buildings):
             x, y = int(item["x"]), int(item["y"])
             self.footprint[number, y:y + int(item["height"] or 1), x:x + int(item["width"] or 1)] = 1
@@ -163,49 +154,48 @@ class LaloEnv:
         for item in scene["objects"]:
             if item["kind"] == "wall":
                 self.walls[int(item["y"]), int(item["x"])] = 1
-        # Wo darf man Truppen absetzen? (dieselbe Regel wie in engine_live.Battle.can_deploy)
         from engine_live import deployable
         self.deploy_cells = np.array([deployable(scene, x + 0.5, y + 0.5)
                                       for y in range(MAP_SIZE) for x in range(MAP_SIZE)])
-        # Namen der Karten-Ebenen in derselben Reihenfolge wie in _observe
-        self.channels = ["Gebäude (Leben)", "Wert für Lalo", "Schaden gegen Luft", "Schaden gegen Boden", "Mauern",
-                         "Absetzbar", "eigene Luft", "eigener Boden", "Gegner",
-                         *[f"Zauber {self.cards[self.card_index['spell', source]]['name']}" for source in self.spell_cards]]
+        # Same order as in _observe
+        self.channels = ["building health", "Lalo value", "air damage", "ground damage", "walls",
+                         "deployable", "own air units", "own ground units", "enemies",
+                         *[f"spell {self.cards[self.card_index['spell', source]]['name']}" for source in self.spell_cards]]
 
     # ------------------------------------------------------------------
-    # Der Kreislauf: reset -> step -> step -> ... -> done
+    # Game loop
     # ------------------------------------------------------------------
     def reset(self):
-        """Neuen Kampf starten. Gibt die erste Beobachtung zurück."""
+        """Start a new battle and return the first observation."""
         self.close()
         self.battle = self.engine.battle(self.setup)
         self.battle.capture_projectiles = getattr(self, "capture_visible_combat", False)
         try:
             self.battle.__enter__()
-            # Beim Start liefert die Engine nur einen Teil der Daten, deshalb Tick 0 noch einmal voll ansehen
+            # The start response is incomplete, so observe tick 0 again in full.
             self.battle.step_to(0)
         except BaseException:
             self.battle = None
             raise
         self.done = False
-        self.actions = []                 # alle Aktionen: daraus lässt sich der Kampf exakt wiederholen
-        self.spell_log = []               # (Tick, Zauber, x, y) für die Zauber-Ebenen
+        self.actions = []                 # sufficient to replay the battle exactly
+        self.spell_log = []               # (tick, spell, x, y)
         self.last_deploy = 0
-        self.last_action = (0, None)      # (Tick, Karte) der letzten Aktion, die kein Warten war
+        self.last_action = (0, None)      # (tick, card) of the last action other than waiting
         self.rejected = []
-        self.max_hp = {}                  # höchstes gesehenes Leben je Held
+        self.max_hp = {}                  # highest observed health per hero
         self.seen_tesla = np.zeros(len(self.buildings), dtype=bool)
         return self._observe()
 
     def step(self, action, *, skipped_placement=False):
-        """Eine Aktion ausführen. Im Offline-Transfer bei ungültiger Platzierung exakt
-        PLACE_TICKS warten, ohne die übrigen Befehle zeitlich zu verschieben.
+        """Execute one action. skipped_placement waits exactly PLACE_TICKS in place of an illegal
+        placement, so an offline transfer keeps the timing of the remaining commands.
         """
         if self.done:
-            raise RuntimeError("Der Kampf ist vorbei, zuerst reset() aufrufen")
+            raise RuntimeError("The battle is over, call reset() first")
         card_number, cell = int(action[0]), int(action[1])
         if not self.card_mask()[card_number] or not self.cell_mask(card_number)[cell]:
-            raise ValueError(f"Unerlaubte Aktion: {self.cards[card_number]['name']} auf Feld {cell % 50, cell // 50}")
+            raise ValueError(f"Illegal action: {self.cards[card_number]['name']} on cell {cell % 50, cell // 50}")
         card, before = self.cards[card_number], self.battle.state
         if skipped_placement and card_number != 0:
             raise ValueError("skipped_placement requires the short-wait card")
@@ -227,8 +217,8 @@ class LaloEnv:
             self.last_action = (self.battle.tick, card_number)
         state = self.battle.step_to(self.battle.tick + duration)
         if state["rejected"] and card["kind"] != "hero":
-            # Bei Helden prüft die Engine nur, ob er sofort genau auf dem Feld steht. Das gab am 22.12.
-            # Fehlalarme beim Großen Wächter, deshalb zählen Helden hier nicht.
+            # The engine also rejects heroes that move off the exact cell in the next tick, so
+            # rejected heroes are not counted.
             self.rejected.append(card["name"])
         # Privileged full-horizon evaluation can disable the heuristic
         # early stop. Active effects may still change the native score
@@ -240,13 +230,13 @@ class LaloEnv:
         return self._observe(), reward, self.done, info
 
     def close(self):
-        """Kampf beenden und den Engine-Worker freigeben."""
+        """End the battle and release the engine worker."""
         if self.battle is not None:
             battle, self.battle = self.battle, None
             battle.__exit__(None, None, None)
 
     def _nothing_left(self):
-        """Keine Truppen mehr auf dem Feld und keine Truppen-Karte mehr übrig: Es kann nichts mehr passieren."""
+        """No troops on the map and no troop cards left."""
         if self.battle.tick - self.last_deploy < IDLE_TICKS:
             return False
         remaining = self.battle.orders.remaining
@@ -255,17 +245,17 @@ class LaloEnv:
         return not any(actor["team"] == 0 and actor["hp"] > 0 for actor in self.battle.state["actors"])
 
     # ------------------------------------------------------------------
-    # Masken: Was ist gerade erlaubt? (So muss die KI Regeln nicht erst mühsam lernen.)
+    # Legal actions
     # ------------------------------------------------------------------
     def card_mask(self):
-        """Pro Karte True/False: Kann man sie jetzt benutzen?"""
+        """Whether each card can be used now."""
         remaining = self.battle.orders.remaining
         alive = {actor["data_id"] for actor in self.battle.state["actors"] if actor["team"] == 0 and actor["hp"] > 0}
         mask = np.zeros(len(self.cards), dtype=bool)
         for number, card in enumerate(self.cards):
             if card["kind"] == "wait":
                 mask[number] = True
-            elif card["kind"] == "hero_ability":           # Fähigkeit nur, solange der Held lebt
+            elif card["kind"] == "hero_ability":           # only while the hero is alive
                 mask[number] = (remaining["hero_ability", card["source"]] > 0
                                 and self._hero_type(card["source"]) in alive)
             else:
@@ -273,28 +263,29 @@ class LaloEnv:
         return mask
 
     def cell_mask(self, card_number):
-        """Pro Feld True/False. Zauber dürfen überall hin, Truppen nur außerhalb der roten Zone."""
+        """Legal cells: spells anywhere, troops only outside the restricted zone."""
         if self.cards[card_number]["kind"] in TROOP_KINDS:
             return self.deploy_cells
         return np.ones(CELLS, dtype=bool)
 
     def _hero_type(self, hero):
-        """Name eines Helden -> Datentyp in der Engine."""
+        """Engine data type of a hero."""
         return self.engine.library.groups["heroes"][hero].get("nativeId", hero)
 
     # ------------------------------------------------------------------
-    # Beobachtung: Was sieht die KI?
+    # Observation
     # ------------------------------------------------------------------
     def _observe(self):
-        """Zwei Teile:
-        "map":     Ebenen von 50 x 50 Feldern, wie ein Bild mit mehreren Farbkanälen (self.channels)
-        "numbers": einzelne Zahlen (Zeit, Prozent, Sterne, übrige Karten, Leben der Helden,
-                   letzte eigene Karte und die Stoppuhr seitdem)"""
+        """Return the observation.
+
+        "map": layers of 50 x 50 cells, named in self.channels
+        "numbers": time, destruction, stars, remaining cards, hero health, last own card and
+                   the clock since then"""
         state = self.battle.state
         actors = [actor for actor in state["actors"] if actor["hp"] > 0]
         own = [actor for actor in actors if actor["team"] == 0]
         health = np.array([self._health(state, native_id) for native_id in self.native_ids], dtype=np.float32)
-        # Versteckte Teslas: erst zeigen, wenn sie aufgetaucht sein müssten
+        # Hidden Teslas appear once they would have been revealed.
         visible = ~self.is_tesla | self.seen_tesla | (health < 1)
         if own:
             positions = np.array([(actor["x"], actor["y"]) for actor in own])
@@ -315,9 +306,9 @@ class LaloEnv:
         for actor in actors:
             x, y = min(49, max(0, int(actor["x"]))), min(49, max(0, int(actor["y"])))
             channel = 8 if actor["team"] != 0 else 6 if actor["data_id"] in self.flying else 7
-            maps[channel, y, x] += actor["hp"] / 5000              # Leben, grob auf Größenordnung 1 gebracht
+            maps[channel, y, x] += actor["hp"] / 5000              # scale to roughly 1
         for tick, source, x, y in self.spell_log:
-            strength = 1 - (state["tick"] - tick) / SPELL_MEMORY   # 1 = gerade gesetzt, 0 = lange her
+            strength = 1 - (state["tick"] - tick) / SPELL_MEMORY
             if strength > 0:
                 channel = 9 + self.spell_cards.index(source)
                 maps[channel, max(0, y - 2):y + 3, max(0, x - 2):x + 3] = strength
@@ -335,11 +326,11 @@ class LaloEnv:
         return {"map": maps, "numbers": np.array(numbers, dtype=np.float32)}
 
     def count_numbers(self):
-        """Wie viele einzelne Zahlen enthält eine Beobachtung? (Das Netz muss das beim Bauen wissen.)"""
+        """Length of the "numbers" part, needed to build the network."""
         return 3 + (len(self.cards) - len(WAIT_TICKS)) + len(self.heroes) + len(self.cards) + len(CLOCK_MARKS)
 
     @staticmethod
     def _health(state, native_id):
-        """Leben eines Gebäudes von 0 (zerstört) bis 1 (heil)."""
+        """Building health from 0 (destroyed) to 1."""
         _, hp, maximum = state["buildings"].get(native_id, (0, 1, 1))
         return max(0, hp) / max(1, maximum)

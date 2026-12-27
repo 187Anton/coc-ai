@@ -1,4 +1,4 @@
-"""Vergleich auf zwei Trainingsbasen. Keine Änderung der Multi2-Gewichte."""
+"""Compare rule-based attack styles with the Multi2 network on two training bases."""
 import argparse
 import copy
 import json
@@ -26,7 +26,7 @@ def rank(row):
 
 
 def candidates(method, openings, args, index, history):
-    # Identische zufällige Startparameter für beide Taktiken, danach eigene Elite.
+    # Both styles start from the same random parameters and then refine their own elite.
     rng = random.Random(args.seed + 10007 * index)
     choices = dict(CHOICES, opening=range(openings))
     elite = sorted(history, key=rank, reverse=True)[:min(10, args.batch)]
@@ -53,7 +53,7 @@ def candidates(method, openings, args, index, history):
                 batch.append((seed, params))
                 break
         else:
-            raise RuntimeError("Keine neue Variante gefunden")
+            raise RuntimeError("No new variant found")
     return batch
 
 
@@ -83,11 +83,11 @@ def fight(template, layout, model, method, job):
 
 
 def save_best(folder, env, best):
-    # Der Nachlauf prüft die gespeicherte Befehlsfolge und geht nicht in die Auswahl ein.
+    # Verifies the stored command sequence. The result does not influence the selection.
     try:
         result = play_actions(env, best["actions"])
         if any(result[key] != best[key] for key in ("stars", "destruction", "tick")):
-            raise RuntimeError(f"Abweichung beim Nachspielen: {result}, erwartet {rank(best)}")
+            raise RuntimeError(f"Replay differs: {result}, expected {rank(best)}")
         write_json(folder / "best_replay.json", env.battle.recording())
         write_json(folder / "best.json", best)
     finally:
@@ -119,7 +119,7 @@ def compare(env, layout, model, folder, args):
                     return fight(env, layout, model, method, job)
                 rows.extend(pool.map(run, jobs))
                 write_json(file, rows)
-                print(folder.name, method, f"Block {index+1}", summary(rows), flush=True)
+                print(folder.name, method, f"batch {index+1}", summary(rows), flush=True)
     for method in args.methods:
         dst = folder / method
         rows = json.loads((dst / "games.json").read_text())
@@ -144,9 +144,9 @@ def main():
     parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
     if min(args.batch, args.generations, args.workers) < 1:
-        parser.error("Blockgröße, Blockanzahl und Worker müssen positiv sein")
+        parser.error("Batch size, generations and workers must be positive")
     if len(set(args.methods)) != len(args.methods) or len(set(args.bases)) != len(args.bases):
-        parser.error("Doppelte Methoden oder Basen")
+        parser.error("Duplicate methods or bases")
     inputs = {n: REPO / "data/bases" / (n+".json") for n in args.bases}
     for path in ["armies/lalo_army.json", "armies/anton_levels.json"]:
         inputs[path] = REPO / "data" / path
@@ -160,16 +160,16 @@ def main():
         model = LaloNet(**saved["settings"])
         model.load_state_dict(saved["weights"])
         model.eval()
-        print("Multi2 aus Runde", saved.get("round", "?"))
+        print("Multi2 from round", saved.get("round", "?"))
     manifest = dict(inputs=fingerprint(inputs), bases=args.bases, methods=args.methods,
                     seed=args.seed, batch=args.batch, generations=args.generations)
     dest = args.out / "manifest.json"
     if args.resume:
         if not dest.exists() or json.loads(dest.read_text()) != manifest:
-            parser.error("Konfiguration oder Eingaben geändert. Neuen Ausgabeordner wählen.")
+            parser.error("Configuration or inputs changed. Choose a new output directory.")
     else:
         if args.out.exists() and any(args.out.iterdir()):
-            parser.error("Ordner belegt. --resume oder neues --out verwenden.")
+            parser.error("Output directory is not empty. Use --resume or a new --out.")
         args.out.mkdir(parents=True, exist_ok=True)
         write_json(dest, manifest)
     comparison = {"config": manifest, "results": {}}
@@ -178,7 +178,7 @@ def main():
             setup, _ = prepare(engine, "bases/"+name+".json")
             env = LaloEnv(engine, setup)
             layout = Layout(env)
-            print(name, len(layout.openings), "Eröffnungen", flush=True)
+            print(name, len(layout.openings), "openings", flush=True)
             results = compare(env, layout, model, args.out/name, args)
             comparison["results"][name] = results
             for method, result in results.items():
@@ -188,7 +188,7 @@ def main():
                 result["best"] = {k: v for k,v in max(rows, key=rank).items() if k != "actions"}
                 print(name, method, result["all"])
             write_json(args.out / "comparison.json", comparison)
-    print("Fertig:", args.out / "comparison.json")
+    print("Done:", args.out / "comparison.json")
 
 
 if __name__ == "__main__":

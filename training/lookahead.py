@@ -9,6 +9,7 @@ import json
 from math import isfinite
 from time import perf_counter
 
+from lalo_env import ABILITY_NAME
 from multi_data import GROUPS
 
 BASES = ("Base07", "Base10")
@@ -123,7 +124,7 @@ def active_variants(params, checkpoint, previous, openings, cards, decision):
             for gap in (5, 6, 8, 11):
                 options.append(dict(params, freeze_gap=gap))
         # Candidate thresholds must differ in the future, not be long expired.
-        for name, key, thresholds in (("Fähigkeit Grand Warden", "tome", (8, 11, 14, 17, 22)),
+        for name, key, thresholds in ((ABILITY_NAME.format("Grand Warden"), "tome", (8, 11, 14, 17, 22)),
                                       ("Overgrowth", "roots", (10, 17, 24, 32))):
             if available(name):
                 for value in (max(0, age-1), *thresholds, age+6):

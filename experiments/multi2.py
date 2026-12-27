@@ -1,4 +1,4 @@
-"""Mehrbasentraining mit fester Validierung. Der alte multi1-Lauf bleibt separat."""
+"""Training on several bases with a fixed validation set (completed study)."""
 import argparse
 import copy
 import json
@@ -20,7 +20,7 @@ def dataset():
     groups["validation"] = {**TEST, **groups["validation"]}
     sources = {**groups["training"], **groups["validation"]}
     if len(set(sources.values()) | set(groups["test"].values())) != sum(map(len, groups.values())):
-        raise ValueError("Eine Basis kommt mehrfach vor.")
+        raise ValueError("A base occurs more than once.")
     paths = {name: ROOT / "data" / src if src.endswith(".json")
              else ENGINE_DIR / "examples/villages" / (src + ".json") for name, src in {**sources, **groups["test"]}.items()}
     for file in ("armies/lalo_army.json", "armies/anton_levels.json", "defenses/defense_video.json"):
@@ -35,7 +35,7 @@ def describe(label, result):
 
 class Multi(Improver):
     def repair_best_net(self):
-        # Beim Fortsetzen beide Beststände aus dem atomaren Checkpoint wiederherstellen.
+        # When resuming, restore both best networks from the atomically written checkpoint.
         state = torch.load(self.args.out / "improve.pt", map_location="cpu")
         self.best = state["best"]
         self.baseline = state["baseline"]
@@ -63,7 +63,7 @@ class Multi(Improver):
                                    score=value, round=number)
 
     def eval_job(self, name, turn, seed):
-        # Keine Trainingsbeispiele, Gradienten oder Kritikerwerte für Prüfungen erzeugen.
+        # Evaluations must not produce training examples, gradients or critic values.
         def play(env):
             generator = torch.Generator().manual_seed(seed)
             obs, total = env.reset(), 0.0
@@ -78,17 +78,17 @@ class Multi(Improver):
         games = []
         for name in names:
             games.extend(self.play_all([self.eval_job(name, i % TURNS, 100000 + i) for i in range(count)]))
-            describe("Prüfung", report(games[-count:]))
+            describe("Evaluation", report(games[-count:]))
         return report(games)
 
     def train_round(self, names, number):
         self.rng.seed(self.args.seed + number)
         torch.manual_seed(self.args.seed + number)
         played = []
-        # Nur die Umgebungen einer Basis gleichzeitig halten. Jede Lage genau einmal.
+        # Keep only the environments of one base in memory. Each orientation is played exactly once.
         for index, name in enumerate(names, 1):
             if index % 5 == 0:
-                print(f"Runde {number} · Basis {index}/{len(names)} · {name}", flush=True)
+                print(f"Round {number} · base {index}/{len(names)} · {name}", flush=True)
             jobs = [self.own_job(name, turn) for turn in range(TURNS)]
             played.extend(self.play_all(jobs))
         games, lessons = zip(*played)
@@ -104,7 +104,7 @@ def run(trainer, groups, deadline):
     validation = groups["validation"]
     if not args.resume:
         trainer.best = {}
-        print("Ausgangsmessung vor dem Lernen", flush=True)
+        print("Baseline measurement before learning", flush=True)
         trainer.baseline = {"training": trainer.evaluate(groups["training"], TURNS),
                             "validation": trainer.evaluate(validation, args.exam_games)}
         trainer.consider("validation", trainer.baseline["validation"], 0)
@@ -116,25 +116,24 @@ def run(trainer, groups, deadline):
         trainer.history.append(row)
         trainer.commit_round()
         stats = row["training"]["total"]
-        memory = f" | RAM frei {free_memory():.1f} GB" if Path("/proc/meminfo").exists() else ""
-        print(f"Runde {number}: Ø {stats['damage']:.1f}% | 3★ {stats['triples']}/{stats['n']} "
-              f"| Belohnung {stats['reward']:.3f} | Änderung {row['change']:.4f}{memory}", flush=True)
+        memory = f" | free RAM {free_memory():.1f} GB" if Path("/proc/meminfo").exists() else ""
+        print(f"Round {number}: Ø {stats['damage']:.1f}% | 3★ {stats['triples']}/{stats['n']} "
+              f"| reward {stats['reward']:.3f} | change {row['change']:.4f}{memory}", flush=True)
         if best["reward"] > max((r["best_reward"] for r in trainer.history[:-1] if "best_reward" in r), default=-1):
             trainer.save_replay(best, "best_net_replay.json")
         if number % args.exam_every == 0 or time.monotonic() >= deadline:
             validate(trainer, validation)
 
 
-
 def validate(trainer, validation):
     row = trainer.history[-1]
-    print(f"Validierung nach Runde {row['round']}", flush=True)
+    print(f"Validation after round {row['round']}", flush=True)
     row["validation"] = trainer.evaluate(validation, trainer.args.exam_games)
     trainer.consider("validation", row["validation"], row["round"])
     trainer.commit_round()
     top = trainer.best["validation"]
-    print(f"Validierung {score(row['validation']):.4f}, bestes Netz aus Runde {top['round']} "
-          f"mit {top['score']:.4f}", flush=True)
+    print(f"Validation {score(row['validation']):.4f}, best network from round {top['round']} "
+          f"with {top['score']:.4f}", flush=True)
 
 
 def main():
@@ -147,12 +146,12 @@ def main():
     parser.add_argument("--exam-games", type=int, default=16)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--resume", action="store_true")
-    mode.add_argument("--check", action="store_true", help="Nur Eingabedateien prüfen")
-    mode.add_argument("--final-test", action="store_true", help="Einmalige Prüfung auf Base20 und Base21")
+    mode.add_argument("--check", action="store_true", help="Only check the input files")
+    mode.add_argument("--final-test", action="store_true", help="One-time evaluation on Base20 and Base21")
     parser.set_defaults(temperature=0.7, seed=1, rate=3e-4, epochs=4)
     args = parser.parse_args()
     if min(args.minutes, args.workers, args.exam_every, args.exam_games) <= 0 or args.exam_games % TURNS:
-        parser.error("Positive Werte erforderlich, --exam-games muss durch 8 teilbar sein.")
+        parser.error("Values must be positive and --exam-games must be divisible by 8.")
     groups, sources, hashes = dataset()
     config = dict(groups=groups, hashes=hashes, exam_games=args.exam_games, exam_every=args.exam_every,
                   temperature=args.temperature, seed=args.seed, rate=args.rate, epochs=args.epochs)
@@ -164,17 +163,17 @@ def main():
     manifest = folder / "manifest.json"
     if args.resume or args.final_test:
         if not manifest.exists() or json.loads(manifest.read_text()) != config:
-            parser.error("Lauf oder Daten passen nicht zum Manifest. Neuen Ausgabeordner verwenden.")
+            parser.error("The run or its data does not match the manifest. Use a new output folder.")
         if not (folder / "improve.pt").is_file():
-            parser.error("Kein vollständiger Checkpoint vorhanden.")
+            parser.error("No complete checkpoint found.")
         if (folder / "final_test.json").exists():
-            parser.error("Abschlusstest bereits durchgeführt. Lauf abgeschlossen.")
+            parser.error("The final test has already been run. This run is complete.")
     else:
-        # Beim Abbruch vor dem ersten Checkpoint darf dieselbe Ausgangsmessung neu beginnen.
+        # After an interruption before the first checkpoint, the baseline measurement may start again.
         if folder.exists() and any(p.name != "manifest.json" for p in folder.iterdir()):
-            parser.error("Ausgabeordner belegt. --resume oder einen neuen --out wählen.")
+            parser.error("The output folder is not empty. Use --resume or a new --out folder.")
         if not (args.start / "net_best.pt").is_file():
-            parser.error(f"Startnetz fehlt in {args.start}")
+            parser.error(f"Initial network missing in {args.start}")
         folder.mkdir(parents=True, exist_ok=True)
         write_json(manifest, config)
     deadline = time.monotonic() + args.minutes * 60
@@ -197,11 +196,11 @@ def main():
         run(trainer, groups, deadline)
         if trainer.history and "validation" not in trainer.history[-1]:
             validate(trainer, groups["validation"])
-        print(f"Gespeichert in {folder}. Auswertung: report.html")
+        print(f"Saved in {folder}. Report: report.html")
 
 
 if __name__ == "__main__":
     try:
         main()
     except KeyboardInterrupt:
-        print("Unterbrochen. Mit vorhandenem improve.pt über --resume fortsetzen.")
+        print("Interrupted. Continue with --resume if improve.pt exists.")

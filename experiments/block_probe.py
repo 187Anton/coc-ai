@@ -18,6 +18,7 @@ import route_refine
 import replay_search
 import phase_search
 from engine_probe import digest, revision
+from lalo_env import ABILITY_NAME
 from replay_benchmark import score
 
 # Seconds after the first Hound; boundaries are fixed before evaluation.
@@ -104,7 +105,7 @@ def stage_samples(trace, start, env):
                 squads_sent=sent['Balloon Squad'],
                 freeze_casts=sent['Freeze'],
                 haste_casts=sent['Haste'],
-                tome_cast=bool(sent['Fähigkeit Grand Warden']),
+                tome_cast=bool(sent[ABILITY_NAME.format('Grand Warden')]),
                 cleanup_sent=sent['Minion'] + sent['Archer'],
                 warden_alive=ward is not None,
                 warden_coverage=(

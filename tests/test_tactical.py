@@ -1,4 +1,4 @@
-"""Reine Geometrie und hypothetische Effekte, kein nativer Kampf."""
+"""Pure geometry and hypothetical effects, no native battle."""
 import unittest
 
 import support  # noqa: F401  (sets the import paths)

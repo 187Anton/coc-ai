@@ -11,6 +11,7 @@ from support import fixture
 import multi3
 import attack_search as search
 import strength_probe as strength
+from lalo_env import ABILITY_NAME
 from lalo_tactics import Layout, WARDEN, SQUAD
 
 
@@ -70,7 +71,7 @@ class SearchTests(unittest.TestCase):
         p = dict(p, queen_fire_delay=4., queen_time=5., delay=8.)
         probe = strength.opening_probe(env, layout, p)
         row = strength.fight(env, layout, 501, p)
-        cast = next(a[0] for a in row['moves'] if a[1] == 'Fähigkeit Archer Queen')
+        cast = next(a[0] for a in row['moves'] if a[1] == ABILITY_NAME.format('Archer Queen'))
         queen = next(a[0] for a in row['moves'] if a[1] == 'Archer Queen')
         hound = next(a[0] for a in row['moves'] if a[1] == 'Ice Hound')
         self.assertGreaterEqual((cast-queen)*.016, 4.)

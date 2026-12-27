@@ -24,6 +24,7 @@ from base_map import BaseMap, center
 from tactical import _groups, WARDEN_RADIUS, HASTE_RADIUS, FREEZE_RADIUS, ROOT_RADIUS
 from lalo_tactics import EXTRA, cone
 from engine_probe import digest, revision
+from lalo_env import ABILITY_NAME
 from candidate_benchmark import apparent_success
 from replay_benchmark import score
 
@@ -243,7 +244,7 @@ def eligible(commands, cards, category):
     if category == 'spell_position':
         return [i for i, n in enumerate(names) if n in SPELLS]
     if category == 'warden_timing':
-        return [i for i, n in enumerate(names) if n == 'Fähigkeit Grand Warden']
+        return [i for i, n in enumerate(names) if n == ABILITY_NAME.format('Grand Warden')]
     if category == 'reserve_position':
         squads = [i for i, n in enumerate(names) if n == 'Balloon Squad']
         return squads[max(2, len(squads) - 4) :] + [i for i, n in enumerate(names) if n in ('Minion', 'Archer')]

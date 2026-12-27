@@ -1,4 +1,4 @@
-"""Datensatz und Auswertung für multi2, auch ohne Engine und PyTorch nutzbar."""
+"""Base dataset and result statistics, usable without the engine and PyTorch."""
 import hashlib
 import json
 import re
@@ -37,14 +37,14 @@ def discover(folder=ROOT / "data/bases"):
             continue
         number = int(match[1])
         if number in files:
-            raise ValueError(f"Doppelte Nummer: {files[number].name} und {path.name}")
+            raise ValueError(f"Duplicate number: {files[number].name} and {path.name}")
         files[number] = path
     required = {1, 3}.union(*GROUPS.values())
     if required - files.keys():
-        raise ValueError(f"Fehlende Basen: {sorted(required - files.keys())}")
+        raise ValueError(f"Missing bases: {sorted(required - files.keys())}")
     extra = sorted(files.keys() - required)
     if extra:
-        print(f"Noch keiner Gruppe zugeordnet, bleiben unbenutzt: {extra}")
+        print(f"Not assigned to a group and unused: {extra}")
     known = {}
     for number in sorted(required):
         path = files[number]
@@ -53,27 +53,27 @@ def discover(folder=ROOT / "data/bases"):
             items = doc["layout"]["boards"][0]["items"]
             positions = doc["defense"]["positions"]
             if doc["format"] != "coc-ai-base" or doc["defense"]["format"] != "defense_spec":
-                raise ValueError("Kein KI-Export")
+                raise ValueError("Not an AI export")
             counts = Counter(item["key"] for item in items)
             if len(items) != 500 or counts["Wall"] != 350:
-                raise ValueError("Erwartet 500 Objekte und 350 Mauern")
+                raise ValueError("Expected 500 objects and 350 walls")
             if number == 1:
                 reference = counts
             if counts != reference:
-                raise ValueError(f"Abweichung zu Base01: fehlt {reference-counts}, zusätzlich {counts-reference}")
+                raise ValueError(f"Differs from Base01: missing {reference-counts}, additional {counts-reference}")
             cells = {}
             missing = []
             for item in items:
                 x, y = item["x"], item["y"]
                 if not (0 <= x < BOARD_SIZE and 0 <= y < BOARD_SIZE) or (x, y) in cells:
-                    raise ValueError(f"Ungültiger oder doppelter Startpunkt {x},{y}")
+                    raise ValueError(f"Invalid or duplicate cell {x},{y}")
                 cells[x, y] = item["key"]
                 if item["key"] in IMPORTANT and f"{x},{y}" not in positions:
                     missing.append(item["key"])
             if missing:
                 if number != 1:
-                    raise ValueError(f"Fehlende Einstellungen: {missing}")
-                print(f"Hinweis: Base01 nutzt Engine-Vorgaben für {dict(Counter(missing))}")
+                    raise ValueError(f"Missing settings: {missing}")
+                print(f"Note: Base01 uses engine defaults for {dict(Counter(missing))}")
             signature = wall_signature(items)
             if signature in known:
                 raise ValueError(f"Same wall layout as {known[signature]}, possibly rotated or mirrored")
