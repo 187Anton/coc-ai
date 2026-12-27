@@ -1,8 +1,7 @@
-"""Browser-Test der Erkennung: aus Base01 lernen, Base01 leeren, wieder erkennen lassen.
+"""Browser test of the detection: learn from Base01, clear it and detect it again.
 
-Braucht Playwright und den privaten Entwurf drafts/Base01.draft.json. Der Test prüft, dass alles
-zusammenspielt. Er misst NICHT, wie gut fremde Basen erkannt werden, denn gelernt und geprüft wird
-hier dieselbe Basis.
+Requires Playwright and the private draft drafts/Base01.draft.json. The test checks the complete workflow.
+It does NOT measure the detection of other bases, because learning and detection use the same base.
 """
 import base64
 import json
@@ -15,10 +14,10 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 DRAFT = ROOT / "drafts/Base01.draft.json"
-TEMPLATES = os.environ.get("COC_TEMPLATES_OUT")  # optional: gelernte Datei behalten
+TEMPLATES = os.environ.get("COC_TEMPLATES_OUT")  # optional: keep the learned file
 
 
-@unittest.skipUnless(DRAFT.exists(), "drafts/Base01.draft.json fehlt")
+@unittest.skipUnless(DRAFT.exists(), "drafts/Base01.draft.json is missing")
 class RecognizeTest(unittest.TestCase):
     def test_learn_and_detect(self):
         draft = json.loads(DRAFT.read_bytes())
@@ -29,15 +28,15 @@ class RecognizeTest(unittest.TestCase):
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.on("dialog", lambda dialog: dialog.accept())
-            # Ohne gespeicherte Vorlagen starten, damit der Test nicht vom Ordner drafts abhängt
+            # Start without saved templates, so the test does not depend on the drafts folder
             page.route("**/vorlagen.js", lambda route: route.abort())
             page.goto((ROOT / "editor/index.html").as_uri())
             page.set_input_files("#json", DRAFT)
             page.wait_for_function("items.length === 500")
             self.assertTrue(page.is_disabled("#detect"))
 
-            # Lernen erzeugt die Datei vorlagen.js
-            page.click("summary:has-text('Vorlagen für die Erkennung')")
+            # Learning creates the file vorlagen.js
+            page.click("summary:has-text('Detection templates')")
             with page.expect_download(timeout=120_000) as download:
                 page.click("#teach")
             text = download.value.path().read_text()
@@ -45,9 +44,9 @@ class RecognizeTest(unittest.TestCase):
             if TEMPLATES:
                 Path(TEMPLATES).write_text(text)
 
-            # Dieselben Bilder ohne Objekte öffnen und erkennen lassen
+            # Open the same images without objects and detect them
             draft["layout"]["boards"][0]["items"] = []
-            empty = Path(folder) / "leer.draft.json"
+            empty = Path(folder) / "empty.draft.json"
             empty.write_text(json.dumps(draft))
             page.set_input_files("#json", empty)
             page.wait_for_function("items.length === 0")
@@ -61,7 +60,7 @@ class RecognizeTest(unittest.TestCase):
             self.assertGreater(len(found & expected), 470)
             self.assertLess(len(found - expected), 15)
 
-            # Vorschläge annehmen, dann alles auf einmal zurücknehmen
+            # Accept the suggestions, then undo everything at once
             if page.is_visible("#takeall"):
                 guesses = page.evaluate("proposals.length")
                 before = page.evaluate("items.length")
@@ -72,17 +71,17 @@ class RecognizeTest(unittest.TestCase):
             self.assertEqual(page.evaluate("items.length"), 0)
             page.click("#redo")
 
-            # Das nachgezogene Raster muss Speichern und Öffnen überstehen
+            # The adjusted grid must survive saving and opening
             grids = page.evaluate("views.map(v => v.geo)")
             with page.expect_download() as download:
                 page.click("#save")
-            saved = Path(folder) / "neu.draft.json"
+            saved = Path(folder) / "new.draft.json"
             download.value.save_as(saved)
             page.set_input_files("#json", saved)
             page.wait_for_function("!dirty && historyBack.length === 0")
             self.assertEqual(page.evaluate("views.map(v => v.geo)"), grids)
 
-            # Anderer Zoom und verschoben: Das Raster muss sich von allein finden
+            # Different zoom and position: the grid must be found automatically
             zoom, left, top = 1.07, 90, 60
             before = page.evaluate("geoOf(0)")
             url = page.evaluate(
@@ -104,7 +103,7 @@ class RecognizeTest(unittest.TestCase):
             self.assertLess(abs(after["x"] - (before["x"] * zoom - left)), tile / 3)
             self.assertLess(abs(after["y"] - (before["y"] * zoom - top)), tile / 3)
 
-            # Fremde Landschaft: sattgrüner glatter Boden, außen herum raue Wiese in derselben Farbe
+            # Other scenery: smooth bright green ground, surrounded by rough meadow of the same color
             result = page.evaluate(
                 """() => {
                   const width = 1200, height = 900, geo = { x: 610, y: 130, dx: 9, dy: 6.75 };
@@ -121,8 +120,8 @@ class RecognizeTest(unittest.TestCase):
                   return { geo, found: createVision().findGrid({ rgba, width, height }) };
                 }"""
             )
-            # Feinausrichtung (refine) schafft eine halbe Kachel, hier 9 Pixel. So genau müssen Mitte
-            # und seitliche Ecke mindestens sein.
+            # The fine adjustment (refine) handles half a tile, here 9 pixels, so center and side corner
+            # must be at least that accurate.
             found, true = result["found"], result["geo"]
             self.assertLess(abs(found["x"] - true["x"]), 5)
             self.assertLess(abs(found["y"] + 44 * found["dy"] - true["y"] - 44 * true["dy"]), 5)

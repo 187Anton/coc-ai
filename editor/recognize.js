@@ -1,41 +1,35 @@
 "use strict";
 /*
- * Gebäude-Erkennung für den Layout-Editor.
+ * Building detection for the layout editor (template matching).
  *
- * DIE IDEE
- * Clash of Clans zeichnet jedes Gebäude immer aus derselben Blickrichtung. Eine Goldmine sieht auf
- * jeder Basis fast Pixel für Pixel gleich aus. Deshalb reicht hier "Schablonen vergleichen"
- * (englisch: template matching), ein neuronales Netz ist nicht nötig:
+ * Clash of Clans always draws a building from the same direction, so its sprite is almost identical on
+ * every base. A template comparison is sufficient, a neural network is not needed.
  *
- *   1. normalise  Jeder Screenshot wird auf dieselbe Größe gebracht. Danach ist eine Kachel immer
- *                 32 x 24 Pixel groß und der Boden hat immer dieselbe Farbe.
- *   2. learn      Aus einer fertig beschrifteten Basis wird jedes Gebäude ausgeschnitten. Mehrere
- *                 Ausschnitte desselben Gebäudes werden zu einer Schablone verschmolzen. Was in allen
- *                 Ausschnitten gleich ist, gehört zum Gebäude und bekommt viel Gewicht. Was sich
- *                 ändert (Nachbarn, Hintergrund, drehende Rohre), bekommt wenig Gewicht.
- *   3. recognise  Jede Schablone wird auf jede Rasterposition gelegt. Der Wert (score) sagt, welcher
- *                 Anteil der Schablone passt: 1 = alles, ungefähr 0,3 = Zufall.
+ *   1. normalise  Scales every screenshot so that a tile is 32 x 24 pixels and the ground has a fixed color.
+ *   2. learn      Cuts each building out of a labeled base and merges several sections of one type into a
+ *                 template. Pixels that agree in all sections belong to the building and get a high
+ *                 weight. Changing pixels (neighbors, background, rotating parts) get a low weight.
+ *   3. recognise  Compares each template with each grid position. The score is the matching share of the
+ *                 template: 1 = everything, about 0.3 = chance.
  *
- * GRENZEN
- * Erkannt wird nur, was schon einmal gelernt wurde. Ein anderes Level oder ein anderer Skin sieht
- * anders aus und braucht eine eigene Schablone. Das Level kommt deshalb auch aus der Vorlage.
+ * Only learned appearances are detected. Another level or skin needs its own template, so the level comes
+ * from the template as well.
  *
- * Alles steckt in einer Funktion, damit der Editor denselben Code in einem Web Worker starten kann.
- * Ein Worker rechnet im Hintergrund, die Seite friert dabei nicht ein.
+ * Everything is inside one function, so that the editor can start the same code in a web worker.
  */
 function createVision() {
-  const N = 44; // Felder pro Seite
-  // Normbild: halbe Breite und halbe Höhe einer Kachel, dazu Rand für hohe Gebäude
+  const N = 44; // tiles per side
+  // Normalized image: half the width and height of a tile, plus a margin for tall buildings
   const TX = 16,
     TY = 12,
     PAD_X = 48,
     PAD_Y = 100,
     W = 2 * N * TX + 2 * PAD_X,
     H = 2 * N * TY + PAD_Y + 40;
-  const GROUND = [151, 143, 77]; // Bodenfarbe im Normbild
-  const SAME = 18, // bis zu diesem Farbabstand gilt ein Pixel als gleich
-    SECOND_LOOK = 0.72, // darunter gilt ein Ausschnitt als anderes Aussehen
-    DIFFERENT = 54; // ab hier als völlig verschieden, dazwischen anteilig
+  const GROUND = [151, 143, 77]; // ground color in the normalized image
+  const SAME = 18, // pixels up to this color distance count as equal
+    SECOND_LOOK = 0.72, // below this score, a section counts as another appearance
+    DIFFERENT = 54; // from here on completely different, partially different in between
   const agreement = (d) =>
     d < SAME ? 1 : d > DIFFERENT ? 0 : (DIFFERENT - d) / (DIFFERENT - SAME);
   const colourDistance = (a, i, b, j) =>
@@ -44,15 +38,15 @@ function createVision() {
       Math.abs(a[i + 2] - b[j + 2])) /
     3;
 
-  // ---------------------------------------------------------------- 1. Normbild
+  // ---------------------------------------------------------------- 1. Normalized image
 
-  // geo beschreibt das Raster im Screenshot: x,y = obere Ecke, dx,dy = halbe Kachel in Pixeln.
-  // Rückgabe: drei Farbwerte je Pixel, -1 bedeutet "liegt außerhalb des Screenshots".
+  // geo describes the grid in the screenshot: x,y = upper corner, dx,dy = half a tile in pixels.
+  // Returns three color values per pixel, -1 means outside the screenshot.
   function normalise({ rgba, width, height }, geo, gallery = false) {
     const out = new Float32Array(W * H * 3).fill(-1),
       kx = geo.dx / TX,
       ky = geo.dy / TY,
-      // Beim Verkleinern über mehrere Punkte mitteln, sonst flimmern feine Linien
+      // When reducing, average several points, otherwise fine lines flicker
       m = Math.max(1, Math.round(kx * 1.5)),
       steps = Array.from({ length: m }, (_, i) => ((i + 0.5) / m - 0.5) * 1.5);
     for (let v = 0; v < H; v++)
@@ -65,7 +59,7 @@ function createVision() {
           b = 0;
         for (const sy of steps)
           for (const sx of steps) {
-            // Bilinear: Mischung der vier Nachbarpixel
+            // Bilinear: mixture of the four neighboring pixels
             const x = cx + sx * kx,
               y = cy + sy * ky,
               x0 = Math.floor(x),
@@ -87,7 +81,7 @@ function createVision() {
         out[o + 1] = g / (m * m);
         out[o + 2] = b / (m * m);
       }
-    // Die häufigste Farbe im Raster ist der Boden. Damit gleichen wir die Helligkeit an.
+    // The most frequent color in the grid is the ground. It is used to adjust the brightness.
     const histogram = new Map();
     for (let v = PAD_Y; v < H - 40; v += 2)
       for (let u = PAD_X; u < W - PAD_X; u += 2) {
@@ -104,7 +98,7 @@ function createVision() {
         for (let c = 0; c < 3; c++) e[c + 1] += out[o + c];
       }
     const top = [...histogram.values()].sort((a, b) => b[0] - a[0])[0];
-    if (!top) throw Error("Das Raster liegt außerhalb des Bildes.");
+    if (!top) throw Error("The grid is outside the image.");
     const ground = top.slice(1).map((v) => Math.max(1, v / top[0])),
       gain = GROUND.map((v, c) => v / ground[c]);
     // On bright sand the global gain darkens every building as if it were grass.
@@ -113,14 +107,14 @@ function createVision() {
       return out;
     }
     if (Math.max(...gain) < 1.3 * Math.min(...gain)) {
-      // Gewohnte Landschaft, nur heller oder dunkler
+      // Known scenery, only brighter or darker
       for (let o = 0; o < out.length; o += 3)
         if (out[o] >= 0) for (let c = 0; c < 3; c++) out[o + c] *= gain[c];
       return out;
     }
-    // Andere Landschaft, zum Beispiel sattgrüne Wiese. Die Gebäude haben dort trotzdem ihre normalen
-    // Farben, deshalb färben wir nur den Boden um. Boden erkennen wir am Farbton (Rot und Blau im
-    // Verhältnis zu Grün), Schatten und Helligkeit dürfen abweichen.
+    // Other scenery, for example a bright green meadow. The buildings keep their normal colors there, so
+    // only the ground is recolored. It is identified by its hue (red and blue relative to green), while
+    // shadow and brightness may differ.
     const red = ground[0] / ground[1],
       blue = ground[2] / ground[1];
     for (let o = 0; o < out.length; o += 3) {
@@ -137,20 +131,20 @@ function createVision() {
     return out;
   }
 
-  // ---------------------------------------------------------------- Raster-Rechnung
+  // ---------------------------------------------------------------- Grid geometry
 
-  // Position nach n Vierteldrehungen der Kamera (gleiche Drehung wie im Editor)
+  // Position after n quarter turns of the camera (same rotation as in the editor)
   function rotate(x, y, size, n) {
     for (let i = 0; i < n; i++) [x, y] = [N - y - size, x];
     return [x, y];
   }
-  // Mitte der Grundfläche im Normbild
+  // Center of the footprint in the normalized image
   const centre = (x, y, size) => [
     PAD_X + N * TX + TX * (x - y),
     PAD_Y + TY * (x + y + size),
   ];
-  // Alle Pixel, die ein Objekt dieser Größe bedecken kann, relativ zur Mitte.
-  // Nach oben ist Platz für hohe Gebäude. Große Objekte tasten wir nur auf jedem 2. Pixel ab.
+  // All pixels that an object of this size can cover, relative to its center, with space above for tall
+  // buildings. Large objects are sampled only at every second pixel.
   const offsetCache = {};
   function offsets(size) {
     if (offsetCache[size]) return offsetCache[size];
@@ -178,11 +172,11 @@ function createVision() {
     return out;
   }
 
-  // ---------------------------------------------------------------- 2. Lernen
+  // ---------------------------------------------------------------- 2. Learning
 
-  // Mehrere Ausschnitte verschmelzen. Je Pixel gewinnt der Ausschnitt, der am besten zur Mehrheit
-  // passt. So verschwinden Nachbargebäude, die nur in einer Drehung davor stehen.
-  // keepGround: Bei Mauerfeldern zählt auch der Boden, denn "leer" ist dort eine Antwort.
+  // Merge several sections. For each pixel, the section closest to the majority wins. This removes
+  // neighboring buildings that cover the object in only one rotation.
+  // keepGround: for wall tiles, the ground counts as well, because "empty" is a possible answer there.
   function fuse(crops, keepGround = false) {
     const length = crops[0].length / 3,
       colour = new Float32Array(length * 3),
@@ -207,14 +201,14 @@ function createVision() {
       for (let c = 0; c < 3; c++) colour[3 * i + c] = best[3 * i + c];
       const notGround = keepGround
         ? 1
-        : // Pixel, die fast wie Boden aussehen (Schatten), zählen nicht. Sonst passt die Vorlage
-          // auch auf ein leeres Feld.
+        : // Pixels that almost look like ground (shadows) do not count. Otherwise the template would
+          // also match an empty tile.
           1 - agreement(colourDistance(best, 3 * i, GROUND, 0));
       weight[i] = Math.exp(-((spread / 16) ** 2)) * notGround;
     }
     return { colour, weight };
   }
-  // Anteil, zu dem ein Ausschnitt zu einer verschmolzenen Vorlage passt
+  // Share of a section that matches a merged template
   function similarity(fused, colour, weight) {
     let hit = 0,
       total = 0;
@@ -226,7 +220,7 @@ function createVision() {
     }
     return total ? hit / total : 0;
   }
-  // Nur die wichtigen Pixel behalten. extra: key, level, trap ...
+  // Keep only the important pixels. extra: key, level, trap ...
   function pack(fused, size, extra) {
     const index = [];
     fused.weight.forEach((w, i) => w > 0.08 && index.push(i));
@@ -238,7 +232,7 @@ function createVision() {
       weight: Uint8ClampedArray.from(index.map((i) => fused.weight[i] * 255)),
     });
   }
-  // Rechnet aus den gespeicherten Pixelnummern die Sprünge im Normbild und die Summe der Gewichte
+  // Converts the stored pixel indices to offsets in the normalized image and sums the weights
   function prepare(t) {
     const list = offsets(t.size);
     t.jump = Int32Array.from(t.index, (i) => 3 * (list[i][1] * W + list[i][0]));
@@ -256,8 +250,8 @@ function createVision() {
     return { colour, weight };
   }
 
-  // Bei einem einzelnen Ausschnitt fehlt die Mehrheit, die Nachbarn aussortiert. Darum behalten wir
-  // nur den Bereich direkt über der eigenen Grundfläche.
+  // A single section has no majority that would remove its neighbors, so only the area directly above
+  // the object's own footprint is kept.
   function onlyAbove(pixels, size) {
     const out = pixels.slice();
     offsets(size).forEach(([dx, dy], i) => {
@@ -268,7 +262,7 @@ function createVision() {
     return out;
   }
 
-  // views: [{n: Vierteldrehungen, px: Normbild}], items: die beschrifteten Objekte
+  // views: [{n: quarter turns, px: normalized image}], items: the labeled objects
   function learnObjects(views, items, palette) {
     const groups = [];
     for (const item of items) {
@@ -276,7 +270,7 @@ function createVision() {
       const { w: size, group } = palette[item.key],
         crops = views.map((v) => crop(v.px, ...rotate(item.x, item.y, size, v.n), size)),
         fused = fuse(crops);
-      // Gleiches Aussehen kommt in dieselbe Gruppe, ein anderer Skin bekommt eine eigene
+      // Equal appearances share a group, another skin gets its own
       let match = null,
         best = 0.72;
       for (const g of groups) {
@@ -301,8 +295,8 @@ function createVision() {
     return groups.flatMap(({ key, level, variant, trap, size, fused, crops }) => {
       const extra = { key, level, variant, trap },
         looks = [fused];
-      // Zweites Aussehen: Der Revenge Tower wechselt die Form, Kanonen drehen sich. Passt ein
-      // einzelner Ausschnitt schlecht zur gemeinsamen Vorlage, bekommt er eine eigene.
+      // Second appearance: the Revenge Tower changes its form and cannons rotate. A section that matches
+      // the common template poorly gets its own template.
       if (size > 2)
         for (const c of crops)
           if (looks.every((f) => similarity(f, c) < SECOND_LOOK)) looks.push(fuse([onlyAbove(c, size)]));
@@ -310,8 +304,8 @@ function createVision() {
     });
   }
 
-  // Mauern sehen je nach Nachbarmauer anders aus. Darum lernen wir pro Nachbarschaft eigene
-  // Vorlagen, und zwar für Mauerfelder UND für leere Felder. Entscheidend ist später der Vergleich.
+  // The look of a wall depends on its neighbors. Each neighborhood therefore gets its own templates, for
+  // wall tiles AND for empty tiles, which are compared later.
   function learnCells(views, items, palette) {
     const covered = new Set(),
       walls = new Set();
@@ -345,7 +339,7 @@ function createVision() {
     for (const [pattern, all] of byPattern) {
       let rest = all;
       for (let round = 0; round < 8 && rest.length > 1; round++) {
-        // 30 gleichmäßig verteilte Ausschnitte genügen und sparen viel Rechenzeit
+        // 30 evenly distributed sections are sufficient and save computation time
         const every = Math.ceil(rest.length / 30),
           fused = fuse(
             rest.filter((_, i) => i % every === 0),
@@ -360,8 +354,8 @@ function createVision() {
     }
     return cells;
   }
-  // Kleine Muster der Maueroberseite. Anders als bei ganzen Feldern stören
-  // die Verbindungen und Schatten der Nachbarfelder hier kaum.
+  // Small patterns of the wall top. Connections and shadows of neighboring tiles
+  // interfere less here than with complete tiles.
   function cap({px, n}, x, y) {
     const [u, v] = centre(...rotate(x, y, 1, n), 1);
     const values = [];
@@ -393,14 +387,14 @@ function createVision() {
     for (const {key, x, y} of items) {
       if (key !== "Wall") continue;
       const looks = views.map((view) => cap(view, x, y)).filter(Boolean);
-      // Nur in mehreren Drehungen ähnliche Ausschnitte lernen.
+      // Learn only sections that are similar in several rotations.
       for (const a of looks)
         if (looks.some((b) => a !== b && distance(a,b) < 18 ** 2 * a.length)) samples.push(a);
     }
     return mergeCaps([], samples);
   }
-  // Eine Gruppe Entscheidungsbäume pro korrigierter Basis. Merkmale enthalten
-  // nur lokale Bildwerte, keine Koordinaten oder Basisnamen.
+  // One group of decision trees per corrected base. The features contain only
+  // local image values, no coordinates or base names.
   const classes = ["", "Wall", "Bomb", "Spring Trap", "Air Bomb", "Seeking Air Mine",
     "Skeleton Trap", "Tornado Trap", "Giant Bomb", "Giga Bomb"];
   function features(view, x, y, size) {
@@ -422,7 +416,7 @@ function createVision() {
 
   function trainTiles(views, items, palette) {
     if (views.length !== 4) return null;
-    // Dieselbe Bildserie erneut zu lernen ersetzt ihre Bäume.
+    // Learning the same image series again replaces its trees.
     let hash = 2166136261;
     for (const {px} of [...views].sort((a,b) => a.n-b.n))
       for (let i=0; i<px.length; i+=997)
@@ -443,7 +437,7 @@ function createVision() {
         for (let y=0; y<=N-size; y++)
           for (const view of views)
             rows.push({a: features(view,x,y,size), label: tiles[x+N*y]});
-      // Zufällige Merkmale, Trennwert mit größtem Gini-Gewinn.
+      // Random features, threshold with the largest Gini gain.
       function grow(set, depth) {
         const totals = new Float64Array(classes.length);
         for (const row of set) totals[row.label]++;
@@ -502,11 +496,11 @@ function createVision() {
       forest: complete ? [trainTiles(views, items, palette)].filter(Boolean) : [],
       caps: learnCaps(views, items),
       objects: learnObjects(views, items, palette),
-      // Aus einem einzigen Bild lernen wir keine Mauern: zu viele stehen halb verdeckt
+      // Walls are not learned from a single image, because too many are half covered
       cells: views.length > 1 ? learnCells(views, items, palette) : [],
     };
   }
-  // Neue Vorlagen dazunehmen. Was fast gleich schon da ist, bleibt draußen, sonst wird es langsam.
+  // Add new templates. Near duplicates are skipped to keep the detection fast.
   function merge(library, extra) {
     const add = (old, fresh, same) => {
       const known = old.map((t) => [t, unpack(t)]);
@@ -517,7 +511,7 @@ function createVision() {
             ([k, u]) =>
               same(k, t) &&
               similarity(u, f.colour, f.weight) > 0.85 &&
-              // Beide Richtungen: Der eine Umriss darf nicht nur ein Teil des anderen sein
+              // Both directions: one outline must not be only a part of the other
               Math.min(k.total, t.total) > 0.6 * Math.max(k.total, t.total),
           );
         }),
@@ -536,11 +530,11 @@ function createVision() {
     };
   }
 
-  // ---------------------------------------------------------------- 3. Erkennen
+  // ---------------------------------------------------------------- 3. Detection
 
-  // Anteil der Vorlage, der an dieser Stelle passt. step > 1 = grobe, schnelle Vorprüfung.
-  // Diese Funktion läuft viele Millionen Mal, darum ist sie auf Tempo geschrieben: "start" und
-  // t.jump sind direkte Positionen im Zahlenfeld, der Rand des Normbilds fängt alles ab.
+  // Share of the template that matches at this position. step > 1 = coarse and fast preliminary check.
+  // This function runs many million times: "start" and t.jump are direct array positions, and the margin
+  // of the normalized image catches all overflows.
   function scoreAt(t, px, start, step) {
     const { jump, colour, weight } = t;
     let hit = 0,
@@ -559,7 +553,7 @@ function createVision() {
       if (d < SAME) hit += w;
       else if (d < DIFFERENT) hit += (w * (DIFFERENT - d)) / (DIFFERENT - SAME);
     }
-    // Weniger als die Hälfte im Bild: keine Aussage möglich (-1)
+    // Less than half inside the image: no statement possible (-1)
     return seen * step < 0.5 * t.total ? -1 : hit / seen;
   }
   function startOf(x, y, size, du = 0, dv = 0) {
@@ -568,7 +562,7 @@ function createVision() {
   }
   const score = (t, px, x, y, step = 1, du = 0, dv = 0) =>
     scoreAt(t, px, startOf(x, y, t.size, du, dv), step);
-  // Startpositionen für jede Rasterposition und Drehung nur einmal je Größe ausrechnen
+  // Compute the start positions for each grid position and rotation only once per size
   function startTable(size, views) {
     const table = new Int32Array(N * N * views.length);
     for (let x = 0; x <= N - size; x++)
@@ -579,16 +573,16 @@ function createVision() {
     return table;
   }
 
-  // Raster ohne Vorwissen finden. Der grüne Boden hört genau an der Rastergrenze auf. Wir suchen
-  // also nur, wo die Bodenfarbe anfängt und endet. Zoom und Bildausschnitt sind dadurch egal.
-  // Rückgabe: geo wie bei normalise oder null, wenn die Grenzen nicht eindeutig sind.
-  // Manchmal hat die Umgebung dieselbe Farbe wie der Boden. Dann zählt nur glatter Boden, denn die
-  // Wiese außerhalb des Rasters ist mit Grashalmen gezeichnet und deshalb rau.
+  // Find the grid without prior knowledge. The green ground ends exactly at the grid boundary, so the
+  // search looks for the start and end of the ground color, independent of zoom and image section.
+  // Returns geo as in normalise, or null for unclear boundaries. If the surroundings have the same color
+  // as the ground, only smooth ground counts, because the meadow outside the grid is drawn with blades
+  // of grass and is therefore rough.
   const findGrid = (image) => groundEdges(image, false) || groundEdges(image, true);
   function groundEdges({ rgba, width, height }, smoothOnly) {
     const at = (x, y) => 4 * (y * width + x),
       counts = new Map();
-    // Häufigste Farbe in der Bildmitte = Boden
+    // Most frequent color in the middle of the image = ground
     for (let y = height >> 2; y < (3 * height) >> 2; y += 2)
       for (let x = width >> 2; x < (3 * width) >> 2; x += 2) {
         const o = at(x, y),
@@ -600,14 +594,14 @@ function createVision() {
       }
     const top = [...counts.values()].sort((a, b) => b[0] - a[0])[0],
       ground = top.slice(1).map((v) => v / top[0]);
-    // Schräge Achsen: p wächst nur mit x im Raster, q nur mit y. Auf ihnen ist das Raster ein
-    // einfaches Quadrat. 0,75 ist das feste Verhältnis von Kachelhöhe zu Kachelbreite.
+    // Diagonal axes: p grows only with x in the grid, q only with y. The grid is a plain square on
+    // them. 0.75 is the fixed ratio of tile height to tile width.
     const shift = Math.ceil(0.75 * width),
       p = new Float64Array(shift + height),
       q = new Float64Array(shift + height);
     const isGround = (x, y) => colourDistance(rgba, at(x, y), ground, 0) < 16,
       isSmooth = (x, y) => {
-        // links gegen rechts und oben gegen unten, damit keine Seite bevorzugt wird
+        // Alternate between opposite sides, so that no side is preferred
         const green = (u, v) =>
           rgba[at(Math.min(width - 1, Math.max(0, u)), Math.min(height - 1, Math.max(0, v))) + 1];
         return (
@@ -619,7 +613,7 @@ function createVision() {
       p[Math.round(0.75 * x + y)]++;
       q[Math.round(shift - 0.75 * x + y)]++;
     };
-    const block = smoothOnly ? 16 : 2; // Kantenlänge der Bildstücke, über die gemeinsam entschieden wird
+    const block = smoothOnly ? 16 : 2; // edge length of the image blocks that are decided together
     for (let top = 0; top < height; top += block)
       for (let left = 0; left < width; left += block) {
         const hits = [];
@@ -628,7 +622,7 @@ function createVision() {
             if (isGround(x, y) && (!smoothOnly || isSmooth(x, y))) hits.push([x, y]);
         if (hits.length >= (block * block) / 8) hits.forEach(([x, y]) => count(x, y));
       }
-    // Von der Mitte nach außen laufen, bis eine Kachel lang fast kein Boden mehr kommt
+    // Move outwards from the middle until there is hardly any ground for one tile
     const range = (line) => {
       const total = line.reduce((a, b) => a + b, 0),
         gap = Math.round(height / 45);
@@ -655,20 +649,20 @@ function createVision() {
     if (side < height / 3 || Math.abs(sideP - sideQ) > 0.04 * side) return null;
     const dy = side / (2 * N),
       dx = dy / 0.75,
-      // Rastermitte, zurück in normale Bildkoordinaten
+      // Grid center, converted back to normal image coordinates
       cp = (p0 + p1) / 2,
       cq = (q0 + q1) / 2;
     const x = (cp - cq) / 1.5,
       y = (cp + cq) / 2 - N * dy;
-    // Die ganze Basis soll zu sehen sein. Ragt das Raster weit aus dem Bild, war es nicht der Boden.
+    // The whole base should be visible. A grid far outside the image was not the ground.
     const outside = Math.max(N * dx - x, x + N * dx - width, -y, y + 2 * N * dy - height);
     if (outside > 0.1 * height) return null;
     return { x, y, dx, dy };
   }
 
-  // Bei abgeschnittenen Bildrändern bleibt der Abstand der Kacheln messbar.
-  // Kontrast auf beide Diagonalen projizieren und die gemeinsame Periode suchen.
-  // Die absolute Position ist nur eine Schätzung, ein ganzer Kachelversatz ist möglich.
+  // With cut-off image edges, the distance between tiles can still be measured. Project the contrast onto
+  // both diagonals and find the common period. The absolute position is only an estimate, an offset of a
+  // whole tile is possible.
   function periodicGrid({width:w, height:h, rgba}) {
     if (w < 700 || h < 360 || w/h < 1.15 || w/h > 2.8) return null;
     const center = w+h, a = new Float64Array(2*center), b = a.slice();
@@ -701,10 +695,10 @@ function createVision() {
 
   function coverage({width,height}, {x,y,dx,dy}) {
     const edges = [];
-    if (y < 0) edges.push("oben");
-    if (x + N*dx > width) edges.push("rechts");
-    if (y + 2*N*dy > height) edges.push("unten");
-    if (x - N*dx < 0) edges.push("links");
+    if (y < 0) edges.push("top");
+    if (x + N*dx > width) edges.push("right");
+    if (y + 2*N*dy > height) edges.push("bottom");
+    if (x - N*dx < 0) edges.push("left");
     let missing=0;
     for (let i=0;i<N;i++) for (let j=0;j<N;j++) {
       const u=x+(i-j)*dx, v=y+(i+j+1)*dy;
@@ -713,12 +707,12 @@ function createVision() {
     return {edges, missing, small:dx<10};
   }
 
-  // Raster nachziehen. Zoom oder Ausschnitt weichen oft um ein paar Pixel ab. Wir suchen sichere
-  // Treffer auch leicht versetzt und rechnen aus den Versätzen Maßstab und Verschiebung aus.
+  // Adjust the grid. Zoom or image section often differ by a few pixels. Reliable matches are also
+  // searched at slight offsets, which give the scale and the shift.
   function refine(image, geo, library, gallery = false) {
     const objects = library.objects.filter((t) => !t.trap && t.size > 1 && t.weight.length > 600);
     let px = normalise(image, geo, gallery);
-    let wide = false; // Erst nur nah suchen. Passt das Raster schon, ist das nach Sekunden fertig.
+    let wide = false; // Search nearby first. If the grid already fits, this takes only seconds.
     for (let round = 0; round < 6; round++) {
       const shifts = wide ? (gallery ? [-12,-8,-4,0,4,8,12] : [-9,-6,-3,0,3,6,9]) : [0],
         rough = [];
@@ -748,14 +742,14 @@ function createVision() {
         if (best.s > (gallery ? 0.68 : 0.75)) hits.push({ x: r.x, y: r.y, size: r.t.size, ...best });
       }
       if (hits.length < (wide ? 8 : gallery ? 14 : 25)) {
-        // Zu wenig Treffer in der Nähe: einmal in weitem Umkreis suchen
+        // Too few matches nearby: search once within a wide radius
         if (wide || round > 3) return { geo, px, hits: hits.length, ok: false };
         wide = true;
         continue;
       }
       wide = false;
-      // Versatz = Maßstabsfehler * Abstand + Verschiebung. Zwei Treffer legen das fest, wir nehmen
-      // das Paar, dem die meisten anderen zustimmen (RANSAC). Einzelne Fehltreffer stören so nicht.
+      // Offset = scale error * distance + shift. Two matches determine it. The pair supported by most
+      // other matches is used (RANSAC), so single wrong matches do not interfere.
       const points = hits.map((h) => {
         const [u, v] = centre(h.x, h.y, h.size);
         return { u: u - PAD_X - N * TX, v: v - PAD_Y, du: h.du, dv: h.dv };
@@ -798,10 +792,10 @@ function createVision() {
     return { geo, px, hits: 0, ok: false };
   }
 
-  // limits: Höchstzahl je Typ. fixed: schon gesetzte Objekte, sie bleiben unberührt.
-  // Rückgabe: [{key, level, x, y, score, sure}]. sure = false sind Vorschläge zum Prüfen.
-  // Die Kamera dreht die Blickrichtung je Bild um zwei Achtelschritte.
-  // Flaggen zeigen ihr Symbol in allen Ansichten frontal.
+  // limits: maximum number per type. fixed: objects already placed, they stay unchanged.
+  // Returns [{key, level, x, y, score, sure}]. sure = false marks suggestions for review.
+  // The camera rotates the facing direction by two eighths of a turn per image.
+  // Flags show their symbol from the front in all views.
   function readDefense(views, item, model, directions) {
     const spec = model?.[item.key];
     if (!spec || !views.length) return null;
@@ -874,8 +868,8 @@ function createVision() {
   }
 
   function recognise(views, library, palette, limits, fixed = [], progress = () => {}, defense = null, mask = null) {
-    const SURE = 0.7, // darunter nur ein gelber Vorschlag
-      LIKELY = 0.6, // ab hier bekommt ein Gebäude seinen Platz noch vor den Mauern
+    const SURE = 0.7, // below this only a yellow suggestion
+      LIKELY = 0.6, // from here on a building gets its place before the walls
       MAYBE = mask ? 0.45 : 0.5, // additional suggestions only on cleared wall views
       TRAP = 0.8;
     const used = new Uint8Array(N * N),
@@ -901,8 +895,8 @@ function createVision() {
         for (let b = 0; b < size; b++) if (used[x + a + N * (y + b)]) return false;
       return true;
     };
-    // Bewertung über alle Drehungen. In einer kann ein hohes Gebäude davor stehen, darum zählt der
-    // Mittelwert der besseren Hälfte: von vier Bildern die zwei besten.
+    // Score over all rotations. A tall building may cover the object in one of them, so the mean of the
+    // better half counts: the best two of four images.
     const tables = { 1: startTable(1, views) },
       halfOfViews = Math.ceil(views.length / 2);
     for (const t of library.objects) tables[t.size] ??= startTable(t.size, views);
@@ -921,14 +915,13 @@ function createVision() {
       return halfOfViews < 2 || b < 0 ? a : (a + b) / 2;
     };
 
-    // Alle Vorlagen auf alle freien Positionen legen
+    // Compare all templates with all free positions
     const candidates = [];
     library.objects.forEach((t, k) => {
       progress((0.7 * k) / library.objects.length);
-      // Nur für Gigabomben und rote Luftbomben sind schwächere Treffer zuverlässig genug
-      // für die spätere Vorschlagsrunde.
-      // Sehr schwache Fallenmasken passen auch auf den Rand der Karte.
-      // Ohne bessere Alternative des gleichen Typs bleibt die Vorlage nutzbar.
+      // Weaker matches are reliable enough for the later suggestion round only for
+      // Giga Bombs and red Air Bombs. Very weak trap masks also match the edge of the map.
+      // Without a better alternative of the same type, the template remains usable.
       if (t.trap && t.total < 60 * 255 && library.objects.some(
         (other) => other.key === t.key && other.level === t.level && other.total >= 60 * 255
       )) return;
@@ -936,7 +929,7 @@ function createVision() {
         (t.key === "Air Bomb" || t.key === "Giga Bomb") ? 0.69 : TRAP;
       for (let x = 0; x <= N - t.size; x++)
         for (let y = 0; y <= N - t.size; y++) {
-          // Erst sehr grob, dann grob, dann genau: Fast alle Positionen scheiden sofort aus
+          // Very coarse, then coarse, then exact: almost all positions are ruled out immediately
           if (
             !isFree(x, y, t.size) ||
             rate(t, x, y, 37) < minimum - 0.25 ||
@@ -948,7 +941,7 @@ function createVision() {
         }
     });
     candidates.sort((a, b) => b.s - a.s);
-    // Der beste Treffer bekommt seinen Platz zuerst, Überschneidungen fallen weg
+    // The best match gets its place first, overlapping ones are dropped
     const place = (accept) => {
       for (const { t, x, y, s } of candidates) {
         if (!accept(t, s) || (count[t.key] || 0) >= (limits[t.key] ?? 0) || !isFree(x, y, t.size))
@@ -959,7 +952,7 @@ function createVision() {
         found.push(item);
       }
     };
-    // Für Flaggen ist das Symbol zuverlässiger als das Fundament.
+    // For flags, the symbol is more reliable than the foundation.
     if (defense?.model?.EmptyHeroFlag && views.length >= 2 &&
         (count.EmptyHeroFlag || 0) < limits.EmptyHeroFlag) {
       const flags = [];
@@ -978,10 +971,9 @@ function createVision() {
       }
     }
     place((t, s) => !t.trap && s >= LIKELY);
-    // Fallen vor den Mauern, sonst schnappen ihnen die Mauern das Feld weg. Sie sind klein und
-    // leicht zu verwechseln, deshalb gilt für sie die strengere Grenze TRAP.
-    // Fehlende Fallen ergänzen und falsche Vorlagentreffer herausfiltern.
-    // Ein niedriger Stimmenanteil rechtfertigt höchstens einen Vorschlag.
+    // Traps come before walls, which would otherwise take their tile. They are small and easily
+    // confused, so the stricter limit TRAP applies. Missing traps are added and wrong template
+    // matches filtered out. A low share of votes justifies at most a suggestion.
     const single = views.length === 1 && !mask && library.forest?.length >= 3;
     const trained = (views.length === 4 || single) && library.forest?.length >= 3;
     const wallVotes = new Float32Array(N*N);
@@ -1024,7 +1016,7 @@ function createVision() {
     } else place((t, s) => t.trap && s >= TRAP);
 
 
-    // Mauern: Passt das Feld besser zu "Mauer" oder zu "keine Mauer"?
+    // Walls: does the tile match "wall" or "no wall" better?
     const margin = new Float32Array(N * N).fill(-9),
       level = new Uint8Array(N * N);
     for (let x = 0; x < N; x++) {
@@ -1057,11 +1049,11 @@ function createVision() {
             best = Math.min(best, distance(sample, ref, best));
           return Math.sqrt(best / sample.length);
         }).sort((a, b) => a - b);
-        // Zwei unabhängige Ansichten müssen zur Mauer passen.
+        // Two independent views must match a wall.
         if (errors[1] < 15) margin[i] = Math.max(margin[i], 0.25 - errors[1] / 120);
       }
     }
-    // Mauern stehen selten allein: Nachbarn mit Mauer geben einen kleinen Bonus
+    // Walls rarely stand alone, so neighboring walls give a small bonus
     const walls = [];
     for (let x = 0; x < N; x++)
       for (let y = 0; y < N; y++) {
@@ -1071,7 +1063,7 @@ function createVision() {
             x + a >= 0 && y + b >= 0 && x + a < N && y + b < N && margin[x + a + N * (y + b)] > -0.02,
         ).length;
         const s = margin[x + N * y] + 0.06 * (Math.min(neighbours, 2) - 1);
-        // Darunter ist es fast immer nur Wiese (gemessen an drei Basen)
+        // Below this it is almost always meadow (measured on three bases)
         const v = wallVotes[x + N*y];
         if (mask) {
           const evidence = mask[x+N*y];
@@ -1095,15 +1087,15 @@ function createVision() {
       block(w, 1);
       found.push(w);
     }
-    // Was jetzt noch passt, ist unsicher und wird nur vorgeschlagen
+    // Remaining matches are uncertain and only suggested
     place((t) => !t.trap);
     if (!trained || single) place((t) => t.trap);
     return found;
   }
 
-  // ---------------------------------------------------------------- Speichern
+  // ---------------------------------------------------------------- Storage
 
-  // Zahlenlisten als Text (base64), damit die Datei klein bleibt
+  // Number lists as base64 text keep the file small
   const toText = (array) => {
     const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
     let s = "";
@@ -1130,7 +1122,7 @@ function createVision() {
   };
   const open = (saved) => {
     if (saved?.format !== "coc-ai-templates" || saved.version !== 1)
-      throw Error("Keine gültigen Vorlagen.");
+      throw Error("No valid templates.");
     const full = (t) =>
       prepare({
         ...t,

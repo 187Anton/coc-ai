@@ -19,7 +19,7 @@ TOKEN = re.compile(r"TH19:(?:HV|WB):[A-Za-z0-9_-]{32}")
 
 def fetch(path, limit, host="clash-bases.com"):
     if host not in ("clash-bases.com", GALLERY) or not path.startswith("/"):
-        raise ValueError("Quelle nicht unterstützt.")
+        raise ValueError("Unsupported source.")
     try:
         proc = subprocess.run(
             ["curl", "-q", "--fail", "--silent", "--max-time", "12", "--max-filesize",
@@ -27,9 +27,9 @@ def fetch(path, limit, host="clash-bases.com"):
             capture_output=True, timeout=15, check=True,
         )
     except (OSError, subprocess.SubprocessError) as exc:
-        raise ValueError("Abruf fehlgeschlagen. Link, Netzwerk und curl prüfen.") from exc
+        raise ValueError("Request failed. Check the link, the network and curl.") from exc
     if proc.stdout[-3:] != b"200" or len(proc.stdout) > limit + 3:
-        raise ValueError("Die Seite oder das Bild ist nicht direkt verfügbar.")
+        raise ValueError("The page or image is not directly available.")
     return proc.stdout[:-3]
 
 
@@ -40,22 +40,22 @@ def identifier(url):
     if (parsed.scheme != "https" or parsed.netloc.lower() != GAME or
             not re.fullmatch(r"/?(?:[a-zA-Z]{2}(?:[-_][a-zA-Z]{2})?/?)?", parsed.path)
             or args.get("action") != ["OpenLayout"] or len(ids) != 1):
-        raise ValueError("Bitte einen vollständigen Supercell-OpenLayout-Link einfügen.")
+        raise ValueError("Enter a complete Supercell OpenLayout link.")
     if not TOKEN.fullmatch(ids[0]):
-        raise ValueError("Nur vollständige RH19-Links für Heimatdorf oder Kriegsbasis werden unterstützt.")
+        raise ValueError("Only complete TH19 links for a home village or war base are supported.")
     return ids[0]
 
 
 def describe(path):
     match = PLAN.fullmatch(path)
     if not match:
-        raise ValueError("Einzelne RH19-Basisseite erwartet.")
+        raise ValueError("Expected a single TH19 base page.")
     page = html.unescape(fetch(path, 2_000_000, GALLERY).decode("utf-8", "replace"))
     links = set(re.findall(r"""href\s*=\s*["'](https://link\.clashofclans\.com/[^"']*OpenLayout[^"']*)["']""", page))
     kind, number = match.groups()
     picture = f"/pics/th19_plans/{kind}/original/th19_{kind}_{number}.jpg"
     if len(links) != 1 or picture not in page:
-        raise ValueError("Kein eindeutig zugeordnetes Originalbild mit Spiellink.")
+        raise ValueError("No unambiguous original image with a game link.")
     return identifier(links.pop()), picture
 
 
@@ -109,9 +109,9 @@ def lookup(url):
         # before fetching its picture. A gallery may reuse a page for another ID.
         actual, picture = describe(path)
         if actual != token:
-            raise ValueError("Katalogeintrag veraltet. Kein Bild übernommen.")
+            raise ValueError("Outdated catalog entry. No image was loaded.")
     data = fetch(picture, 8_000_000, GALLERY)
     if not data.startswith(b"\xff\xd8\xff"):
-        raise ValueError("Das Originalbild lässt sich nicht lesen.")
+        raise ValueError("The original image cannot be read.")
     return {"layoutId": token, "source": "https://" + GALLERY + path,
             "id": Path(path).stem, "images": ["data:image/jpeg;base64," + base64.b64encode(data).decode()]}

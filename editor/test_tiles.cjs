@@ -1,5 +1,5 @@
-// Aus dem Projektordner mit node editor/test_tiles.cjs ausführen.
-// Optionaler Integrationstest mit den lokalen Base11-Aufnahmen und ffmpeg.
+// Run from the project folder with node editor/test_tiles.cjs.
+// Optional integration test with the local Base11 captures and ffmpeg.
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -18,7 +18,7 @@ const combined = vision.merge({ ...empty, forest }, { ...empty, forest: [forest[
 assert.equal(combined.forest.length, 8);
 assert.deepEqual(vision.open(JSON.parse(JSON.stringify(vision.save(combined)))), combined);
 assert.equal(vision.trainTiles([], [], {}), null);
-console.log("Startmodell, alte Vorlagen, Zusammenführen und Speichern geprüft.");
+console.log("Checked initial model, old templates, merging and saving.");
 if (!process.argv.includes("--base11")) process.exit(0);
 const root = path.dirname(__dirname);
 const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
@@ -49,5 +49,5 @@ for (const model of [[], forest]) {
   const missed = [...expected].filter((k) => !actual.has(k)).length;
   const wrong = [...actual].filter((k) => !expected.has(k)).length;
   console.log({trainingBases:model.length, missed, wrong});
-  if (model.length) assert(missed + wrong <= 10, "Base11 prüfen");
+  if (model.length) assert(missed + wrong <= 10, "check Base11");
 }

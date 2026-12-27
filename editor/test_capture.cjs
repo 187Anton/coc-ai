@@ -19,7 +19,7 @@ const page=fs.readFileSync(require("node:path").join(__dirname,"index.html"),"ut
 const handler=page.slice(page.indexOf("    function showView("),page.indexOf("    function frameCheck("));
 const angle = {value:"1"};
 const ctx = {guessing:true,proposals:Array(5).fill({key:"Wall"}),active:0,
-  views:[{n:0},{n:1}],$:()=>angle,clearMatches(){throw Error("Vorschläge gelöscht");},
+  views:[{n:0},{n:1}],$:()=>angle,clearMatches(){throw Error("Suggestions cleared");},
   framePoints(){},warp(){},status(){},draw(){}};
 require("node:vm").runInNewContext(handler,ctx);
 angle.onchange();

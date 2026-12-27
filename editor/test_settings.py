@@ -32,22 +32,22 @@ class SettingsTest(unittest.TestCase):
                     page.click(button)
                 return json.loads(download.value.path().read_bytes())
 
-            # Unveraendert gespeichert kommt genau dieselbe Basis heraus
+            # Saving without changes returns exactly the same base
             self.assertEqual(save("#base"), original)
-            # Alle X-Boegen auf einmal, danach zuruecknehmen
-            row("Alle: X-Bogen").locator("select").select_option("ground")
+            # Set all X-Bows at once, then undo
+            row("All: X-Bow").locator("select").select_option("ground")
             self.assertEqual(list(save("#base")["defense"]["positions"].values()).count("ground"), 4)
             page.click("#undo")
             self.assertEqual(save("#base"), original)
-            # Die Clanburg nimmt nicht mehr als 60 Plaetze an
+            # The clan castle holds at most 60 housing spaces
             page.select_option("#troop", "Dragon")
             page.click("#addtroop")
-            self.assertIn("passt nicht", page.inner_text("#msg"))
+            self.assertIn("does not fit", page.inner_text("#msg"))
             self.assertEqual(save("#base"), original)
-            # Pfeile drehen sich mit der Ansicht, die gespeicherte Richtung bleibt gleich
+            # The arrows rotate with the view, the stored direction stays the same
             page.click("#left")
             self.assertEqual(save("#base"), original)
-            # Nur Layout: keine Einstellungen in der Datei fuer den Playground
+            # Layout only: no settings in the file for the Playground
             self.assertEqual(save("#export"), original["layout"])
             self.assertEqual(errors, [])
             browser.close()

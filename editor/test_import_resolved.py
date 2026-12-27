@@ -22,8 +22,8 @@ class ImportTest(unittest.TestCase):
     def test_import_lookup_repeat_and_conflict(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(ingest.layouts, "PRIVATE", Path(tmp)), \
                 patch.object(ingest.layouts, "ENGINE", Path(tmp)/"absent"), patch.object(ingest.layouts, "fetch") as fetch:
-            self.assertEqual(ingest.install(self.base, self.table)[0], "hinzugefügt")
-            self.assertEqual(ingest.install(self.base, self.table)[0], "bekannt")
+            self.assertEqual(ingest.install(self.base, self.table)[0], "added")
+            self.assertEqual(ingest.install(self.base, self.table)[0], "known")
             self.base["village"]["layout"]["objects"][0]["x"] = 4
             with self.assertRaises(ValueError):
                 ingest.install(self.base, self.table)

@@ -28,4 +28,4 @@ for (const [key, spec] of Object.entries(model)) {
       assert.equal(vision.readDefense(shots,item,model,directions)?.value,name);
   }
 }
-console.log("Flaggen, Richtungen und leere Ausschnitte geprüft.");
+console.log("Checked flags, directions and empty sections.");

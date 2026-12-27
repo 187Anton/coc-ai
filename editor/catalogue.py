@@ -1,4 +1,4 @@
-"""Refresh the embedded RH19 palette from the prepared sibling checkout."""
+"""Refresh the embedded TH19 palette from the prepared sibling checkout."""
 import json
 import sys
 from pathlib import Path

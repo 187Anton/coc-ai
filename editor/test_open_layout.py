@@ -61,7 +61,7 @@ class OpenLayoutTest(unittest.TestCase):
     @patch.object(ol, "fetch")
     def test_changed_page_rejected(self, fetch):
         fetch.return_value = self.page.replace(b'Z"', b'X"')
-        with self.assertRaisesRegex(ValueError, "veraltet"):
+        with self.assertRaisesRegex(ValueError, "Outdated"):
             import_base(self.url)
         fetch.assert_called_once_with(self.path, 2_000_000, ol.GALLERY)
 

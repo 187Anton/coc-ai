@@ -16,7 +16,7 @@ def main():
         rf"<loc>https://{re.escape(GALLERY)}(/plans/th_19/[^<]+)</loc>", site)
         if PLAN.fullmatch(path)))
     if not 1 <= len(paths) <= 500:
-        raise SystemExit("Unerwartete Größe der Seitenliste. Bisheriger Index bleibt erhalten.")
+        raise SystemExit("Unexpected number of pages. The existing index is kept.")
     entries = {}
     failed = 0
     for path in paths:
@@ -28,14 +28,14 @@ def main():
             failed += 1
             print(path, exc, flush=True)
             if failed >= 5:
-                raise SystemExit("Zu viele Fehler. Bisheriger Index bleibt erhalten.")
+                raise SystemExit("Too many errors. The existing index is kept.")
     if not entries:
-        raise SystemExit("Keine passenden Links gefunden.")
+        raise SystemExit("No matching links found.")
     INDEX.parent.mkdir(parents=True, exist_ok=True)
     tmp = INDEX.with_suffix(".tmp")
     tmp.write_text(json.dumps(entries, indent=2, sort_keys=True) + "\n")
     tmp.replace(INDEX)
-    print(f"{len(entries)} unterschiedliche Links aus {len(paths)} RH19-Seiten. {failed} Fehler.")
+    print(f"{len(entries)} different links from {len(paths)} TH19 pages. {failed} errors.")
 
 
 if __name__ == "__main__":

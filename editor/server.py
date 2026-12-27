@@ -29,7 +29,7 @@ def import_base(url):
     if parsed.hostname in (GAME, GALLERY):
         return lookup(url)
     if parsed.scheme != "https" or parsed.netloc.lower() not in (HOST, "www." + HOST):
-        raise ValueError("Bitte einen OpenLayout-Link oder eine unterstützte RH19-Seite einfügen.")
+        raise ValueError("Enter an OpenLayout link or a supported TH19 page.")
     page, direct = PAGE.fullmatch(parsed.path), IMAGE.fullmatch(parsed.path)
     if page:
         ident = page[1]
@@ -38,12 +38,12 @@ def import_base(url):
         pattern = rf"/uploads/bases/th19/base_{ident}_([0-9]{{1,2}})\.(?:webp|jpg)"
         indices = sorted(set(re.findall(pattern, html)), key=int)[:2]
         if not indices or indices[0] != "0":
-            raise ValueError("Keine passenden RH19-Bilder gefunden. Bitte den direkten Bildlink versuchen.")
+            raise ValueError("No matching TH19 images found. Try the direct image link.")
     elif direct:
         ident, index = direct.groups()
         indices = [index]
     else:
-        raise ValueError("Bitte eine einzelne RH19-Basisseite oder deren Bildlink einfügen.")
+        raise ValueError("Enter a single TH19 base page or its image link.")
     images = []
     for index in indices:
         for ext, mime in (("webp", "webp"), ("jpg", "jpeg")):
@@ -57,7 +57,7 @@ def import_base(url):
                 images.append("data:image/" + mime + ";base64," + base64.b64encode(data).decode())
                 break
         if not images:
-            raise ValueError("Kein lesbares Hauptbild. Bitte ein Bild manuell laden.")
+            raise ValueError("No readable main image. Load an image manually.")
     return {"id": ident, "images": images, "source": "https://" + HOST + parsed.path}
 
 
@@ -103,7 +103,7 @@ class Editor(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 2048:
-                raise ValueError("Ungültige Linklänge.")
+                raise ValueError("Invalid link length.")
             result = import_base(self.rfile.read(length).decode())
         except ValueError as exc:
             self.send_data(400, json.dumps({"error": str(exc)}).encode(), "application/json")
@@ -118,7 +118,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with ThreadingHTTPServer(("127.0.0.1", args.port), Editor) as server:
         url = f"http://127.0.0.1:{server.server_port}/editor/"
-        print("Layout-Editor", url, flush=True)
+        print("Layout Editor", url, flush=True)
         if args.open:
             webbrowser.open(url)
         try:

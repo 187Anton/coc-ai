@@ -3,7 +3,7 @@
 // The app sends only an ID and user-selected PNGs. Never accept a remote image
 // URL or trust geometry supplied by a capture file.
 function parseCapture(data) {
-  const fail = () => { throw Error("Ungültiges RH19-Paket. Bitte erneut aus Layout Bridge exportieren."); };
+  const fail = () => { throw Error("Invalid TH19 package. Export it again from Layout Bridge."); };
   if (data?.format !== "coc-ai-capture" || data.version !== 1 ||
       typeof data.layoutId !== "string" || !/^TH19:(HV|WB):[A-Za-z0-9_-]{32}$/.test(data.layoutId) ||
       !Array.isArray(data.frames) || data.frames.length > 4) fail();
@@ -27,7 +27,7 @@ if (typeof module !== "undefined") module.exports = parseCapture;
 
 if (typeof document !== 'undefined') (() => {
   const hint = $("webstatus"), button = $("getbase"), input = $("baseurl");
-  const needsServer = "Für Links Layout-Editor.command starten. Bilder kannst du hier auch direkt einfügen.";
+  const needsServer = "Start Layout-Editor.command to use links. Images can also be pasted here directly.";
   if (location.protocol === "file:") hint.textContent = needsServer;
   hint.defaultHint = hint.textContent;
   let waiting = null;
@@ -41,14 +41,14 @@ if (typeof document !== 'undefined') (() => {
   if (location.protocol !== "file:") fetch("/catalog").then(response => response.json()).then(index => {
     const rows = Object.entries(index);
     if (!rows.length) return;
-    const titles = {war:"Krieg", defence:"Verteidigung", farm:"Farm", troll:"Troll"};
-    picker.add(new Option("Katalog (" + rows.length + ")", ""));
-    for (const [id,path] of rows.sort((a,b) => a[1].localeCompare(b[1], "de", {numeric:true}))) {
+    const titles = {war:"War", defence:"Defense", farm:"Farm", troll:"Troll"};
+    picker.add(new Option("Catalog (" + rows.length + ")", ""));
+    for (const [id,path] of rows.sort((a,b) => a[1].localeCompare(b[1], "en", {numeric:true}))) {
       const [,category,number] = path.match(/([a-z]+)_(\d+)\.html$/);
       picker.add(new Option(titles[category] + " " + number, id));
     }
     picker.hidden = false;
-  }).catch(() => { /* Bild- und Linkimport bleiben unabhängig vom Katalog verfügbar. */ });
+  }).catch(() => { /* Image and link import work without the catalog. */ });
   picker.onchange = () => {
     reset();
     if (picker.value) input.value = "https://link.clashofclans.com/en?action=OpenLayout&id=" + encodeURIComponent(picker.value);
@@ -56,10 +56,10 @@ if (typeof document !== 'undefined') (() => {
   window.resetPendingLink = reset;
 
   async function start(img, source = {}) {
-    if (busy) throw Error("Die Erkennung läuft noch. Bitte kurz warten.");
+    if (busy) throw Error("The detection is still running. Wait a moment.");
     const empty = {format: FORMAT, kind: "home", version: 1, boards: [{id:"home", items:[]}]};
-    if (!await load(empty, source.id ? "RH19-" + source.id : "RH19")) {
-      hint.textContent = "Import abgebrochen. Der bisherige Entwurf bleibt geöffnet.";
+    if (!await load(empty, source.id ? "TH19-" + source.id : "TH19")) {
+      hint.textContent = "Import canceled. The current draft stays open.";
       return;
     }
     layoutId = source.layoutId || null;
@@ -81,9 +81,9 @@ if (typeof document !== 'undefined') (() => {
       showView(0);
     }
     checkPicture();
-    hint.textContent = "Bild geladen. " + (calibrating
-      ? "Kein eindeutiges Raster. Vier sichtbare Ecken setzen oder ein vollständigeres Bild laden."
-      : !library ? "Für die Erkennung fehlt drafts/vorlagen.js." : "Bitte das Raster prüfen.");
+    hint.textContent = "Image loaded. " + (calibrating
+      ? "No clear grid. Set four visible corners or load a more complete image."
+      : !library ? "The detection requires drafts/vorlagen.js." : "Check the grid.");
     if (!calibrating && library && typeof createVision === "function")
       await $("detect").onclick();
   }
@@ -92,11 +92,11 @@ if (typeof document !== 'undefined') (() => {
     if (button.disabled || busy) return;
     picker.disabled = button.disabled = true;
     input.readOnly = true;
-    hint.textContent = "Quelle prüfen …";
+    hint.textContent = "Checking source …";
     try {
       await task();
     } catch (error) {
-      hint.textContent = error.message || "Das Bild konnte nicht geladen werden.";
+      hint.textContent = error.message || "The image could not be loaded.";
     } finally {
       picker.disabled = button.disabled = false;
       input.readOnly = false;
@@ -116,18 +116,18 @@ if (typeof document !== 'undefined') (() => {
       if (data.missing) {
         waiting = data.layoutId;
         showGame(waiting);
-        hint.textContent = "Diese ID fehlt im lokalen Katalog. In Clash öffnen und ein Bild mit ⌘V oder Strg+V einfügen. Der aktuelle Entwurf bleibt bis dahin erhalten.";
+        hint.textContent = "This ID is not in the local catalog. Open it in Clash and paste a screenshot with ⌘V or Ctrl+V. The current draft is kept until then.";
         return;
       }
       if (data.record) {
-        if (!await load(data.record, "RH19-" + data.layoutId.slice(-8))) {
-          hint.textContent = "Import abgebrochen.";
+        if (!await load(data.record, "TH19-" + data.layoutId.slice(-8))) {
+          hint.textContent = "Import canceled.";
           return;
         }
         layoutId = data.layoutId;
         showGame(layoutId);
-        hint.textContent = "Exakter ID-Treffer im lokalen JSON-Bestand. " + items.length +
-          " Positionen übernommen. Fehlende Level auf Maximum gesetzt. Einstellungen prüfen.";
+        hint.textContent = "Exact ID match in the local JSON files. Loaded " + items.length +
+          " positions. Missing levels were set to the maximum. Check the settings.";
         return;
       }
       const [main, second] = await Promise.all(data.images.map(image));
@@ -136,7 +136,7 @@ if (typeof document !== 'undefined') (() => {
   };
 
   window.importCapture = async capture => {
-    if (button.disabled || busy) throw Error("Bitte das Ende der Erkennung abwarten.");
+    if (button.disabled || busy) throw Error("Wait for the detection to finish.");
     const {url, id, frames} = capture;
     if (!frames.length) {
       input.value = url;
@@ -152,7 +152,7 @@ if (typeof document !== 'undefined') (() => {
         let geo = gridOf(img);
         if (!geo && frames.length > 1) {
           geo = estimatedGrid(img);
-          if (!geo) throw Error("Raster bei " + n*90 + "° fehlt. Diese Ansicht ersetzen oder einzeln importieren.");
+          if (!geo) throw Error("No grid found at " + n*90 + "°. Replace this view or import it separately.");
           estimated = true;
         }
         shots.push({n,img,geo});
@@ -167,7 +167,7 @@ if (typeof document !== 'undefined') (() => {
     if (!file || event.clipboardData.getData("text/plain")) return;
     event.preventDefault();
     const id = waiting;
-    if (id && !confirm("Dieses Bild dem zuletzt gesuchten OpenLayout-Link zuordnen?")) return;
+    if (id && !confirm("Assign this image to the OpenLayout link searched last?")) return;
     run(async () => {
       const src = await new Promise((resolve, reject) => {
         const reader = new FileReader();

@@ -1,4 +1,4 @@
-"""Install offline RH19 resolver records for OpenLayout lookup. Never import captures as coordinates."""
+"""Install offline TH19 resolver records for OpenLayout lookup. Never import captures as coordinates."""
 import argparse
 import json
 from pathlib import Path
@@ -23,7 +23,7 @@ def validate(doc, objects):
         if (doc["resolution"]["status"] != "resolved" or not layouts.TOKEN.fullmatch(token)
                 or village["village_type"] != "home" or village["town_hall_level"] != 19
                 or not isinstance(placements, list) or not 1 <= len(placements) <= 44*44):
-            raise ValueError("Keine aufgelöste RH19-Heimatbasis")
+            raise ValueError("Not a resolved TH19 home village")
         used, halls = set(), 0
         for item in placements:
             spec = objects[item["data"]["global_id"]]
@@ -31,21 +31,21 @@ def validate(doc, objects):
             level = item.get("level")
             if type(x) is not int or type(y) is not int or (
                     level is not None and (type(level) is not int or not 1 <= level <= spec["level"])):
-                raise ValueError("Ungültige Koordinaten oder Stufe")
+                raise ValueError("Invalid coordinates or level")
             if spec["group"] == "hall":
                 halls += 1
                 if level not in (None, 19):
-                    raise ValueError("Falsche Rathausstufe")
+                    raise ValueError("Wrong town hall level")
             for u in range(x, x+spec["w"]):
                 for v in range(y, y+spec["h"]):
                     if not (3 <= u < 47 and 3 <= v < 47) or (u, v) in used:
-                        raise ValueError("Überlappung oder Position außerhalb des Spielfelds")
+                        raise ValueError("Overlap or position outside the map")
                     used.add((u, v))
         if halls != 1:
-            raise ValueError("Genau ein Rathaus erwartet")
+            raise ValueError("Expected exactly one town hall")
         return token, len(placements)
     except (TypeError, KeyError, AttributeError) as exc:
-        raise ValueError("Unbekanntes Format oder unbekannte Objekt-ID") from exc
+        raise ValueError("Unknown format or object ID") from exc
 
 
 def install(doc, objects):
@@ -53,19 +53,19 @@ def install(doc, objects):
     previous = layouts.resolved(token)
     if previous:
         if previous["village"] != doc["village"]:
-            raise ValueError("Abweichende Daten zur selben ID. Vorhandene Datei bleibt erhalten")
-        return "bekannt", count
+            raise ValueError("Different data for the same ID. The existing file is kept")
+        return "known", count
     # Keep only data needed by the editor. No source account or session metadata.
     record = dict(input=dict(normalized_identifier=token, action="OpenLayout"),
                   resolution=dict(status="resolved"), village=doc["village"])
     data = json.dumps(record, allow_nan=False, separators=(",", ":")).encode()
     if len(data) > 4_000_000:
-        raise ValueError("Datensatz zu groß")
+        raise ValueError("Record too large")
     layouts.PRIVATE.mkdir(exist_ok=True, parents=True)
     file = layouts.PRIVATE / (token.encode().hex() + ".json")
     with file.open("xb") as stream:
         stream.write(data)
-    return "hinzugefügt", count
+    return "added", count
 
 
 def main():
@@ -78,7 +78,7 @@ def main():
         for path in sorted(source.glob("*.json")) if source.is_dir() else [source]:
             try:
                 if path.stat().st_size > 100_000_000:
-                    raise ValueError("Datei zu groß")
+                    raise ValueError("File too large")
                 doc = json.loads(path.read_bytes())
             except (ValueError, OSError) as exc:
                 print(path.name, exc)
@@ -88,11 +88,11 @@ def main():
                 total += 1
                 try:
                     status, count = install(entry, table)
-                    print(path.name, n, status, count, "Objekte", "" if count == 500 else "– Bestand prüfen")
+                    print(path.name, n, status, count, "objects", "" if count == 500 else "- check the counts")
                 except (ValueError, OSError) as exc:
                     print(path.name, n, exc)
                     failed += 1
-    print(f"{total} Einträge geprüft. {failed} Fehler.")
+    print(f"Checked {total} entries. {failed} errors.")
     return int(bool(failed or not total))
 
 
