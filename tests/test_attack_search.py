@@ -8,6 +8,7 @@ import json
 from unittest.mock import patch
 
 from support import fixture
+import multi3
 import attack_search as search
 import strength_probe as strength
 from lalo_tactics import Layout, WARDEN, SQUAD
@@ -18,7 +19,7 @@ class SearchTests(unittest.TestCase):
         env, _ = fixture('Base07')
         layout = Layout(env, diagnostic_full=True)
         args = SimpleNamespace(seed=301, batch=1)
-        p = search.m.candidates('itzu', len(layout.openings), args, 0, [])[0][1]
+        p = multi3.candidates('itzu', len(layout.openings), args, 0, [])[0][1]
         row = strength.fight(env, layout, 301, dict(p, entry_slot=3, **search.FORMATIONS[2]))
         self.assertEqual(row['entry'], layout.edges[3])
         moves = row['moves']
@@ -33,7 +34,7 @@ class SearchTests(unittest.TestCase):
         env, _ = fixture('Base07')
         layout = Layout(env, diagnostic_full=True)
         args = SimpleNamespace(seed=301, batch=1)
-        p = search.m.candidates('itzu', len(layout.openings), args, 0, [])[0][1]
+        p = multi3.candidates('itzu', len(layout.openings), args, 0, [])[0][1]
         for gap in (.55, 1.1):
             row = strength.fight(env, layout, 301, dict(p, entry_slot=3, burst=8, wave_gap=gap))
             moves = row['moves']
@@ -49,7 +50,7 @@ class SearchTests(unittest.TestCase):
         env, _ = fixture('Base07')
         layout = Layout(env, diagnostic_full=True)
         args = SimpleNamespace(seed=301, batch=1)
-        p = search.m.candidates('selinho', len(layout.openings), args, 0, [])[0][1]
+        p = multi3.candidates('selinho', len(layout.openings), args, 0, [])[0][1]
         p = dict(p, quake_time=5.5, queen_time=3., aim=4.)
         probe = strength.opening_probe(env, layout, p)
         row = strength.fight(env, layout, 501, p)
@@ -65,7 +66,7 @@ class SearchTests(unittest.TestCase):
         env.full_horizon = True
         layout = Layout(env, diagnostic_full=True)
         args = SimpleNamespace(seed=301, batch=1)
-        p = search.m.candidates('selinho', len(layout.openings), args, 0, [])[0][1]
+        p = multi3.candidates('selinho', len(layout.openings), args, 0, [])[0][1]
         p = dict(p, queen_fire_delay=4., queen_time=5., delay=8.)
         probe = strength.opening_probe(env, layout, p)
         row = strength.fight(env, layout, 501, p)
@@ -89,7 +90,7 @@ class SearchTests(unittest.TestCase):
             return layout
         with (tempfile.TemporaryDirectory() as temp, redirect_stdout(StringIO()),
               patch.object(search, 'Layout', small_layout),
-              patch.object(search.m.LaloEnv, '_nothing_left', side_effect=AssertionError('early stop in full horizon'))):
+              patch.object(multi3.LaloEnv, '_nothing_left', side_effect=AssertionError('early stop in full horizon'))):
             args = SimpleNamespace(out=Path(temp), seed=301, batch=1, entry_elites=1,
                                    formation_elites=1, refine=2, full_horizon=True)
             result = search.search(env.engine, 'Base07', args)

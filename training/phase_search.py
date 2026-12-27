@@ -9,7 +9,8 @@ import random
 from statistics import mean
 from time import perf_counter as clock
 
-import replay_search as r
+import multi3
+import replay_search
 from engine_probe import digest, revision, ENGINE_DIR
 from lalo_env import MAP_SIZE, PLACE_TICKS, WAIT_TICKS
 from base_map import center
@@ -22,7 +23,9 @@ OPERATORS = ('position', 'timing', 'target')
 
 def effective(actions, cards):
     """Timed native intent, independent of wait chunks and ignored cells."""
-    return tuple((t, c, 0 if cards[c]['kind'] == 'hero_ability' else p) for _, t, c, p in r.orders(actions, cards))
+    return tuple(
+        (t, c, 0 if cards[c]['kind'] == 'hero_ability' else p) for _, t, c, p in replay_search.orders(actions, cards)
+    )
 
 
 def compile_actions(commands):
@@ -112,9 +115,9 @@ def mutate(env, parent, rng, phase, operator, count):
                     targets = [center(b) for b in env.buildings if b['name'] != 'Hidden Tesla']
                 if not targets:
                     return None
-                cell = r.nearest_to_point(env, c, rng.choice(targets))
+                cell = replay_search.nearest_to_point(env, c, rng.choice(targets))
             else:
-                cell = r.nearest_allowed(
+                cell = replay_search.nearest_allowed(
                     env, c, (p % MAP_SIZE + rng.randint(-6, 6), p // MAP_SIZE + rng.randint(-6, 6))
                 )
             replacement = (t, c, cell)
@@ -150,7 +153,7 @@ def changes(parent, candidate, cards):
 
 def metrics(trials, archive, counts, elapsed, budget, roots):
     valid = [x for x in trials if x['valid']]
-    best = max(archive, key=r.finish_rank)
+    best = max(archive, key=replay_search.finish_rank)
     return dict(
         budget=budget,
         simulations=len(trials),
@@ -166,11 +169,13 @@ def metrics(trials, archive, counts, elapsed, budget, roots):
         best=[best['stars'], best['destruction']],
         best_seed=best['seed'],
         triple_roots=sorted({x['root_seed'] for x in archive if x['stars'] == 3}),
-        families=len({r.root_family(x) for x in archive}),
-        triple_families=len({r.root_family(x) for x in archive if x['stars'] == 3}),
+        families=len({replay_search.root_family(x) for x in archive}),
+        triple_families=len({replay_search.root_family(x) for x in archive if x['stars'] == 3}),
         best_by_root={
             str(root['root_seed']): list(
-                r.finish_rank(max((x for x in archive if x['root_seed'] == root['root_seed']), key=r.finish_rank))[:2]
+                replay_search.finish_rank(
+                    max((x for x in archive if x['root_seed'] == root['root_seed']), key=replay_search.finish_rank)
+                )[:2]
             )
             for root in roots
         },
@@ -186,7 +191,7 @@ def metrics(trials, archive, counts, elapsed, budget, roots):
 
 def run_arm(env, roots, arm, args, folder, setup_hash):
     folder.mkdir()
-    r.m.write_json(folder / 'parents.json', roots)
+    multi3.write_json(folder / 'parents.json', roots)
     rng = random.Random(args.seed)
     archive, trials, counts = list(roots), [], Counter()
     seen = {effective(x['actions'], env.cards) for x in roots}
@@ -199,22 +204,24 @@ def run_arm(env, roots, arm, args, folder, setup_hash):
             # its original balanced global elite selection.
             root = roots[n % len(roots)]['root_seed']
             if arm == 'legacy':
-                elite = sorted(archive, key=r.finish_rank, reverse=True)[: len(roots)]
+                elite = sorted(archive, key=replay_search.finish_rank, reverse=True)[: len(roots)]
                 parent = elite[n % len(elite)]
                 if n % 2 == 0:
                     root = roots[(n // 2) % len(roots)]['root_seed']
-                    members = sorted((x for x in archive if x['root_seed'] == root), key=r.finish_rank, reverse=True)[
-                        :2
-                    ]
+                    members = sorted(
+                        (x for x in archive if x['root_seed'] == root), key=replay_search.finish_rank, reverse=True
+                    )[:2]
                     parent = members[(n // (2 * len(roots))) % len(members)]
             else:
-                parent = max((x for x in archive if x['root_seed'] == root), key=r.finish_rank)
+                parent = max((x for x in archive if x['root_seed'] == root), key=replay_search.finish_rank)
             phase = PHASES[(n // len(roots)) % 3] if arm.startswith('phased') else None
             operator = OPERATORS[(n // (3 * len(roots))) % len(OPERATORS)]
             count = 2 if arm == 'phased_coordinated' and (n // (3 * len(roots))) % 2 else 1
             if arm == 'legacy':
                 targeted = n % 3 != 2
-                stream = streams.setdefault((parent['seed'], targeted), r.proposals(env, parent, rng, finish=targeted))
+                stream = streams.setdefault(
+                    (parent['seed'], targeted), replay_search.proposals(env, parent, rng, finish=targeted)
+                )
             for _ in range(args.max_proposals):
                 counts['drawn'] += 1
                 proposal = next(stream) if arm == 'legacy' else mutate(env, parent, rng, phase, operator, count)
@@ -242,7 +249,7 @@ def run_arm(env, roots, arm, args, folder, setup_hash):
             )
             t = clock()
             trace = {}
-            result = r.execute(env, actions, trace=trace)
+            result = replay_search.execute(env, actions, trace=trace)
             duration = clock() - t
             delta = {k: result[k] - parent[k] for k in ('stars', 'destruction', 'tick')} if result['valid'] else None
             result.update(
@@ -275,18 +282,18 @@ def run_arm(env, roots, arm, args, folder, setup_hash):
             counts['operator:' + mutation['kind']] += 1
             counts[f'root:{parent["root_seed"]}:{actual_phase}'] += 1
             counts['multi_command' if diff['changed_commands'] > 1 else 'single_command'] += 1
-            result['best_so_far'] = list(r.finish_rank(max(archive, key=r.finish_rank))[:2])
+            result['best_so_far'] = list(replay_search.finish_rank(max(archive, key=replay_search.finish_rank))[:2])
             log.write(json.dumps(result) + '\n')
             log.flush()
             if (n + 1) % 12 == 0:
                 print(folder.name, n + 1, 'simulations', len(trials), 'best', result['best_so_far'], flush=True)
     elapsed = clock() - start
-    best = max(archive, key=r.finish_rank)
+    best = max(archive, key=replay_search.finish_rank)
     t = clock()
-    r.m.save_best(folder, env, best)
+    multi3.save_best(folder, env, best)
     report = metrics(trials, archive, counts, elapsed, budget, roots)
     report['verification_s'] = clock() - t
-    r.m.write_json(folder / 'summary.json', report)
+    multi3.write_json(folder / 'summary.json', report)
     return report
 
 
@@ -302,10 +309,10 @@ def load_roots(env, source):
             or row.get('parent_seed') is not None
         ):
             raise ValueError('Expected original private replay roots, not refined descendants')
-        original = r.execute(env, r.signature(row['actions']))
+        original = replay_search.execute(env, replay_search.signature(row['actions']))
         if not original['valid'] or any(original[k] != row[k] for k in ('stars', 'destruction', 'tick')):
             raise RuntimeError(f'Original root mismatch: {source} {row["seed"]}')
-        canonical = r.execute(env, compile_actions(effective(row['actions'], env.cards)))
+        canonical = replay_search.execute(env, compile_actions(effective(row['actions'], env.cards)))
         if not canonical['valid'] or any(canonical[k] != row[k] for k in ('stars', 'destruction')):
             raise RuntimeError(f'Canonical root score mismatch: {source} {row["seed"]}')
         canonical.update(
@@ -362,7 +369,7 @@ def main():
         privileged=True,
         split='training',
         engine=engine,
-        project=revision(r.m.REPO),
+        project=revision(multi3.REPO),
         source_run=str(args.run),
         seed=args.seed,
         per_phase=args.per_phase,
@@ -370,18 +377,18 @@ def main():
         arms=args.arms,
         bases={},
     )
-    r.m.write_json(args.out / 'summary.json', manifest)
+    multi3.write_json(args.out / 'summary.json', manifest)
     try:
-        r.m.torch.set_num_threads(1)
-        with r.m.Engine(1) as native:
+        multi3.torch.set_num_threads(1)
+        with multi3.Engine(1) as native:
             for name in args.bases:
                 folder = args.out / name
                 folder.mkdir()
-                setup, _ = r.m.prepare(native, 'bases/' + name + '.json')
-                env = r.m.LaloEnv(native, setup)
+                setup, _ = multi3.prepare(native, 'bases/' + name + '.json')
+                env = multi3.LaloEnv(native, setup)
                 private = dict(setup=setup, cards=env.cards, engine=engine)
                 setup_hash = digest(private)
-                r.m.write_json(folder / 'setup.json', private)
+                multi3.write_json(folder / 'setup.json', private)
                 t = clock()
                 roots = load_roots(env, args.run / name / 'parents.json')
                 row = dict(
@@ -397,7 +404,7 @@ def main():
                 manifest['bases'][name] = row
                 for arm in args.arms:
                     row['arms'][arm] = run_arm(env, roots, arm, args, folder / arm, setup_hash)
-                    r.m.write_json(args.out / 'summary.json', manifest)
+                    multi3.write_json(args.out / 'summary.json', manifest)
         aggregate = {}
         for arm in args.arms:
             data = [x['arms'][arm] for x in manifest['bases'].values()]
@@ -421,18 +428,18 @@ def main():
                 roots = json.loads((directory / 'parents.json').read_text())
                 trials = [json.loads(line) for line in (directory / 'trials.jsonl').read_text().splitlines()]
                 completed = [x for x in trials if x['wall_s'] <= cutoff]
-                best = max(roots + [x for x in completed if x['valid']], key=r.finish_rank)
+                best = max(roots + [x for x in completed if x['valid']], key=replay_search.finish_rank)
                 report['common_time'] = dict(
                     seconds=cutoff, simulations=len(completed), best=[best['stars'], best['destruction']]
                 )
-                r.m.write_json(directory / 'summary.json', report)
+                multi3.write_json(directory / 'summary.json', report)
         manifest['aggregate'] = aggregate
         manifest['status'] = 'completed'
     except BaseException as e:
         manifest.update(status='failed', error=f'{type(e).__name__}: {e}')
         raise
     finally:
-        r.m.write_json(args.out / 'summary.json', manifest)
+        multi3.write_json(args.out / 'summary.json', manifest)
 
 
 if __name__ == '__main__':

@@ -16,9 +16,10 @@ from statistics import mean
 from time import perf_counter as clock
 
 import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
-import phase_search as p
-import replay_search as r
-import strategic_search as s
+import multi3
+import phase_search
+import replay_search
+import strategic_search
 from base_map import BaseMap, center
 from tactical import _groups, WARDEN_RADIUS, HASTE_RADIUS, FREEZE_RADIUS, ROOT_RADIUS
 from lalo_tactics import EXTRA, cone
@@ -228,13 +229,13 @@ def spell_cells(trace, tick, name, original):
         radius = FREEZE_RADIUS if name == 'Freeze' else ROOT_RADIUS
     if not points:
         return []
-    scores = r.disk_scores(points, radius)
+    scores = replay_search.disk_scores(points, radius)
     # Restrict before ranking, otherwise distant maxima can use all slots
     # and wrongly eliminate promising changes within the common budget.
     for cell in range(len(scores)):
         if max(abs(cell % 50 - original % 50), abs(cell // 50 - original // 50)) > 6:
             scores[cell] = float('-inf')
-    return r.spell_alternatives(scores, original, limit=8)
+    return replay_search.spell_alternatives(scores, original, limit=8)
 
 
 def eligible(commands, cards, category):
@@ -249,16 +250,17 @@ def eligible(commands, cards, category):
     return [
         i
         for i, n in enumerate(names)
-        if n in ('Dragon Duke', 'Archer Queen', 'Earthquake') and p.partition(commands, cards)[i] == 'opening'
+        if n in ('Dragon Duke', 'Archer Queen', 'Earthquake')
+        and phase_search.partition(commands, cards)[i] == 'opening'
     ]
 
 
 def replacement(env, commands, i, new):
     changed = list(commands)
     changed[i] = new
-    if tuple(changed) == commands or not p.warden_guard(commands, changed, env.cards):
+    if tuple(changed) == commands or not phase_search.warden_guard(commands, changed, env.cards):
         return None
-    return p.compile_actions(changed)
+    return phase_search.compile_actions(changed)
 
 
 def ability_swaps(commands, cards, i):
@@ -289,7 +291,7 @@ def timing_risk(trace, tick):
 
 
 def proposals(env, parent, trace, category, guided, rng):
-    cmds = p.effective(parent['actions'], env.cards)
+    cmds = phase_search.effective(parent['actions'], env.cards)
     candidates = []
     if category == 'coordinated':
         # A Queen/Overgrowth combination solved Base08; preserve the
@@ -304,10 +306,10 @@ def proposals(env, parent, trace, category, guided, rng):
                     if ix == iy:
                         continue
                     changed = list(cmds)
-                    changed[ix] = p.effective(x, env.cards)[ix]
-                    changed[iy] = p.effective(y, env.cards)[iy]
-                    actions = p.compile_actions(changed)
-                    if actions and p.warden_guard(cmds, changed, env.cards):
+                    changed[ix] = phase_search.effective(x, env.cards)[ix]
+                    changed[iy] = phase_search.effective(y, env.cards)[iy]
+                    actions = phase_search.compile_actions(changed)
+                    if actions and phase_search.warden_guard(cmds, changed, env.cards):
                         candidates.append(
                             (
                                 a + b,
@@ -324,8 +326,8 @@ def proposals(env, parent, trace, category, guided, rng):
                 changed = list(cmds)
                 changed[i] = (t, *cmds[j][1:])
                 changed[j] = (cmds[j][0], c, cell)
-                actions = p.compile_actions(changed)
-                if actions and p.warden_guard(cmds, changed, env.cards):
+                actions = phase_search.compile_actions(changed)
+                if actions and phase_search.warden_guard(cmds, changed, env.cards):
                     priority = timing_risk(trace, cmds[j][0]) if guided else rng.random()
                     candidates.append(
                         (
@@ -350,7 +352,7 @@ def proposals(env, parent, trace, category, guided, rng):
                         if a.get('target') in trace.buildings
                     )
                 points.extend(b['position'] for b in parent['remaining'] if b['defense'] == (name == 'Balloon Squad'))
-            cells = [r.nearest_to_point(env, c, q) for q in points]
+            cells = [replay_search.nearest_to_point(env, c, q) for q in points]
         elif guided and category == 'opening_position':
             # Use observed Queen/Duke target sequence, and actual nearby
             # defenses where quake was deployed. Propose nearby approach
@@ -364,7 +366,7 @@ def proposals(env, parent, trace, category, guided, rng):
                     if dist(center(trace.buildings[k]), (cell % 50, cell // 50)) <= 8
                     and (trace.base.is_defense(trace.buildings[k]) or trace.buildings[k]['name'] in EXTRA)
                 ]
-                cells = [r.nearest_to_point(env, c, center(b)) for b in near]
+                cells = [replay_search.nearest_to_point(env, c, center(b)) for b in near]
             else:
                 hero = env._hero_type(name)
                 observed = [
@@ -377,10 +379,10 @@ def proposals(env, parent, trace, category, guided, rng):
                 for actor in observed:
                     target = center(trace.buildings[actor['target']])
                     for dx, dy in ((0, 0), (-3, 0), (3, 0), (0, -3), (0, 3)):
-                        cells.append(r.nearest_to_point(env, c, (target[0] + dx, target[1] + dy)))
+                        cells.append(replay_search.nearest_to_point(env, c, (target[0] + dx, target[1] + dy)))
         else:
             cells = [
-                r.nearest_allowed(env, c, (cell % 50 + dx, cell // 50 + dy))
+                replay_search.nearest_allowed(env, c, (cell % 50 + dx, cell // 50 + dy))
                 for dx in (-6, -4, -2, 0, 2, 4, 6)
                 for dy in (-6, -4, -2, 0, 2, 4, 6)
             ]
@@ -418,11 +420,13 @@ def choose_parents(folder, count):
     families = set()
     groups = set()
     ordered = sorted(
-        (row for row in rows if row.get('privileged') is True and row['valid']), key=r.finish_rank, reverse=True
+        (row for row in rows if row.get('privileged') is True and row['valid']),
+        key=replay_search.finish_rank,
+        reverse=True,
     )
     for distinct_group in (True, False):
         for row in ordered:
-            family = s.coarse_family(row)
+            family = strategic_search.coarse_family(row)
             group = row.get('group')
             if family in families or (distinct_group and group in groups):
                 continue
@@ -438,15 +442,15 @@ def batch_unique(engine, env, jobs):
     """Reuse identical effective commands within this fixed native setup."""
     unique = {}
     for row in jobs:
-        key = p.effective(row['actions'], env.cards)
+        key = phase_search.effective(row['actions'], env.cards)
         if key in unique:
             row['batch_reused_from'] = unique[key]['id']
         else:
             unique[key] = row
-    s.batch_candidates(engine, env, list(unique.values()))
+    strategic_search.batch_candidates(engine, env, list(unique.values()))
     for row in jobs:
         if 'batch_reused_from' in row:
-            first = unique[p.effective(row['actions'], env.cards)]
+            first = unique[phase_search.effective(row['actions'], env.cards)]
             for field in ('batch', 'compile_error', 'batch_error'):
                 if field in first:
                     row[field] = first[field]
@@ -459,18 +463,18 @@ def compare_base(engine, env, source, folder, args, prior=()):
     jobs = []
     traces = []
     deficits = []
-    known = {p.effective(actions, env.cards) for actions in prior}
+    known = {phase_search.effective(actions, env.cards) for actions in prior}
     for line in (source / 'exploration.jsonl').read_text().splitlines():
         row = json.loads(line)
-        known.add(p.effective(row['actions'], env.cards))
+        known.add(phase_search.effective(row['actions'], env.cards))
     for row in json.loads((source / 'refinement.json').read_text()):
-        known.add(p.effective(row['actions'], env.cards))
+        known.add(phase_search.effective(row['actions'], env.cards))
     for row in parents:
-        known.add(p.effective(row['actions'], env.cards))
+        known.add(phase_search.effective(row['actions'], env.cards))
     seen = {arm: set(known) for arm in ('guided', 'control')}
     for n, parent in enumerate(parents):
         trace = FlightTrace(env)
-        observed = r.execute(env, r.signature(parent['actions']), observer=trace)
+        observed = replay_search.execute(env, replay_search.signature(parent['actions']), observer=trace)
         if not observed['valid'] or any(observed[k] != parent[k] for k in ('stars', 'destruction', 'tick')):
             raise RuntimeError('Parent score mismatch')
         stats = trace.summary()
@@ -483,7 +487,7 @@ def compare_base(engine, env, source, folder, args, prior=()):
                 pool = []
                 local = set(seen[arm])
                 for _, actions, mutation in proposals(env, observed, trace, category, arm == 'guided', rng):
-                    key = p.effective(actions, env.cards)
+                    key = phase_search.effective(actions, env.cards)
                     if key in local:
                         continue
                     local.add(key)
@@ -514,17 +518,17 @@ def compare_base(engine, env, source, folder, args, prior=()):
                             actions=actions,
                             mutation=mutation,
                             parent_score={k: observed[k] for k in ('stars', 'destruction', 'tick')},
-                            counterfactual=p.changes(parent['actions'], actions, env.cards),
+                            counterfactual=phase_search.changes(parent['actions'], actions, env.cards),
                             privileged=True,
                         )
                     )
-    r.m.write_json(folder / 'telemetry.json', traces)
-    r.m.write_json(folder / 'parents.json', parents)
+    multi3.write_json(folder / 'telemetry.json', traces)
+    multi3.write_json(folder / 'parents.json', parents)
     t = clock()
     unique_batch = batch_unique(engine, env, jobs)
     batch_s = clock() - t
     archive = {arm: list(parents) for arm in seen}
-    r.m.write_json(folder / 'candidates.json', jobs)
+    multi3.write_json(folder / 'candidates.json', jobs)
     t = clock()
     live_cache = {}
     for n in range(len(parents)):
@@ -543,31 +547,31 @@ def compare_base(engine, env, source, folder, args, prior=()):
                     reverse=True,
                 )
                 for row in ranked[: args.verify]:
-                    key = p.effective(row['actions'], env.cards)
+                    key = phase_search.effective(row['actions'], env.cards)
                     if key in live_cache:
                         first, live = live_cache[key]
                         row['live_reused_from'] = first
                     else:
-                        live = r.execute(env, row['actions'])
+                        live = replay_search.execute(env, row['actions'])
                         live_cache[key] = (row['id'], live)
                     row['live'] = live
                     if live['valid']:
                         row['score_equal'] = score(live)[:2] == score(row['batch'], True)[:2]
                         row['delta'] = {k: live[k] - row['parent_score'][k] for k in ('stars', 'destruction', 'tick')}
                         if not row['score_equal']:
-                            r.m.write_json(folder / 'candidates.json', jobs)
+                            multi3.write_json(folder / 'candidates.json', jobs)
                             raise RuntimeError('Batch/live score difference')
                         archive[arm].append(dict(live, privileged=True, candidate_id=row['id']))
     verification_s = clock() - t
-    r.m.write_json(folder / 'candidates.json', jobs)
+    multi3.write_json(folder / 'candidates.json', jobs)
     results = {}
     for arm, rows in archive.items():
         subset = [x for x in jobs if x['arm'] == arm]
         tested = [x for x in subset if 'live' in x]
-        best = max(rows, key=r.finish_rank)
+        best = max(rows, key=replay_search.finish_rank)
         dest = folder / arm
         dest.mkdir()
-        r.m.save_best(dest, env, best)
+        multi3.save_best(dest, env, best)
         valid = [x['live'] for x in tested if x['live']['valid']]
         screened = [x['batch'] for x in subset if apparent_success(x.get('batch', {}))]
         results[arm] = dict(
@@ -584,7 +588,7 @@ def compare_base(engine, env, source, folder, args, prior=()):
                 for x in tested
             ),
             triples=sum(x['live']['valid'] and x['live']['stars'] == 3 for x in tested),
-            best=list(r.finish_rank(best)[:2]),
+            best=list(replay_search.finish_rank(best)[:2]),
             best_id=best['candidate_id'],
             by_category={
                 cat: dict(
@@ -607,7 +611,7 @@ def compare_base(engine, env, source, folder, args, prior=()):
         )
     return dict(
         parents=len(parents),
-        baseline=list(r.finish_rank(max(parents, key=r.finish_rank))[:2]),
+        baseline=list(replay_search.finish_rank(max(parents, key=replay_search.finish_rank))[:2]),
         batch_s=batch_s,
         verification_s=verification_s,
         unique_batch_candidates=unique_batch,
@@ -621,7 +625,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--bases', nargs='+', choices=p.BASES, default=['Base11', 'Base15'])
+    parser.add_argument('--bases', nargs='+', choices=phase_search.BASES, default=['Base11', 'Base15'])
     parser.add_argument('--parents', type=int, default=3)
     parser.add_argument('--per-category', type=int, default=6)
     parser.add_argument('--verify', type=int, default=2)
@@ -630,7 +634,7 @@ def main():
     args = parser.parse_args()
     if min(args.parents, args.per_category, args.verify, args.workers) < 1 or len(set(args.bases)) != len(args.bases):
         parser.error('Positive budgets and distinct bases required')
-    engine_rev = p.validate_source(args.run)
+    engine_rev = phase_search.validate_source(args.run)
     manifest = json.loads((args.run / 'summary.json').read_text())
     args.out.mkdir(parents=True)
     report = dict(
@@ -638,7 +642,7 @@ def main():
         privileged=True,
         split='training',
         engine=engine_rev,
-        project=revision(r.m.REPO),
+        project=revision(multi3.REPO),
         source_run=str(args.run),
         seed=args.seed,
         parents=args.parents,
@@ -647,29 +651,29 @@ def main():
         bases={},
     )
     try:
-        r.m.torch.set_num_threads(1)
-        with r.m.Engine(args.workers) as native:
+        multi3.torch.set_num_threads(1)
+        with multi3.Engine(args.workers) as native:
             if not getattr(native.pool, 'actor_visuals_available', False):
                 raise RuntimeError('Native actor visuals required for route telemetry')
             for name in args.bases:
                 folder = args.out / name
                 folder.mkdir()
-                setup, _ = r.m.prepare(native, 'bases/' + name + '.json')
-                env = r.m.LaloEnv(native, setup)
+                setup, _ = multi3.prepare(native, 'bases/' + name + '.json')
+                env = multi3.LaloEnv(native, setup)
                 private = dict(setup=setup, cards=env.cards, engine=engine_rev)
                 if digest(private) != manifest['bases'][name]['setup_hash']:
                     raise ValueError('Setup mismatch')
-                r.m.write_json(folder / 'setup.json', private)
-                _, prior = s.historical_rows(Path(manifest['source_run']), name)
+                multi3.write_json(folder / 'setup.json', private)
+                _, prior = strategic_search.historical_rows(Path(manifest['source_run']), name)
                 report['bases'][name] = compare_base(native, env, args.run / name, folder, args, prior)
                 print(name, json.dumps(report['bases'][name]), flush=True)
-                r.m.write_json(args.out / 'summary.json', report)
+                multi3.write_json(args.out / 'summary.json', report)
         report['status'] = 'completed'
     except BaseException as exc:
         report.update(status='failed', error=f'{type(exc).__name__}: {exc}')
         raise
     finally:
-        r.m.write_json(args.out / 'summary.json', report)
+        multi3.write_json(args.out / 'summary.json', report)
 
 
 if __name__ == '__main__':

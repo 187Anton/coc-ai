@@ -15,8 +15,9 @@ from statistics import mean
 from time import perf_counter
 
 import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
-import replay_search as r
-import phase_search as p
+import multi3
+import replay_search
+import phase_search
 from base_map import BaseMap, center
 from engine_probe import revision
 from lalo_env import PLACE_TICKS, WAIT_TICKS
@@ -98,7 +99,7 @@ def protect(env, base, reserved, threshold, last_cast):
         return None  # avoid immediate overlapping protection; not a native duration claim
     for card, n in reserved.items():
         if n and mask[card] and env.cards[card]['name'] == FREEZE:
-            scores = r.disk_scores(points, FREEZE_RADIUS)
+            scores = replay_search.disk_scores(points, FREEZE_RADIUS)
             return card, int(scores.argmax())
     return None
 
@@ -132,8 +133,8 @@ class SurvivalTrace:
 
 
 def branch(env, parent, loss, tome, freezes, threshold):
-    original = r.signature(parent['actions'])
-    commands = list(r.orders(original, env.cards))
+    original = replay_search.signature(parent['actions'])
+    commands = list(replay_search.orders(original, env.cards))
     removed = reserve(commands, env.cards, loss, tome, freezes)
     names = [env.cards[x[2]]['name'] for x in removed]
     if not removed or (tome and TOME not in names) or (freezes and FREEZE not in names):
@@ -218,7 +219,10 @@ def branch(env, parent, loss, tome, freezes, threshold):
         if i < len(tail) and state['stars'] != 3:
             return failed('unexecuted fixed commands')
         actions = list(env.actions)
-        moves = [[t, env.cards[c]['name'], cell % 50, cell // 50] for _, t, c, cell in r.orders(actions, env.cards)]
+        moves = [
+            [t, env.cards[c]['name'], cell % 50, cell // 50]
+            for _, t, c, cell in replay_search.orders(actions, env.cards)
+        ]
         return dict(
             valid=True,
             privileged=True,
@@ -255,7 +259,7 @@ def run_base(env, records, folder, parents, engine):
             continue
         source = Path(rec['run'])
         manifest = load(source / 'summary.json')
-        if p.validate_source(source) != engine or manifest.get('evaluation') != 'native_full_horizon':
+        if phase_search.validate_source(source) != engine or manifest.get('evaluation') != 'native_full_horizon':
             raise ValueError('Incompatible source')
         key = str(source)
         if key not in cache:
@@ -273,13 +277,13 @@ def run_base(env, records, folder, parents, engine):
     for rec, source, parent in (diverse + redundant)[:parents]:
         loss = rec['warden_loss_tick']
         survival = SurvivalTrace()
-        reference = r.execute(env, parent['actions'], observer=survival)
+        reference = replay_search.execute(env, parent['actions'], observer=survival)
         if not reference['valid'] or any(reference[k] != parent[k] for k in ('stars', 'destruction', 'tick', 'moves')):
             raise RuntimeError('Parent native replay mismatch')
         reference.update(privileged=True, candidate_id=f'reference:{len(selected)}', survival=survival.result())
         archive.append(reference)
         selected.append(dict(rec, reference=reference))
-        seen.add(p.effective(reference['actions'], env.cards))
+        seen.add(phase_search.effective(reference['actions'], env.cards))
         for arm, tome, freezes, threshold in ARMS:
             result = branch(env, parent, loss, tome, freezes, threshold)
             result.update(
@@ -291,7 +295,7 @@ def run_base(env, records, folder, parents, engine):
                 candidate_id=f'branch:{len(trials)}',
             )
             if result.get('valid'):
-                sig = p.effective(result['actions'], env.cards)
+                sig = phase_search.effective(result['actions'], env.cards)
                 result['duplicate_executed'] = sig in seen
                 seen.add(sig)
                 result['delta'] = {k: result[k] - reference[k] for k in ('stars', 'destruction', 'tick')}
@@ -313,18 +317,18 @@ def run_base(env, records, folder, parents, engine):
             )
     if not archive:
         raise ValueError('No matching Warden loss parents')
-    r.m.write_json(folder / 'parents.json', selected)
-    r.m.write_json(folder / 'trials.json', trials)
-    best = max(archive, key=r.m.rank)
-    r.m.save_best(folder, env, best)
+    multi3.write_json(folder / 'parents.json', selected)
+    multi3.write_json(folder / 'trials.json', trials)
+    best = max(archive, key=multi3.rank)
+    multi3.save_best(folder, env, best)
     confirmed = set()
     for row in archive:
-        sig = p.effective(row['actions'], env.cards)
+        sig = phase_search.effective(row['actions'], env.cards)
         if (row['stars'], row['destruction']) == (3, 100) and sig not in confirmed:
             confirmed.add(sig)
             dest = folder / 'verified_triples' / str(len(confirmed))
             dest.mkdir(parents=True)
-            r.m.save_best(dest, env, row)
+            multi3.save_best(dest, env, row)
     stats = {}
     for arm, *_ in ARMS:
         rows = [x for x in trials if x['arm'] == arm]
@@ -362,7 +366,7 @@ def main():
     ap.add_argument('--parents', type=int, default=3)
     ap.add_argument('--out', type=Path, required=True)
     args = ap.parse_args()
-    engine = revision(p.ENGINE_DIR)
+    engine = revision(phase_search.ENGINE_DIR)
     audit = load(args.audit)
     if not engine or audit['engine'] != engine or args.parents < 1 or len(set(args.bases)) != len(args.bases):
         ap.error('Invalid audit or budget')
@@ -372,29 +376,29 @@ def main():
         privileged=True,
         split='training',
         engine=engine,
-        project=revision(r.m.REPO),
+        project=revision(multi3.REPO),
         evaluation='native_full_horizon',
         source_audit=str(args.audit),
         bases={},
     )
-    r.m.write_json(args.out / 'summary.json', report)
+    multi3.write_json(args.out / 'summary.json', report)
     try:
-        r.m.torch.set_num_threads(1)
-        with r.m.Engine(1) as native:
+        multi3.torch.set_num_threads(1)
+        with multi3.Engine(1) as native:
             for name in args.bases:
-                setup, _ = r.m.prepare(native, 'bases/' + name + '.json')
-                env = r.m.LaloEnv(native, setup)
+                setup, _ = multi3.prepare(native, 'bases/' + name + '.json')
+                env = multi3.LaloEnv(native, setup)
                 env.full_horizon = True
                 result = run_base(env, audit['bases'][name]['elite_records'], args.out / name, args.parents, engine)
                 report['bases'][name] = result
                 print(name, json.dumps(result), flush=True)
-                r.m.write_json(args.out / 'summary.json', report)
+                multi3.write_json(args.out / 'summary.json', report)
         report['status'] = 'completed'
     except BaseException as e:
         report.update(status='failed', error=f'{type(e).__name__}: {e}')
         raise
     finally:
-        r.m.write_json(args.out / 'summary.json', report)
+        multi3.write_json(args.out / 'summary.json', report)
 
 
 if __name__ == '__main__':

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import numpy as np
 
 import lookahead
-import multi3 as m
+import multi3
 from base_map import center, BUILDING_ID_OFFSET
 from engine_probe import BASES, ENGINE_DIR, revision
 from game_state import EngineStateProvider
@@ -145,7 +145,7 @@ def reactive(actual, public, layout, params, *, capture=False, handoff=None, pre
     if visible_combat:
         layout = deepcopy(layout)
     view = PublicView(public, visible_combat=visible_combat)
-    policy = m.Controller(view, layout, deepcopy(params))
+    policy = multi3.Controller(view, layout, deepcopy(params))
     actions, skipped, commands = [], [], []
     checkpoints = {}
     planning_s = 0.
@@ -256,19 +256,19 @@ def portfolio_report(rows, public_index):
 def compare(engine, name, args):
     validation = getattr(args, "validation", False)
     visible_combat = getattr(args, "visible_combat", False)
-    public = m.LaloEnv(engine, lookahead.public_setup(engine, name, validation=validation))
-    layout = m.Layout(public)
+    public = multi3.LaloEnv(engine, lookahead.public_setup(engine, name, validation=validation))
+    layout = multi3.Layout(public)
     jobs = []
     for style in args.methods:
-        for seed, params in m.candidates(style, len(layout.openings), args, 0, []):
+        for seed, params in multi3.candidates(style, len(layout.openings), args, 0, []):
             prediction = reactive(public, public, layout, params, capture=getattr(args, "phase_handoffs", False), visible_combat=visible_combat)
             jobs.append((style, seed, params, prediction))
     # Freeze the public winner without even preparing the full evaluation layout.
     public_index = select_public([metrics(prediction) for _, _, _, prediction in jobs])
     print(name, "public selection", jobs[public_index][0], jobs[public_index][1],
           metrics(jobs[public_index][3]), flush=True)
-    full, _ = m.prepare(engine, "bases/"+name+".json")
-    actual = m.LaloEnv(engine, full)
+    full, _ = multi3.prepare(engine, "bases/"+name+".json")
+    actual = multi3.LaloEnv(engine, full)
     rows = []
     for style, seed, params, prediction in jobs:
         blind = lookahead.evaluate(actual, prediction["planned"])
@@ -370,14 +370,14 @@ def main():
     if args.batch < 1 or len(set(args.methods)) != len(args.methods) or len(set(args.bases)) != len(args.bases):
         parser.error("Require positive batch and unique methods/bases")
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    result = dict(status="running", engine=revision(ENGINE_DIR), project=revision(m.REPO),
+    result = dict(status="running", engine=revision(ENGINE_DIR), project=revision(multi3.REPO),
                   methods=args.methods, seed=args.seed, batch=args.batch, phase_handoffs=args.phase_handoffs,
                   split="validation" if args.validation else "development", visible_combat=args.visible_combat, bases={})
     with args.out.open("x") as file:
         json.dump(result, file)
     try:
-        m.torch.set_num_threads(1)
-        with m.Engine(1) as engine:
+        multi3.torch.set_num_threads(1)
+        with multi3.Engine(1) as engine:
             if args.visible_combat:
                 result["visibility_capabilities"] = dict(
                     actor_visuals=getattr(engine.pool, "actor_visuals_available", False),
@@ -385,7 +385,7 @@ def main():
                 print("visibility capabilities", result["visibility_capabilities"], flush=True)
             for name in args.bases:
                 result["bases"][name] = compare(engine, name, args)
-                m.write_json(args.out, result)
+                multi3.write_json(args.out, result)
         rows = [r for base in result["bases"].values() for r in base["rows"]]
         result["summary"] = summarize(rows, phases=args.phase_handoffs)
         result["by_method"] = {method: summarize([r for r in rows if r["method"] == method],
@@ -398,7 +398,7 @@ def main():
         result.update(status="failed", error=f"{type(error).__name__}: {error}")
         raise
     finally:
-        m.write_json(args.out, result)
+        multi3.write_json(args.out, result)
 
 
 if __name__ == "__main__":

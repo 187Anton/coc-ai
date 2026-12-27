@@ -7,24 +7,29 @@ from unittest.mock import patch
 from collections import Counter
 
 from support import fixture
-import elite_refine as e
+import multi3
+import phase_search
+import replay_search
+import route_refine
+import strategic_search
+import elite_refine
 
 
 class EliteTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        e.r.m.torch.set_num_threads(1)
+        multi3.torch.set_num_threads(1)
         cls.env,_=fixture('Base15')
 
     def test_patch_preserves_disjoint_edit_and_rejects_conflict(self):
         base=((0,3,20),(6,4,50),(12,5,80))
         changed=((0,3,25),(6,4,50),(12,5,80))
         current=((0,3,20),(6,4,52),(12,5,80))
-        self.assertEqual(e.compatible_patch(base,changed,current),
+        self.assertEqual(elite_refine.compatible_patch(base,changed,current),
                          ((0,3,25),(6,4,52),(12,5,80)))
-        self.assertIsNone(e.compatible_patch(base,changed,((0,3,26),*current[1:])))
-        self.assertIsNone(e.compatible_patch(base,changed,((16,3,20),*current[1:])))
-        self.assertIsNone(e.compatible_patch(base,changed,current[:-1]))
+        self.assertIsNone(elite_refine.compatible_patch(base,changed,((0,3,26),*current[1:])))
+        self.assertIsNone(elite_refine.compatible_patch(base,changed,((16,3,20),*current[1:])))
+        self.assertIsNone(elite_refine.compatible_patch(base,changed,current[:-1]))
 
     def test_beam_prefers_diverse_unexpanded_and_deduplicates(self):
         env=self.env
@@ -32,16 +37,16 @@ class EliteTests(unittest.TestCase):
             return dict(candidate_id=str(i),actions=[(13,i)],moves=[[0,'Ice Hound',entry,0]],
                         remaining=[],rejected=[],stars=2,destruction=damage,tick=1000)
         rows=[row(1,93,0),row(2,92,1),row(3,88,10),row(1,93,0)]
-        result=e.beam_parents(env,rows,set(),2)
+        result=elite_refine.beam_parents(env,rows,set(),2)
         self.assertEqual([x['candidate_id'] for x in result],['1','3'])
-        result=e.beam_parents(env,rows,{e.command_key(env,rows[0])},2)
+        result=elite_refine.beam_parents(env,rows,{elite_refine.command_key(env,rows[0])},2)
         self.assertEqual([x['candidate_id'] for x in result],['2','3'])
 
     def test_local_guided_and_control_balanced(self):
         def proposals(env,parent,trace,category,guided,rng):
             return [(1,[(13,1)],dict(kind='test'))]
-        with patch.object(e.q,'proposals',proposals):
-            result=list(e.local_proposals(None,None,None,random.Random(1)))
+        with patch.object(route_refine,'proposals',proposals):
+            result=list(elite_refine.local_proposals(None,None,None,random.Random(1)))
         self.assertEqual(Counter(x[1]['guide'] for x in result),{True:4,False:4})
         self.assertEqual(len({x[1]['category'] for x in result}),4)
 
@@ -51,13 +56,13 @@ class EliteTests(unittest.TestCase):
         cell=int(env.deploy_cells.nonzero()[0][0])
         cmds=tuple((6*i,names[name],cell) for i,name in enumerate(
             ('Ice Hound','Balloon Squad','Balloon Squad','Grand Warden','Balloon Squad')))
-        parent=dict(actions=e.p.compile_actions(cmds))
-        rows=list(e.wave_proposals(env,parent))
+        parent=dict(actions=phase_search.compile_actions(cmds))
+        rows=list(elite_refine.wave_proposals(env,parent))
         self.assertTrue(rows)
         for actions,mutation in rows:
-            after=e.command_key(env,dict(actions=actions))
+            after=elite_refine.command_key(env,dict(actions=actions))
             self.assertEqual([x[:2] for x in cmds],[x[:2] for x in after])
-            self.assertTrue(e.p.warden_guard(cmds,after,env.cards))
+            self.assertTrue(phase_search.warden_guard(cmds,after,env.cards))
             if mutation['kind']=='split':
                 self.assertEqual(after[3],cmds[3])
 
@@ -78,18 +83,18 @@ class EliteTests(unittest.TestCase):
             row.update(live=dict(valid=True,stars=2,destruction=93,tick=1000),
                        live_verified=True,score_equal=False if row['id']=='0' else None)
         with tempfile.TemporaryDirectory() as d, \
-                patch.object(e.s,'batch_candidates',batch), \
-                patch.object(e,'evaluate_live',live), \
-                patch.object(e,'diagnose_mismatch',return_value=dict(repeat_matches=True)):
-            _,_,mode=e.evaluate_round(None,env,jobs,parents,args,screening,Path(d)/'first.json')
+                patch.object(strategic_search,'batch_candidates',batch), \
+                patch.object(elite_refine,'evaluate_live',live), \
+                patch.object(elite_refine,'diagnose_mismatch',return_value=dict(repeat_matches=True)):
+            _,_,mode=elite_refine.evaluate_round(None,env,jobs,parents,args,screening,Path(d)/'first.json')
             self.assertEqual(mode,'fallback_live')
             self.assertFalse(screening['enabled'])
             self.assertEqual(Counter(calls),{'0':1,'1':1,'2':1})
             self.assertTrue(all(j['live_verified'] for j in jobs))
             self.assertFalse(jobs[0]['score_equal'])
-            with patch.object(e.s,'batch_candidates',side_effect=AssertionError('batch disabled')):
+            with patch.object(strategic_search,'batch_candidates',side_effect=AssertionError('batch disabled')):
                 next_jobs=[dict(id='new',parent=0,category='local')]
-                _,_,mode=e.evaluate_round(None,env,next_jobs,parents,args,screening,Path(d)/'next.json')
+                _,_,mode=elite_refine.evaluate_round(None,env,next_jobs,parents,args,screening,Path(d)/'next.json')
             self.assertEqual(mode,'live_only')
             self.assertEqual(calls.count('new'),1)
 
@@ -105,11 +110,11 @@ class EliteTests(unittest.TestCase):
             row.update(live=dict(valid=True,stars=2,destruction=93,tick=1000),
                        live_verified=True,score_equal=False)
         with tempfile.TemporaryDirectory() as d, \
-                patch.object(e.s,'batch_candidates',batch), \
-                patch.object(e,'evaluate_live',live), \
-                patch.object(e,'diagnose_mismatch',return_value=dict(repeat_matches=False)):
+                patch.object(strategic_search,'batch_candidates',batch), \
+                patch.object(elite_refine,'evaluate_live',live), \
+                patch.object(elite_refine,'diagnose_mismatch',return_value=dict(repeat_matches=False)):
             with self.assertRaisesRegex(RuntimeError,'non-deterministic'):
-                e.evaluate_round(None,env,jobs,[parent],args,screening,Path(d)/'bad.json')
+                elite_refine.evaluate_round(None,env,jobs,[parent],args,screening,Path(d)/'bad.json')
 
     def test_evaluate_live_records_mismatch_and_execution_counts(self):
         env=self.env
@@ -118,8 +123,8 @@ class EliteTests(unittest.TestCase):
         def execute(env,actions,trace):
             trace['executed_actions']=actions
             return dict(valid=True,stars=2,destruction=93,tick=1000,actions=actions)
-        with patch.object(e.r,'execute',execute):
-            e.evaluate_live(env,row,dict(stars=2,destruction=88,tick=1000))
+        with patch.object(replay_search,'execute',execute):
+            elite_refine.evaluate_live(env,row,dict(stars=2,destruction=88,tick=1000))
         self.assertTrue(row['live_verified'])
         self.assertTrue(row['executed_all'])
         self.assertFalse(row['score_equal'])

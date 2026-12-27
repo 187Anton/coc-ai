@@ -8,7 +8,8 @@ from time import perf_counter as clock
 
 from engine_probe import Battle, revision
 from phase_search import BASES, effective, validate_source
-import replay_search as r
+import multi3
+import replay_search
 
 
 def document(env, actions, end_tick=None):
@@ -36,7 +37,7 @@ def benchmark(engine, jobs, workers, repeat):
     for rep in range(repeat):
         t=clock()
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            live=list(pool.map(lambda job:r.execute(copy(job[0]),r.signature(job[1]['actions'])),jobs))
+            live=list(pool.map(lambda job:replay_search.execute(copy(job[0]),replay_search.signature(job[1]['actions'])),jobs))
         live_s=clock()-t
         if any(not a['valid'] or score(a)!=score(job[1]) for a,job in zip(live,jobs)):
             raise RuntimeError('Live source replay does not match stored result')
@@ -76,28 +77,28 @@ def main():
     args.out.parent.mkdir(parents=True,exist_ok=True)
     with args.out.open('x') as f:
         json.dump({'status':'running'},f)
-    report=dict(status='running',engine=engine_rev,project=revision(r.m.REPO),privileged=True,split='training',runs=[])
+    report=dict(status='running',engine=engine_rev,project=revision(multi3.REPO),privileged=True,split='training',runs=[])
     try:
-        r.m.torch.set_num_threads(1)
+        multi3.torch.set_num_threads(1)
         for count in args.workers:
-            with r.m.Engine(count) as engine:
+            with multi3.Engine(count) as engine:
                 jobs=[]
                 for name in args.bases:
-                    setup,_=r.m.prepare(engine,'bases/'+name+'.json')
-                    env=r.m.LaloEnv(engine,setup)
+                    setup,_=multi3.prepare(engine,'bases/'+name+'.json')
+                    env=multi3.LaloEnv(engine,setup)
                     roots=json.loads((args.run/name/'parents.json').read_text())
                     if len(roots)!=4 or any(x.get('privileged') is not True or x.get('source')!='replay_search' or x.get('parent_seed') is not None for x in roots):
                         raise ValueError('Expected four original private parents')
                     jobs.extend((env,dict(x,base=name)) for x in roots)
                 report['runs'].extend(benchmark(engine,jobs,count,args.repeat))
-                r.m.write_json(args.out,report)
+                multi3.write_json(args.out,report)
         report['status']='completed'
         report['native_parity']=all(x['all_scores_equal'] and x['all_ticks_equal'] for x in report['runs'])
     except BaseException as e:
         report.update(status='failed',error=f'{type(e).__name__}: {e}')
         raise
     finally:
-        r.m.write_json(args.out,report)
+        multi3.write_json(args.out,report)
 
 
 if __name__=='__main__':

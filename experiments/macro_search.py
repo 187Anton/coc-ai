@@ -15,9 +15,10 @@ from statistics import mean
 from time import perf_counter as clock
 
 import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
-import elite_refine as e
-import phase_search as p
-import replay_search as r
+import multi3
+import elite_refine
+import phase_search
+import replay_search
 import strength_probe as strength
 from lalo_tactics import Layout, route_cost
 from engine_probe import revision
@@ -69,7 +70,7 @@ def prefix_of(env, row):
     first = next(
         (
             (i, t, c, cell)
-            for i, t, c, cell in r.orders(row['actions'], env.cards)
+            for i, t, c, cell in replay_search.orders(row['actions'], env.cards)
             if env.cards[c]['name'] == 'Ice Hound'
         ),
         None,
@@ -77,34 +78,34 @@ def prefix_of(env, row):
     if first is None:
         return None
     i, t, c, cell = first
-    return dict(actions=r.signature(row['actions'][:i]), tick=t, entry=(cell % 50, cell // 50))
+    return dict(actions=replay_search.signature(row['actions'][:i]), tick=t, entry=(cell % 50, cell // 50))
 
 
 def prefix_key(env, prefix):
-    return p.effective(prefix['actions'], env.cards), prefix['tick']
+    return phase_search.effective(prefix['actions'], env.cards), prefix['tick']
 
 
 def opening_family(env, prefix):
     return tuple(
         (env.cards[c]['name'], cell % 50 // 5, cell // 50 // 5)
-        for _, c, cell in p.effective(prefix['actions'], env.cards)
+        for _, c, cell in phase_search.effective(prefix['actions'], env.cards)
         if env.cards[c]['name'] in ('Dragon Duke', 'Archer Queen', 'Earthquake')
     )
 
 
 def archive_rows(source):
-    rows = e.load(source / 'initial_archive.json')
+    rows = elite_refine.load(source / 'initial_archive.json')
     for file in sorted(source.glob('round*_candidates.json')):
-        for job in e.load(file):
+        for job in elite_refine.load(file):
             if job.get('live_verified') and job.get('live', {}).get('valid'):
                 rows.append(dict(job['live'], candidate_id=job['id'], privileged=True))
-    rows.append(e.load(source / 'best.json'))
+    rows.append(elite_refine.load(source / 'best.json'))
     return rows
 
 
 def select_prefixes(env, rows, count):
     ordered = sorted(
-        (x for x in rows if x.get('valid') and x.get('privileged') is True), key=r.finish_rank, reverse=True
+        (x for x in rows if x.get('valid') and x.get('privileged') is True), key=replay_search.finish_rank, reverse=True
     )
     chosen = []
     keys = set()
@@ -164,7 +165,7 @@ def restore_controller(env, layout, prefix, entry, profile):
     # needed by the continuation from the native command prefix.
     local = copy(layout)
     plan = dict(layout.openings[0])
-    for _, c, cell in p.effective(prefix['actions'], env.cards):
+    for _, c, cell in phase_search.effective(prefix['actions'], env.cards):
         name = env.cards[c]['name']
         if name in ('Dragon Duke', 'Archer Queen', 'Earthquake'):
             plan[{'Dragon Duke': 'duke', 'Archer Queen': 'queen', 'Earthquake': 'quake'}[name]] = (
@@ -185,7 +186,7 @@ def restore_controller(env, layout, prefix, entry, profile):
         route=True,
     )
     policy = strength.DiagnosticController(env, local, params)
-    for tick, c, cell in p.effective(prefix['actions'], env.cards):
+    for tick, c, cell in phase_search.effective(prefix['actions'], env.cards):
         name = env.cards[c]['name']
         policy.used[name] = policy.used.get(name, 0) + 1
         policy.last[name] = tick * 0.016
@@ -202,7 +203,7 @@ def adaptive_branch(template, layout, prefix, entry, profile):
         play_prefix(env, prefix)
         policy = restore_controller(env, layout, prefix, entry, profile)
         hound = policy.cards['Ice Hound']
-        cell = r.nearest_allowed(env, hound, entry)
+        cell = replay_search.nearest_allowed(env, hound, entry)
         if not env.card_mask()[hound] or not env.cell_mask(hound)[cell]:
             return dict(valid=False, reason='hound unavailable')
         policy.used['Ice Hound'] = 1
@@ -226,7 +227,8 @@ def adaptive_branch(template, layout, prefix, entry, profile):
         ]
         actions = list(env.actions)
         moves = [
-            [tick, env.cards[c]['name'], cell % 50, cell // 50] for _, tick, c, cell in r.orders(actions, env.cards)
+            [tick, env.cards[c]['name'], cell % 50, cell // 50]
+            for _, tick, c, cell in replay_search.orders(actions, env.cards)
         ]
         return dict(
             valid=not env.rejected,
@@ -250,15 +252,15 @@ def splice(env, parent, donor, shift=0):
     tail = prefix_of(env, donor)
     if prefix is None or tail is None:
         return None
-    a = p.effective(prefix['actions'], env.cards)
-    b = p.effective(donor['actions'], env.cards)
+    a = phase_search.effective(prefix['actions'], env.cards)
+    b = phase_search.effective(donor['actions'], env.cards)
     b = tuple((t - tail['tick'] + prefix['tick'] + shift, c, cell) for t, c, cell in b if t >= tail['tick'])
     combined = a + b
     if not b or any(n > env.cards[c]['count'] for c, n in Counter(c for _, c, _ in combined).items()):
         return None
-    if not p.warden_guard(p.effective(donor['actions'], env.cards), combined, env.cards):
+    if not phase_search.warden_guard(phase_search.effective(donor['actions'], env.cards), combined, env.cards):
         return None
-    return p.compile_actions(combined)
+    return phase_search.compile_actions(combined)
 
 
 def run_base(native, env, source, folder, args):
@@ -273,7 +275,7 @@ def run_base(native, env, source, folder, args):
     # Full horizon is a new evaluator, so deliberately re-evaluate the old
     # references instead of comparing an extended score to an older early stop.
     for idx, (parent, prefix) in enumerate(chosen):
-        live = r.execute(env, parent['actions'])
+        live = replay_search.execute(env, parent['actions'])
         if not live['valid']:
             raise RuntimeError('Full-horizon reference invalid')
         live.update(privileged=True, candidate_id=f'reference:{idx}')
@@ -288,7 +290,7 @@ def run_base(native, env, source, folder, args):
         except (MessageError, SimulationError) as exc:
             reference.update(native_error=str(exc), score_equal=None)
         refs.append(reference)
-        seen.add(p.effective(live['actions'], env.cards))
+        seen.add(phase_search.effective(live['actions'], env.cards))
         play_prefix(env, prefix)
         targets = [
             b
@@ -324,7 +326,7 @@ def run_base(native, env, source, folder, args):
                 )
     # Fixed whole-tail crossovers of verified diverse openings and main
     # armies. This is intentionally a macro mutation, not point jitter.
-    seen.update(p.effective(row['actions'], env.cards) for row in rows)
+    seen.update(phase_search.effective(row['actions'], env.cards) for row in rows)
     for i, (parent, _) in enumerate(chosen):
         for j, (donor, _) in enumerate(chosen):
             if i == j:
@@ -333,7 +335,7 @@ def run_base(native, env, source, folder, args):
                 actions = splice(env, parent, donor, shift)
                 if actions is None:
                     continue
-                key = p.effective(actions, env.cards)
+                key = phase_search.effective(actions, env.cards)
                 if key in seen:
                     continue
                 seen.add(key)
@@ -348,18 +350,20 @@ def run_base(native, env, source, folder, args):
                         privileged=True,
                     )
                 )
-    r.m.write_json(folder / 'references.json', refs)
-    r.m.write_json(folder / 'proposals.json', jobs)
+    multi3.write_json(folder / 'references.json', refs)
+    multi3.write_json(folder / 'proposals.json', jobs)
     t = clock()
 
     def run(job):
         if job['kind'] == 'adaptive':
             live = adaptive_branch(env, layout, job['prefix'], job['entry'], job['profile'])
         else:
-            live = r.execute(copy(env), job['actions'])
+            live = replay_search.execute(copy(env), job['actions'])
         job['live'] = live
         if live.get('valid'):
-            job['counterfactual'] = p.changes(chosen[job['parent']][0]['actions'], live['actions'], env.cards)
+            job['counterfactual'] = phase_search.changes(
+                chosen[job['parent']][0]['actions'], live['actions'], env.cards
+            )
             job['delta'] = {k: live[k] - refs[job['parent']]['live'][k] for k in ('stars', 'destruction', 'tick')}
         return job
 
@@ -373,34 +377,38 @@ def run_base(native, env, source, folder, args):
     archive = [x['live'] for x in refs]
     # Recheck the top new candidates against the canonical evaluator before
     # any become an elite. Full scores and exact executed scripts must agree.
-    checked = {p.effective(x['live']['actions'], env.cards) for x in refs}
+    checked = {phase_search.effective(x['live']['actions'], env.cards) for x in refs}
     verified = 0
-    for j in sorted(valid, key=lambda x: r.finish_rank(x['live']), reverse=True):
+    for j in sorted(valid, key=lambda x: replay_search.finish_rank(x['live']), reverse=True):
         if verified >= args.verify and j['live']['stars'] < 3:
             break
-        key = p.effective(j['live']['actions'], env.cards)
+        key = phase_search.effective(j['live']['actions'], env.cards)
         if key in checked:
             continue
         checked.add(key)
-        live = r.execute(env, j['live']['actions'])
-        if not live['valid'] or score(live) != score(j['live']) or p.effective(live['actions'], env.cards) != key:
+        live = replay_search.execute(env, j['live']['actions'])
+        if (
+            not live['valid']
+            or score(live) != score(j['live'])
+            or phase_search.effective(live['actions'], env.cards) != key
+        ):
             raise RuntimeError('Adaptive/splice replay mismatch')
         j['verified'] = True
         verified += 1
         archive.append(dict(live, privileged=True, candidate_id=j['id']))
-    best = max(archive, key=r.finish_rank)
-    r.m.save_best(folder, env, best)
-    r.m.write_json(folder / 'trials.json', jobs)
+    best = max(archive, key=replay_search.finish_rank)
+    multi3.save_best(folder, env, best)
+    multi3.write_json(folder / 'trials.json', jobs)
     metrics = dict(
-        old_best=score(max(rows, key=r.finish_rank)),
-        full_horizon_baseline=score(max((x['live'] for x in refs), key=r.finish_rank)),
+        old_best=score(max(rows, key=replay_search.finish_rank)),
+        full_horizon_baseline=score(max((x['live'] for x in refs), key=replay_search.finish_rank)),
         best=score(best),
         best_id=best['candidate_id'],
         proposals=len(jobs),
         valid=len(valid),
         verified=sum(bool(j.get('verified')) for j in jobs),
         verified_triples=sum(j.get('verified', False) and j['live']['stars'] == 3 for j in valid),
-        unique_executed=len({p.effective(j['live']['actions'], env.cards) for j in valid}),
+        unique_executed=len({phase_search.effective(j['live']['actions'], env.cards) for j in valid}),
         elapsed_s=clock() - t,
         categories={
             kind: dict(
@@ -442,7 +450,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--bases', nargs='+', choices=p.BASES, default=['Base15', 'Base11'])
+    parser.add_argument('--bases', nargs='+', choices=phase_search.BASES, default=['Base15', 'Base11'])
     parser.add_argument('--prefixes', type=int, default=4)
     parser.add_argument('--entries', type=int, default=4)
     parser.add_argument('--verify', type=int, default=8)
@@ -450,14 +458,14 @@ def main():
     args = parser.parse_args()
     if min(args.prefixes, args.entries, args.verify, args.workers) < 1 or len(set(args.bases)) != len(args.bases):
         parser.error('Positive budgets and distinct bases required')
-    engine = p.validate_source(args.run)
+    engine = phase_search.validate_source(args.run)
     args.out.mkdir(parents=True)
     report = dict(
         status='running',
         privileged=True,
         split='training',
         engine=engine,
-        project=revision(r.m.REPO),
+        project=revision(multi3.REPO),
         source_run=str(args.run),
         evaluation='native_full_horizon',
         prefixes=args.prefixes,
@@ -466,26 +474,26 @@ def main():
         bases={},
     )
     try:
-        r.m.torch.set_num_threads(1)
-        with r.m.Engine(args.workers) as native:
+        multi3.torch.set_num_threads(1)
+        with multi3.Engine(args.workers) as native:
             for name in args.bases:
                 folder = args.out / name
                 folder.mkdir()
-                setup, _ = r.m.prepare(native, 'bases/' + name + '.json')
-                env = r.m.LaloEnv(native, setup)
+                setup, _ = multi3.prepare(native, 'bases/' + name + '.json')
+                env = multi3.LaloEnv(native, setup)
                 private = dict(setup=setup, cards=env.cards, engine=engine)
-                if json.loads(json.dumps(private)) != e.load(args.run / name / 'setup.json'):
+                if json.loads(json.dumps(private)) != elite_refine.load(args.run / name / 'setup.json'):
                     raise ValueError('Setup mismatch')
                 env.full_horizon = True
-                r.m.write_json(folder / 'setup.json', private)
+                multi3.write_json(folder / 'setup.json', private)
                 report['bases'][name] = run_base(native, env, args.run / name, folder, args)
-                r.m.write_json(args.out / 'summary.json', report)
+                multi3.write_json(args.out / 'summary.json', report)
         report['status'] = 'completed'
     except BaseException as exc:
         report.update(status='failed', error=f'{type(exc).__name__}: {exc}')
         raise
     finally:
-        r.m.write_json(args.out / 'summary.json', report)
+        multi3.write_json(args.out / 'summary.json', report)
 
 
 if __name__ == '__main__':

@@ -11,10 +11,12 @@ from statistics import mean
 from math import dist
 
 import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
-import macro_search as m
-import route_refine as q
-import replay_search as r
-import phase_search as p
+import elite_refine
+import multi3
+import macro_search
+import route_refine
+import replay_search
+import phase_search
 from engine_probe import digest, revision
 from replay_benchmark import score
 
@@ -38,9 +40,9 @@ def transplant(env, recipient, donor, window, mode):
     Positions and ordering are tested separately. The original inventory,
     number of commands, and all slots outside this block stay unchanged.
     """
-    a = p.effective(recipient['actions'], env.cards)
-    b = p.effective(donor['actions'], env.cards)
-    start = m.prefix_of(env, recipient)['tick']
+    a = phase_search.effective(recipient['actions'], env.cards)
+    b = phase_search.effective(donor['actions'], env.cards)
+    start = macro_search.prefix_of(env, recipient)['tick']
     lo, hi = window
     counterpart = dict(zip(occurrence_keys(b), b))
     keys = occurrence_keys(a)
@@ -63,11 +65,11 @@ def transplant(env, recipient, donor, window, mode):
     for slot, (_, _, card, cell) in zip(indices, candidates):
         out[slot] = (a[slot][0], card, cell)
     out = tuple(out)
-    if out == a or not p.warden_guard(a, out, env.cards):
+    if out == a or not phase_search.warden_guard(a, out, env.cards):
         return None
     if any(not env.cell_mask(c)[cell] for _, c, cell in out):
         return None
-    actions = p.compile_actions(out)
+    actions = phase_search.compile_actions(out)
     if actions is None:
         return None
     return actions, dict(window=window, mode=mode, matched=len(indices), changes=sum(x != y for x, y in zip(a, out)))
@@ -86,7 +88,7 @@ def stage_samples(trace, start, env):
         f = max((f for f in frames if f['tick'] <= tick), key=lambda f: f['tick'], default=None)
         if f is None:
             continue
-        loons = q.balloon_rows(f)
+        loons = route_refine.balloon_rows(f)
         sent = Counter(
             env.cards[x['action'][0]]['name'] for x in frames if x['tick'] < f['tick'] and x['action'] is not None
         )
@@ -106,7 +108,13 @@ def stage_samples(trace, start, env):
                 cleanup_sent=sent['Minion'] + sent['Archer'],
                 warden_alive=ward is not None,
                 warden_coverage=(
-                    sum(dist(q.point(x), q.point(ward)) <= q.WARDEN_RADIUS for x in loons) / len(loons) if ward else 0.0
+                    sum(
+                        dist(route_refine.point(x), route_refine.point(ward)) <= route_refine.WARDEN_RADIUS
+                        for x in loons
+                    )
+                    / len(loons)
+                    if ward
+                    else 0.0
                 )
                 if loons
                 else None,
@@ -118,24 +126,24 @@ def stage_samples(trace, start, env):
 
 def select_pairs(env, refs, trials, limit):
     pairs = []
-    for idx, ref in sorted(enumerate(refs), key=lambda x: r.finish_rank(x[1]['live']), reverse=True):
+    for idx, ref in sorted(enumerate(refs), key=lambda x: replay_search.finish_rank(x[1]['live']), reverse=True):
         parent = ref['live']
-        prefix = m.prefix_of(env, parent)
+        prefix = macro_search.prefix_of(env, parent)
         if prefix is None:
             continue
         options = []
         for trial in trials:
             if trial['kind'] != 'adaptive' or trial['parent'] != idx or not trial['live'].get('valid'):
                 continue
-            other = m.prefix_of(env, trial['live'])
-            if other is None or m.prefix_key(env, other) != m.prefix_key(env, prefix):
+            other = macro_search.prefix_of(env, trial['live'])
+            if other is None or macro_search.prefix_key(env, other) != macro_search.prefix_key(env, prefix):
                 continue
             options.append((dist(other['entry'], prefix['entry']), trial))
         if not options:
             continue
         # Identical actual entry first; otherwise explicitly report distance.
         nearest = min(x[0] for x in options)
-        trial = max((x[1] for x in options if x[0] == nearest), key=lambda x: r.finish_rank(x['live']))
+        trial = max((x[1] for x in options if x[0] == nearest), key=lambda x: replay_search.finish_rank(x['live']))
         pairs.append(
             dict(
                 reference=parent,
@@ -151,12 +159,12 @@ def select_pairs(env, refs, trials, limit):
 
 
 def replay_trace(env, row, folder, label):
-    trace = q.FlightTrace(env)
-    live = r.execute(env, row['actions'], observer=trace)
+    trace = route_refine.FlightTrace(env)
+    live = replay_search.execute(env, row['actions'], observer=trace)
     if not live['valid'] or score(live) != score(row):
         raise RuntimeError(f'Reference replay mismatch: {label}')
     summary = trace.summary()
-    prefix = m.prefix_of(env, row)
+    prefix = macro_search.prefix_of(env, row)
     opening = trace.by_tick[prefix['tick']]
     fingerprint = digest(
         dict(
@@ -181,14 +189,14 @@ def replay_trace(env, row, folder, label):
 
 
 def run_base(env, source, folder, args):
-    refs = m.e.load(source / 'references.json')
-    trials = m.e.load(source / 'trials.json')
-    best = m.e.load(source / 'best.json')
+    refs = elite_refine.load(source / 'references.json')
+    trials = elite_refine.load(source / 'trials.json')
+    best = elite_refine.load(source / 'best.json')
     pairs = select_pairs(env, refs, trials, args.pairs)
     if not pairs:
         raise RuntimeError('No matched opening comparisons')
-    seen = {p.effective(x['live']['actions'], env.cards) for x in refs}
-    seen.update(p.effective(x['live']['actions'], env.cards) for x in trials if x['live'].get('valid'))
+    seen = {phase_search.effective(x['live']['actions'], env.cards) for x in refs}
+    seen.update(phase_search.effective(x['live']['actions'], env.cards) for x in trials if x['live'].get('valid'))
     jobs = []
     comparisons = []
     for i, pair in enumerate(pairs):
@@ -217,7 +225,7 @@ def run_base(env, source, folder, args):
                     if candidate is None:
                         continue
                     actions, edit = candidate
-                    key = p.effective(actions, env.cards)
+                    key = phase_search.effective(actions, env.cards)
                     if key in seen:
                         continue
                     seen.add(key)
@@ -232,14 +240,14 @@ def run_base(env, source, folder, args):
                             actions=actions,
                             edit=edit,
                             privileged=True,
-                            counterfactual=p.changes(recipient['actions'], actions, env.cards),
+                            counterfactual=phase_search.changes(recipient['actions'], actions, env.cards),
                         )
                     )
-    r.m.write_json(folder / 'comparisons.json', comparisons)
-    r.m.write_json(folder / 'proposals.json', jobs)
+    multi3.write_json(folder / 'comparisons.json', comparisons)
+    multi3.write_json(folder / 'proposals.json', jobs)
 
     def run(job):
-        live = r.execute(copy(env), job['actions'])
+        live = replay_search.execute(copy(env), job['actions'])
         job['live'] = live
         if live['valid']:
             job['delta'] = [a - b for a, b in zip(score(live), job['parent_score'])]
@@ -252,21 +260,21 @@ def run_base(env, source, folder, args):
     valid = [j for j in jobs if j['live']['valid']]
     archive = [best]
     verified_keys = set()
-    for j in sorted(valid, key=lambda j: r.finish_rank(j['live']), reverse=True):
+    for j in sorted(valid, key=lambda j: replay_search.finish_rank(j['live']), reverse=True):
         if len(verified_keys) >= args.verify and j['live']['stars'] < 3:
             break
-        key = p.effective(j['live']['actions'], env.cards)
+        key = phase_search.effective(j['live']['actions'], env.cards)
         if key in verified_keys:
             continue
         verified_keys.add(key)
-        live = r.execute(env, j['live']['actions'])
+        live = replay_search.execute(env, j['live']['actions'])
         if not live['valid'] or score(live) != score(j['live']):
             raise RuntimeError('Block replay mismatch')
         j['verified'] = True
         archive.append(dict(live, privileged=True, candidate_id=j['id']))
-    best_new = max(archive, key=r.finish_rank)
-    r.m.save_best(folder, env, best_new)
-    r.m.write_json(folder / 'trials.json', jobs)
+    best_new = max(archive, key=replay_search.finish_rank)
+    multi3.save_best(folder, env, best_new)
+    multi3.write_json(folder / 'trials.json', jobs)
     summary = dict(
         baseline=score(best),
         best=score(best_new),
@@ -315,15 +323,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--bases', nargs='+', choices=p.BASES, default=['Base15', 'Base11'])
+    parser.add_argument('--bases', nargs='+', choices=phase_search.BASES, default=['Base15', 'Base11'])
     parser.add_argument('--pairs', type=int, default=1)
     parser.add_argument('--verify', type=int, default=6)
     parser.add_argument('--workers', type=int, default=2)
     args = parser.parse_args()
     if min(args.pairs, args.verify, args.workers) < 1 or len(set(args.bases)) != len(args.bases):
         parser.error('Positive budgets and distinct bases required')
-    engine = p.validate_source(args.run)
-    manifest = m.e.load(args.run / 'summary.json')
+    engine = phase_search.validate_source(args.run)
+    manifest = elite_refine.load(args.run / 'summary.json')
     if manifest.get('evaluation') != 'native_full_horizon':
         raise ValueError('Require full-horizon macro source')
     args.out.mkdir(parents=True)
@@ -332,34 +340,34 @@ def main():
         privileged=True,
         split='training',
         engine=engine,
-        project=revision(r.m.REPO),
+        project=revision(multi3.REPO),
         evaluation='native_full_horizon',
         source_run=str(args.run),
         bases={},
     )
     try:
-        r.m.torch.set_num_threads(1)
-        with r.m.Engine(args.workers) as native:
+        multi3.torch.set_num_threads(1)
+        with multi3.Engine(args.workers) as native:
             if not getattr(native.pool, 'actor_visuals_available', False):
                 raise RuntimeError('Native actor targeting required')
             for name in args.bases:
                 folder = args.out / name
                 folder.mkdir()
-                setup, _ = r.m.prepare(native, 'bases/' + name + '.json')
-                env = r.m.LaloEnv(native, setup)
+                setup, _ = multi3.prepare(native, 'bases/' + name + '.json')
+                env = multi3.LaloEnv(native, setup)
                 private = dict(setup=setup, cards=env.cards, engine=engine)
-                if json.loads(json.dumps(private)) != m.e.load(args.run / name / 'setup.json'):
+                if json.loads(json.dumps(private)) != elite_refine.load(args.run / name / 'setup.json'):
                     raise ValueError('Setup mismatch')
                 env.full_horizon = True
-                r.m.write_json(folder / 'setup.json', private)
+                multi3.write_json(folder / 'setup.json', private)
                 report['bases'][name] = run_base(env, args.run / name, folder, args)
-                r.m.write_json(args.out / 'summary.json', report)
+                multi3.write_json(args.out / 'summary.json', report)
         report['status'] = 'completed'
     except BaseException as exc:
         report.update(status='failed', error=f'{type(exc).__name__}: {exc}')
         raise
     finally:
-        r.m.write_json(args.out / 'summary.json', report)
+        multi3.write_json(args.out / 'summary.json', report)
 
 
 if __name__ == '__main__':

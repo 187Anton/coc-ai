@@ -49,11 +49,11 @@ class ObservationTests(unittest.TestCase):
         actual, _ = fixture("Base07")
         from lalo_tactics import Layout, Controller, SQUAD
         from copy import deepcopy
-        import multi3 as m
+        import multi3
         with redirect_stdout(StringIO()):
             public = LaloEnv(actual.engine, lookahead.public_setup(actual.engine, "Base07"))
         layout = Layout(public)
-        _, params = m.candidates("selinho", len(layout.openings),
+        _, params = multi3.candidates("selinho", len(layout.openings),
                                  SimpleNamespace(seed=41, batch=1), 0, [])[0]
         params["burst"] = 6
         army = ArmyState(tuple((c["kind"], c["source"], int(c["name"] in (SQUAD, "Poison")))
@@ -76,7 +76,7 @@ class ObservationTests(unittest.TestCase):
         actual, _ = fixture("Base07")
         from lalo_tactics import Layout, Controller
         from copy import deepcopy
-        import multi3 as m
+        import multi3
         with redirect_stdout(StringIO()):
             public = LaloEnv(actual.engine, lookahead.public_setup(actual.engine, "Base07"))
         initial = Layout(public)
@@ -94,7 +94,7 @@ class ObservationTests(unittest.TestCase):
         self.assertTrue(layout.defense(item))
         self.assertGreater(layout.base.air_threat(item), 0)
         self.assertNotIn(item["id"], initial.edge_for)
-        _, params = m.candidates("itzu", len(layout.openings), SimpleNamespace(seed=41,batch=1),0,[])[0]
+        _, params = multi3.candidates("itzu", len(layout.openings), SimpleNamespace(seed=41,batch=1),0,[])[0]
         self.assertIn(item, Controller(view, layout, params).live())
         view.update(GameState(tick=11, buildings=(replace(tesla, hp=0, hp_fraction=0),), army=army))
         self.assertNotIn(item, Controller(view, layout, params).live())
@@ -125,11 +125,11 @@ class ObservationTests(unittest.TestCase):
         self.assertIsNone(first_difference([], []))
         actual, _ = fixture("Base07")
         from lalo_tactics import Layout
-        import multi3 as m
+        import multi3
         with redirect_stdout(StringIO()):
             public = LaloEnv(actual.engine, lookahead.public_setup(actual.engine, "Base07"))
         layout = Layout(public)
-        _, params = m.candidates("itzu", len(layout.openings),
+        _, params = multi3.candidates("itzu", len(layout.openings),
                                  SimpleNamespace(seed=41, batch=1), 0, [])[0]
         with self.assertRaisesRegex(ValueError, "Only public simulation"):
             reactive(actual, public, layout, params, capture=True)

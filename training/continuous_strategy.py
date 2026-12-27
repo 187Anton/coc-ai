@@ -11,10 +11,10 @@ from time import monotonic
 from types import SimpleNamespace
 import numpy as np
 
-import multi3 as m
-import attack_search as a
-import strategic_search as s
-import lookahead as l
+import multi3
+import attack_search
+import strategic_search
+import lookahead
 from lalo_tactics import Layout
 from observe_plans import reactive
 from engine_probe import digest
@@ -22,7 +22,7 @@ from base_map import center
 
 
 def public_env(native, base, training):
-    env = m.LaloEnv(native, l.public_setup(native, base, training=training, validation=not training))
+    env = multi3.LaloEnv(native, lookahead.public_setup(native, base, training=training, validation=not training))
     env.full_horizon = True
     return env, Layout(env)
 
@@ -62,7 +62,7 @@ def concept_schedule(seed):
     """Keep 6 different objectives per 18 plans, swap styles in the next block."""
     rng = random.Random(f"concepts:{seed}")
     while True:
-        concepts = list(s.CONCEPTS)
+        concepts = list(strategic_search.CONCEPTS)
         rng.shuffle(concepts)
         for offset in (0, 1):
             for index, concept in enumerate(concepts):
@@ -79,20 +79,20 @@ def candidates(public, layout, base, setup, seed, count, feature, known=()):
         # concept to the same style for every layout and training round.
         slot = len(pool) % 3
         concept, style = next(schedule) if slot == 1 else (None, 'itzu' if slot == 0 else 'selinho')
-        params = m.candidates(style, len(layout.openings), SimpleNamespace(seed=rng.randrange(2**30), batch=1), 0, [])[
-            0
-        ][1]
+        params = multi3.candidates(
+            style, len(layout.openings), SimpleNamespace(seed=rng.randrange(2**30), batch=1), 0, []
+        )[0][1]
         params['opening'] = rng.randrange(len(layout.openings))
-        params.update(rng.choice(({},) + a.FORMATIONS))
+        params.update(rng.choice(({},) + attack_search.FORMATIONS))
         c = dict(kind='macro', operator='fresh', params=params)
         if concept is not None:
             try:
-                plan = s.geometry(layout, concept, rng.randrange(96))
+                plan = strategic_search.geometry(layout, concept, rng.randrange(96))
             except (ValueError, IndexError):
                 continue
             params.update(opening=0, entry_slot=plan['entry_slot'])
             c.update(operator='concept:' + concept, plan=plan)
-        ident = 'public-' + digest([base, setup, a.key(params), c.get('plan')])
+        ident = 'public-' + digest([base, setup, attack_search.key(params), c.get('plan')])
         if ident in seen:
             continue
         seen.add(ident)

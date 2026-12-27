@@ -53,14 +53,14 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(4, len(board["items"]))
 
     def test_prefix_divergence_and_cleanup(self):
-        import multi3 as m
+        import multi3
         env, _ = fixture("Base07")
         with self.assertRaisesRegex(ValueError, "public_setup"):
             planner.plan(env, None, {}, budget=2, width=2, horizon=10, interval=6)
         with contextlib.redirect_stdout(io.StringIO()):
             public = planner.public_setup(env.engine, "Base07")
-        env = m.LaloEnv(env.engine, public)
-        layout = m.Layout(env)
+        env = multi3.LaloEnv(env.engine, public)
+        layout = multi3.Layout(env)
         with self.assertRaisesRegex(RuntimeError, "diverged"):
             planner._rollout(env, layout, [(0, 0)], None, object(), {}, 100, 50)
         self.assertIsNone(env.battle)
@@ -70,11 +70,11 @@ class PlannerTests(unittest.TestCase):
             planner.plan(env, layout, {}, budget=4, width=3, horizon=10, interval=12)
 
     def test_budget_and_commit(self):
-        import multi3 as m
+        import multi3
         for name in planner.BASES:
             env, layout = fixture(name)
             args = SimpleNamespace(seed=41, batch=2)
-            seed, p = m.candidates("itzu", len(layout.openings), args, 0, [])[0]
+            seed, p = multi3.candidates("itzu", len(layout.openings), args, 0, [])[0]
             seen = []
             # Prefer the second opening and require that its prefix is transferred.
             original = planner.score

@@ -12,8 +12,9 @@ from pathlib import Path
 import random
 from time import perf_counter as clock
 
-import phase_search as p
-import replay_search as r
+import multi3
+import phase_search
+import replay_search
 from replay_benchmark import document, score
 from engine_probe import digest, revision
 from localization import MessageError
@@ -22,16 +23,16 @@ from clash_sim import SimulationError
 
 def fresh_candidates(env, roots, known, seed, per_group):
     rng = random.Random(seed)
-    seen = set(known) | {p.effective(x['actions'],env.cards) for x in roots}
+    seen = set(known) | {phase_search.effective(x['actions'],env.cards) for x in roots}
     jobs, shortages = [], []
-    for phase, operator, count, n in product(p.PHASES,p.OPERATORS,(1,2),range(per_group)):
+    for phase, operator, count, n in product(phase_search.PHASES,phase_search.OPERATORS,(1,2),range(per_group)):
         root = roots[(len(jobs)+len(shortages))%len(roots)]
         for _ in range(500):
-            proposal = p.mutate(env,root,rng,phase,operator,count)
+            proposal = phase_search.mutate(env,root,rng,phase,operator,count)
             if proposal is None:
                 continue
             actions, mutation = proposal
-            key = p.effective(actions,env.cards)
+            key = phase_search.effective(actions,env.cards)
             if key in seen:
                 continue
             seen.add(key)
@@ -43,14 +44,14 @@ def fresh_candidates(env, roots, known, seed, per_group):
 
 
 def controls(env, root):
-    commands = list(p.effective(root['actions'],env.cards))
+    commands = list(phase_search.effective(root['actions'],env.cards))
     cards = env.cards
     hero = next(i for i,(_,c,_) in enumerate(commands) if cards[c]['kind']=='hero')
     _,hc,hp = commands[hero]
     ability = next(i for i,(_,c,_) in enumerate(commands)
                    if cards[c]['kind']=='hero_ability' and cards[c]['source']==cards[hc]['source'])
     def job(name, script):
-        actions = p.compile_actions(script)
+        actions = phase_search.compile_actions(script)
         if actions is None:
             raise ValueError(f'Cannot compile diagnostic control: {name}')
         return dict(kind=name,parent_seed=root['seed'],actions=actions)
@@ -80,8 +81,8 @@ def apparent_success(row):
 
 
 def compare(job, live, batch, compile_error, cards, native_error=None):
-    requested = p.effective(job['actions'],cards)
-    executed = p.effective(live['execution_trace']['executed_actions'],cards)
+    requested = phase_search.effective(job['actions'],cards)
+    executed = phase_search.effective(live['execution_trace']['executed_actions'],cards)
     accepted = bool(batch is not None and apparent_success(batch))
     comparable = live['result']['valid'] and accepted
     same = score(live['result'])[:2] == score(batch,True)[:2] if comparable else None
@@ -129,7 +130,7 @@ def evaluate(engine,env,jobs,workers):
     batch_s=clock()-start
     def run(job):
         trace={}
-        row=r.execute(copy(env),job['actions'],trace=trace)
+        row=replay_search.execute(copy(env),job['actions'],trace=trace)
         return dict(result=row,execution_trace=trace)
     start=clock()
     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -160,44 +161,44 @@ def main():
     parser.add_argument('--run',type=Path,required=True,help='Original replay search')
     parser.add_argument('--exclude',type=Path,required=True,help='Completed phase search, exclude previously proposed commands')
     parser.add_argument('--out',type=Path,required=True)
-    parser.add_argument('--bases',nargs='+',choices=p.BASES,default=list(p.BASES))
+    parser.add_argument('--bases',nargs='+',choices=phase_search.BASES,default=list(phase_search.BASES))
     parser.add_argument('--workers',type=int,default=2)
     parser.add_argument('--per-group',type=int,default=2)
     parser.add_argument('--seed',type=int,default=517)
     args=parser.parse_args()
     if min(args.workers,args.per_group)<1 or len(set(args.bases))!=len(args.bases):
         parser.error('Positive workers/per-group and distinct bases required')
-    engine_rev=p.validate_source(args.run)
-    p.validate_source(args.exclude)
+    engine_rev=phase_search.validate_source(args.run)
+    phase_search.validate_source(args.exclude)
     manifest=json.loads((args.exclude/'summary.json').read_text())
     args.out.mkdir(parents=True)
     report=dict(status='running',privileged=True,split='training',engine=engine_rev,
-                project=revision(r.m.REPO),source_run=str(args.run),excluded_run=str(args.exclude),
+                project=revision(multi3.REPO),source_run=str(args.run),excluded_run=str(args.exclude),
                 seed=args.seed,workers=args.workers,per_group=args.per_group,bases={})
     try:
-        r.m.torch.set_num_threads(1)
-        with r.m.Engine(args.workers) as native:
+        multi3.torch.set_num_threads(1)
+        with multi3.Engine(args.workers) as native:
             for name in args.bases:
-                setup,_=r.m.prepare(native,'bases/'+name+'.json')
-                env=r.m.LaloEnv(native,setup)
+                setup,_=multi3.prepare(native,'bases/'+name+'.json')
+                env=multi3.LaloEnv(native,setup)
                 setup_hash=digest(dict(setup=setup,cards=env.cards,engine=engine_rev))
                 source=manifest['bases'][name]
                 if source['setup_hash']!=setup_hash:
                     raise ValueError('Excluded run has a different setup')
-                roots=p.load_roots(env,args.run/name/'parents.json')
+                roots=phase_search.load_roots(env,args.run/name/'parents.json')
                 known=set()
                 historical=json.loads((args.run/name/'trials.json').read_text())
                 for row in historical:
                     if row.get('actions'):
-                        known.add(p.effective(row['actions'],env.cards))
+                        known.add(phase_search.effective(row['actions'],env.cards))
                     if row.get('proposed_actions'):
-                        known.add(p.effective(row['proposed_actions'],env.cards))
+                        known.add(phase_search.effective(row['proposed_actions'],env.cards))
                 for arm in source['arms']:
                     for line in (args.exclude/name/arm/'trials.jsonl').read_text().splitlines():
                         row=json.loads(line)
-                        known.add(p.effective(row['proposed_actions'],env.cards))
+                        known.add(phase_search.effective(row['proposed_actions'],env.cards))
                         if row.get('actions'):
-                            known.add(p.effective(row['actions'],env.cards))
+                            known.add(phase_search.effective(row['actions'],env.cards))
                 fresh,shortages=fresh_candidates(env,roots,known,args.seed,args.per_group)
                 negative=controls(env,roots[0])
                 # Keep timing for fresh scripts separate from negative controls.
@@ -210,7 +211,7 @@ def main():
                 stats=dict(setup_hash=setup_hash,excluded_keys=len(known),fresh=metrics(fresh_rows),controls=metrics(control_rows),
                            timing=timing,control_timing=control_timing,shortages=shortages)
                 report['bases'][name]=stats
-                r.m.write_json(args.out/'summary.json',report)
+                multi3.write_json(args.out/'summary.json',report)
                 print(name,json.dumps(stats),flush=True)
         report['status']='completed'
         report['admission_policy']='live_verification_required'
@@ -218,7 +219,7 @@ def main():
         report.update(status='failed',error=f'{type(e).__name__}: {e}')
         raise
     finally:
-        r.m.write_json(args.out/'summary.json',report)
+        multi3.write_json(args.out/'summary.json',report)
 
 
 if __name__=='__main__':

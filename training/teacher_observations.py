@@ -11,7 +11,7 @@ import gzip
 import json
 from pathlib import Path
 
-import multi3 as m
+import multi3
 import lookahead
 import strength_probe as strength
 from game_state import EngineStateProvider
@@ -222,10 +222,10 @@ def export(engine, examples, out, manifest, *, visible_combat=False):
         if base not in strength.DEVELOPMENT:
             raise ValueError('Non-training base')
         if base not in cache:
-            setup, _ = m.prepare(engine, 'bases/' + base + '.json')
+            setup, _ = multi3.prepare(engine, 'bases/' + base + '.json')
             cache[base] = (
-                m.LaloEnv(engine, setup),
-                m.LaloEnv(engine, lookahead.public_setup(engine, base, training=True)),
+                multi3.LaloEnv(engine, setup),
+                multi3.LaloEnv(engine, lookahead.public_setup(engine, base, training=True)),
             )
         actual, public = cache[base]
         filename = f'episode_{i:04d}.jsonl.gz'
@@ -245,7 +245,7 @@ def export(engine, examples, out, manifest, *, visible_combat=False):
         totals.update({k: result[k] for k in ('decisions', 'exported', 'excluded_public_mask', 'revealed_teslas')})
         labels.update(result['labels'])
         manifest.update(totals=dict(totals), label_counts=dict(labels))
-        m.write_json(out / 'summary.json', manifest)
+        multi3.write_json(out / 'summary.json', manifest)
         print(base, filename, result, flush=True)
     return manifest
 
@@ -263,24 +263,24 @@ def main():
         status='running',
         split='training',
         engine=version,
-        project=revision(m.REPO),
+        project=revision(multi3.REPO),
         corpus=str(args.corpus),
         observation_source='public_engine_proxy',
         label_source='privileged_verified_teacher',
         visible_combat=args.visible_combat,
         episodes=[],
     )
-    m.write_json(args.out / 'summary.json', manifest)
+    multi3.write_json(args.out / 'summary.json', manifest)
     try:
-        m.torch.set_num_threads(1)
-        with m.Engine(1) as engine:
+        multi3.torch.set_num_threads(1)
+        with multi3.Engine(1) as engine:
             export(engine, examples, args.out, manifest, visible_combat=args.visible_combat)
         manifest['status'] = 'completed'
     except BaseException as e:
         manifest.update(status='failed', error=f'{type(e).__name__}: {e}')
         raise
     finally:
-        m.write_json(args.out / 'summary.json', manifest)
+        multi3.write_json(args.out / 'summary.json', manifest)
     print('public teacher observations summary', dict(manifest, episodes=len(manifest['episodes'])), flush=True)
 
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from statistics import mean
 
 import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
-import multi3 as m
+import multi3
 import strength_probe as strength
 from lalo_tactics import Layout
 from engine_probe import revision, ENGINE_DIR
@@ -26,7 +26,7 @@ def summarize(pairs, arm_name="protected"):
     losses = sum(outcome(b) < outcome(a) for a, b in zip(baseline, protected))
 
     def arm(rows):
-        result = m.summary(rows)
+        result = multi3.summary(rows)
         result['mean_stars'] = mean(r['stars'] for r in rows)
         result['failure_counts'] = {
             flag: sum(flag in r['diagnostic']['flags'] for r in rows)
@@ -54,8 +54,8 @@ def summarize(pairs, arm_name="protected"):
 def compare(engine, name, args):
     if name not in strength.DEVELOPMENT:
         raise ValueError('Privileged benchmark is restricted to training bases')
-    setup, _ = m.prepare(engine, 'bases/' + name + '.json')
-    env = m.LaloEnv(engine, setup)
+    setup, _ = multi3.prepare(engine, 'bases/' + name + '.json')
+    env = multi3.LaloEnv(engine, setup)
     layout = Layout(env, diagnostic_full=True)
     variant = getattr(args, "variant", "protection")
     arm_name = "protected" if variant == "protection" else "routed"
@@ -64,11 +64,11 @@ def compare(engine, name, args):
         folder = args.out / name / method
         folder.mkdir(parents=True)
         pairs = []
-        for seed, params in m.candidates(method, len(layout.openings), args, 0, []):
+        for seed, params in multi3.candidates(method, len(layout.openings), args, 0, []):
             a = strength.fight(env, layout, seed, params)
             b = strength.fight(env, layout, seed, dict(params, **{variant: True}))
             pairs.append(dict(seed=seed, baseline=a, **{arm_name: b}))
-            m.write_json(folder / 'pairs.json', pairs)
+            multi3.write_json(folder / 'pairs.json', pairs)
             print(
                 name,
                 method,
@@ -87,7 +87,7 @@ def compare(engine, name, args):
             dst = folder / arm
             dst.mkdir()
             rows = [p[arm] for p in pairs]
-            m.save_best(dst, env, max(rows, key=m.rank))
+            multi3.save_best(dst, env, max(rows, key=multi3.rank))
             seen = set()
             for row in rows:
                 signature = tuple(tuple(a) for a in row['moves'])
@@ -95,7 +95,7 @@ def compare(engine, name, args):
                     seen.add(signature)
                     target = dst / 'verified_triples' / str(row['seed'])
                     target.mkdir(parents=True)
-                    m.save_best(target, env, row)
+                    multi3.save_best(target, env, row)
         result[method] = summarize(pairs, arm_name)
         print(name, method, result[method], flush=True)
     return result
@@ -118,25 +118,25 @@ def main():
         privileged=True,
         split='training',
         engine=revision(ENGINE_DIR),
-        project=revision(m.REPO),
+        project=revision(multi3.REPO),
         batch=args.batch,
         seed=args.seed,
         variant=args.variant,
         bases={},
     )
-    m.write_json(args.out / 'summary.json', result)
+    multi3.write_json(args.out / 'summary.json', result)
     try:
-        m.torch.set_num_threads(1)
-        with m.Engine(1) as engine:
+        multi3.torch.set_num_threads(1)
+        with multi3.Engine(1) as engine:
             for name in args.bases:
                 result['bases'][name] = compare(engine, name, args)
-                m.write_json(args.out / 'summary.json', result)
+                multi3.write_json(args.out / 'summary.json', result)
         result['status'] = 'completed'
     except BaseException as error:
         result.update(status='failed', error=f'{type(error).__name__}: {error}')
         raise
     finally:
-        m.write_json(args.out / 'summary.json', result)
+        multi3.write_json(args.out / 'summary.json', result)
 
 
 if __name__ == '__main__':

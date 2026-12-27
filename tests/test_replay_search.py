@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from support import fixture
+import multi3
 import replay_search as search
 import strength_probe as strength
 from base_map import cell_of, center
@@ -48,7 +49,7 @@ class ReplaySearchTests(unittest.TestCase):
         env, _ = fixture('Base07')
         env.full_horizon = True
         layout = Layout(env, diagnostic_full=True)
-        params = search.m.candidates('itzu', len(layout.openings), SimpleNamespace(seed=301, batch=1), 0, [])[0][1]
+        params = multi3.candidates('itzu', len(layout.openings), SimpleNamespace(seed=301, batch=1), 0, [])[0][1]
         row = strength.fight(env, layout, 301, params)
         row['source'] = 'attack_search'
         replay = search.execute(env, search.signature(row['actions']))
@@ -65,7 +66,7 @@ class ReplaySearchTests(unittest.TestCase):
                 run=root / 'source', out=root / 'new', seed=401, parents=1, budget=3, full_horizon=True
             )
             with patch.object(
-                search.m.LaloEnv, '_nothing_left', side_effect=AssertionError('early stop in full horizon')
+                multi3.LaloEnv, '_nothing_left', side_effect=AssertionError('early stop in full horizon')
             ):
                 result = search.search(env.engine, 'Base07', args)
             self.assertEqual(result['trials'], 3)
@@ -119,7 +120,7 @@ class ReplaySearchTests(unittest.TestCase):
     def test_balanced_root_allocation(self):
         env, _ = fixture('Base07')
         layout = Layout(env, diagnostic_full=True)
-        candidates = search.m.candidates('itzu', len(layout.openings), SimpleNamespace(seed=301, batch=2), 0, [])
+        candidates = multi3.candidates('itzu', len(layout.openings), SimpleNamespace(seed=301, batch=2), 0, [])
         rows = []
         for seed, params in candidates:
             r = strength.fight(env, layout, seed, params)
@@ -146,7 +147,7 @@ class ReplaySearchTests(unittest.TestCase):
         self.assertLess(search.finish_rank(low), search.finish_rank(dict(high, destruction=100)))
         env, _ = fixture('Base07')
         layout = Layout(env, diagnostic_full=True)
-        p = search.m.candidates('itzu', len(layout.openings), SimpleNamespace(seed=301, batch=1), 0, [])[0][1]
+        p = multi3.candidates('itzu', len(layout.openings), SimpleNamespace(seed=301, batch=1), 0, [])[0][1]
         row = strength.fight(env, layout, 301, p)
         row['source'] = 'attack_search'
         with tempfile.TemporaryDirectory() as temp, redirect_stdout(StringIO()):

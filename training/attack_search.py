@@ -9,7 +9,7 @@ import json
 import random
 from pathlib import Path
 
-import multi3 as m
+import multi3
 import strength_probe as strength
 from engine_probe import revision, ENGINE_DIR
 from lalo_tactics import Layout
@@ -46,7 +46,7 @@ def key(params):
 def elites(rows, count, diversity):
     """Best completed runs, preserving different opening/entry families."""
     found, seen = [], set()
-    for row in sorted((r for r in rows if not r['rejected']), key=m.rank, reverse=True):
+    for row in sorted((r for r in rows if not r['rejected']), key=multi3.rank, reverse=True):
         identity = diversity(row)
         if identity in seen:
             continue
@@ -89,7 +89,7 @@ def entry_family(row):
 
 def refine_candidates(rows, count, rng, openings, edges, seen):
     """Mutate full plans, retaining all structural choices in the genome."""
-    choices = dict(m.CHOICES, opening=range(openings), entry_slot=range(len(edges)),
+    choices = dict(multi3.CHOICES, opening=range(openings), entry_slot=range(len(edges)),
                    formation=('line', 'concentrated'), burst=(4, 6, 8, 10, 12, 14),
                    spacing=(.75, 1., 1.5, 2., 2.5, 3.), reinforce=(False, True),
                    protection=(False, True), style=('itzu', 'selinho'))
@@ -152,7 +152,7 @@ def opening_branch(env, layout, previous, keep, run, rows, folder):
     """Probe all lines cheaply; evaluate only selected prefixes as full attacks."""
     parents = [max((r for r in previous if not r['rejected'] and
                     r['params']['style']==style and not r['params'].get('wave_gap')),
-                   key=m.rank, default=None) for style in ('itzu','selinho')]
+                   key=multi3.rank, default=None) for style in ('itzu','selinho')]
     parents = [r for r in parents if r is not None]
     if not parents:
         raise ValueError('No valid opening templates')
@@ -187,8 +187,8 @@ def opening_branch(env, layout, previous, keep, run, rows, folder):
             for variant in (pinned, adaptive, route):
                 candidates.append(variant)
                 expected[key(variant)] = probe
-    m.write_json(folder/'opening_probes.json', all_probes)
-    m.write_json(folder/'opening_selected.json', selected)
+    multi3.write_json(folder/'opening_probes.json', all_probes)
+    multi3.write_json(folder/'opening_selected.json', selected)
     run('opening_full', candidates)
     for row in rows:
         if row['phase'] != 'opening_full':
@@ -222,7 +222,7 @@ def opening_timing_branch(env, layout, previous, keep, run, rows, folder):
     """
     parents = [max((r for r in previous if not r['rejected'] and
                     r['params']['style'] == style and not r['params'].get('wave_gap') and
-                    r['params'].get('queen_fire_delay') is None), key=m.rank, default=None)
+                    r['params'].get('queen_fire_delay') is None), key=multi3.rank, default=None)
                for style in ('itzu', 'selinho')]
     parents = [r for r in parents if r is not None]
     if not parents:
@@ -269,7 +269,7 @@ def opening_timing_branch(env, layout, previous, keep, run, rows, folder):
                 matched.append(dict(template_seed=parent['seed'], line=trial['params']['opening'],
                                     delay=trial['params']['queen_fire_delay'], entry_mode=mode,
                                     control_params=c, exact_params=e, control_key=ck, exact_key=ek))
-    m.write_json(folder/'timing_probes.json', probes)
+    multi3.write_json(folder/'timing_probes.json', probes)
     run('timing_heuristic', [pair['control_params'] for pair in matched])
     run('timing_scheduled', [pair['exact_params'] for pair in matched])
     lookup = {key(r['params']): r for r in rows}
@@ -290,7 +290,7 @@ def opening_timing_branch(env, layout, previous, keep, run, rows, folder):
                     opening_delta=delta,
                     outcome=('invalid' if c['rejected'] or e['rejected'] else
                              'win' if exact > control else 'loss' if exact < control else 'tie'))
-    m.write_json(folder/'timing_pairs.json', matched)
+    multi3.write_json(folder/'timing_pairs.json', matched)
     valid_pairs = [p for p in matched if p['outcome'] != 'invalid']
     return dict(probes=len(probes), valid_prefixes=sum(valid_prefix(p) for p in probes),
                 prefixes_with_arrow=sum(has_arrow(p) for p in probes),
@@ -303,13 +303,13 @@ def opening_timing_branch(env, layout, previous, keep, run, rows, folder):
                 scheduled_best=max((p['exact'] for p in matched if p['outcome'] != 'invalid'), default=None))
 
 def summary(rows):
-    best = max(rows, key=m.rank)
+    best = max(rows, key=multi3.rank)
     valid = [r for r in rows if not r['rejected']]
-    return dict(m.summary(rows), mean_stars=sum(r['stars'] for r in rows)/len(rows),
+    return dict(multi3.summary(rows), mean_stars=sum(r['stars'] for r in rows)/len(rows),
                 best_seed=best['seed'], max_damage=max(r['destruction'] for r in rows),
                 distinct_entries=len({tuple(r['entry']) for r in rows}),
                 valid_games=len(valid), invalid_games=len(rows)-len(valid),
-                valid_best=list(m.rank(max(valid, key=m.rank))[:2]) if valid else None,
+                valid_best=list(multi3.rank(max(valid, key=multi3.rank))[:2]) if valid else None,
                 valid_mean_damage=sum(r['destruction'] for r in valid)/len(valid) if valid else None,
                 valid_triples=sum((r['stars'], r['destruction']) == (3, 100) for r in valid),
                 valid_unique_orders=len({tuple(tuple(a) for a in r['moves']) for r in valid}))
@@ -318,8 +318,8 @@ def summary(rows):
 def search(engine, name, args):
     if name not in strength.DEVELOPMENT:
         raise ValueError('Privileged search is restricted to training bases')
-    setup, _ = m.prepare(engine, 'bases/'+name+'.json')
-    env = m.LaloEnv(engine, setup)
+    setup, _ = multi3.prepare(engine, 'bases/'+name+'.json')
+    env = multi3.LaloEnv(engine, setup)
     env.full_horizon = getattr(args, 'full_horizon', False)
     layout = Layout(env, diagnostic_full=True)
     folder = args.out / name
@@ -336,11 +336,11 @@ def search(engine, name, args):
             row.update(source='attack_search', phase=phase)
             rows.append(row)
             print(name, phase, row['seed'], row['stars'], row['destruction'],
-                  row['entry'], 'best', m.rank(max(rows, key=m.rank))[:2], flush=True)
+                  row['entry'], 'best', multi3.rank(max(rows, key=multi3.rank))[:2], flush=True)
         subset = rows[before:]
         if subset:
             phases[phase] = summary(subset)
-        m.write_json(folder/'games.json', rows)
+        multi3.write_json(folder/'games.json', rows)
         print(name, phase, phases.get(phase, {}), flush=True)
 
     wave_from = getattr(args, 'wave_from', None)
@@ -385,12 +385,12 @@ def search(engine, name, args):
                                         baseline=before, candidate=delta,
                                         outcome='invalid' if row['rejected'] else 'win' if delta>before else 'loss' if delta<before else 'tie'))
             pairs[phase] = comparisons
-        m.write_json(folder/'wave_pairs.json', pairs)
+        multi3.write_json(folder/'wave_pairs.json', pairs)
     else:
         # Unchanged controller and both previously tested entry heuristics are
         # competing starting points, rather than committing to either heuristic.
         initial = [p for style in ('itzu', 'selinho') for _,p in
-                   m.candidates(style, len(layout.openings), args, 0, [])]
+                   multi3.candidates(style, len(layout.openings), args, 0, [])]
         run('baseline', initial)
         run('route', [dict(p, route=True) for p in initial])
         seeds = opening_seeds(rows, args.entry_elites)
@@ -414,10 +414,10 @@ def search(engine, name, args):
     valid_rows = [r for r in rows if not r['rejected']]
     if not valid_rows:
         raise RuntimeError('No valid full attack candidate')
-    best = max(valid_rows, key=m.rank)
-    m.save_best(folder, env, best)
+    best = max(valid_rows, key=multi3.rank)
+    multi3.save_best(folder, env, best)
     verified, signatures = [], set()
-    for row in sorted(rows, key=m.rank, reverse=True):
+    for row in sorted(rows, key=multi3.rank, reverse=True):
         if (row['stars'], row['destruction']) != (3, 100) or row['rejected']:
             continue
         signature = tuple(tuple(a) for a in row['moves'])
@@ -426,7 +426,7 @@ def search(engine, name, args):
         signatures.add(signature)
         dst = folder/'verified_triples'/str(row['seed'])
         dst.mkdir(parents=True)
-        m.save_best(dst, env, row)
+        multi3.save_best(dst, env, row)
         verified.append(row['seed'])
     result = dict(phases=phases, overall=summary(rows), verified_triple_seeds=verified,
                   verified_distinct_triples=len(verified), best_params=best['params'])
@@ -435,7 +435,7 @@ def search(engine, name, args):
     if pairs:
         result['wave_pairs'] = {phase: {k:sum(r['outcome']==k for r in entries) for k in ('win','loss','tie','invalid')}
                                 for phase,entries in pairs.items()}
-    m.write_json(folder/'summary.json', result)
+    multi3.write_json(folder/'summary.json', result)
     print(name, 'search summary', result, flush=True)
     return result
 
@@ -478,20 +478,20 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     result = dict(status='running', privileged=True, split='training', engine=revision(ENGINE_DIR),
                   evaluation='native_full_horizon' if args.full_horizon else 'heuristic_early_stop',
-                  project=revision(m.REPO), settings={k:str(v) if isinstance(v, Path) else v for k,v in vars(args).items() if k != 'out'}, bases={})
-    m.write_json(args.out/'summary.json', result)
+                  project=revision(multi3.REPO), settings={k:str(v) if isinstance(v, Path) else v for k,v in vars(args).items() if k != 'out'}, bases={})
+    multi3.write_json(args.out/'summary.json', result)
     try:
-        m.torch.set_num_threads(1)
-        with m.Engine(1) as engine:
+        multi3.torch.set_num_threads(1)
+        with multi3.Engine(1) as engine:
             for name in args.bases:
                 result['bases'][name] = search(engine, name, args)
-                m.write_json(args.out/'summary.json', result)
+                multi3.write_json(args.out/'summary.json', result)
         result['status'] = 'completed'
     except BaseException as error:
         result.update(status='failed', error=f'{type(error).__name__}: {error}')
         raise
     finally:
-        m.write_json(args.out/'summary.json', result)
+        multi3.write_json(args.out/'summary.json', result)
 
 
 if __name__ == '__main__':

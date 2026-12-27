@@ -14,7 +14,7 @@ from math import dist
 
 import numpy as np
 
-import multi3 as m
+import multi3
 import strength_probe as strength
 from base_map import center
 from engine_probe import revision, ENGINE_DIR
@@ -380,7 +380,7 @@ def root_family(row):
 def initial_parents(rows, count, *, diverse=False):
     """Distinct near-successes, optionally prioritize different attack families."""
     seen, best, deferred, families = set(), [], [], set()
-    for r in sorted(rows, key=m.rank, reverse=True):
+    for r in sorted(rows, key=multi3.rank, reverse=True):
         if r['rejected'] or not r.get('privileged'):
             continue
         key = tuple(tuple(a) for a in r['moves'])
@@ -448,9 +448,9 @@ def search(engine, name, args):
     continuation = getattr(args, 'continue_from', None)
     finish = getattr(args, 'finish', False)
     combat = getattr(args, 'combat', False)
-    ranking = finish_rank if finish else m.rank
-    setup, _ = m.prepare(engine, 'bases/' + name + '.json')
-    env = m.LaloEnv(engine, setup)
+    ranking = finish_rank if finish else multi3.rank
+    setup, _ = multi3.prepare(engine, 'bases/' + name + '.json')
+    env = multi3.LaloEnv(engine, setup)
     env.full_horizon = getattr(args, 'full_horizon', False)
     combat_layout = Layout(env, diagnostic_full=True) if combat else None
     folder = args.out / name
@@ -513,7 +513,7 @@ def search(engine, name, args):
     baseline_score = (baseline['stars'], baseline['destruction'])
     move_keys = {tuple(tuple(a) for a in r['moves']) for r in archive}
     print(name, 'baseline', baseline_score, 'remaining', baseline['remaining'], flush=True)
-    m.write_json(folder / 'parents.json', originals)
+    multi3.write_json(folder / 'parents.json', originals)
     # Keep several competing parents and preserve the original best at all times.
     streams = {}
     roots = [r['seed'] for r in originals]
@@ -560,12 +560,21 @@ def search(engine, name, args):
                 move_keys.add(move_key)
             seen.add(actual)
         best = max(archive, key=ranking)
-        print(name, n + 1, change, result.get('stars'), result.get('destruction'), 'best', m.rank(best)[:2], flush=True)
+        print(
+            name,
+            n + 1,
+            change,
+            result.get('stars'),
+            result.get('destruction'),
+            'best',
+            multi3.rank(best)[:2],
+            flush=True,
+        )
         if (n + 1) % 12 == 0:
-            m.write_json(folder / 'trials.json', trials)
-    m.write_json(folder / 'trials.json', trials)
+            multi3.write_json(folder / 'trials.json', trials)
+    multi3.write_json(folder / 'trials.json', trials)
     best = max(archive, key=ranking)
-    m.save_best(folder, env, best)
+    multi3.save_best(folder, env, best)
     verified, distinct = [], set()
     verified_by_root = {}
     verify_cap = getattr(args, 'verify_per_root', None)
@@ -580,14 +589,14 @@ def search(engine, name, args):
             continue
         dest = folder / 'verified_triples' / str(r['seed'])
         dest.mkdir(parents=True)
-        m.save_best(dest, env, r)
+        multi3.save_best(dest, env, r)
         verified.append(r['seed'])
         verified_by_root[r['root_seed']] = verified_by_root.get(r['root_seed'], 0) + 1
     new_trials = trials[previous_trials:]
     valid = [r for r in new_trials if r['valid']]
     result = dict(
         baseline=baseline_score,
-        best=m.rank(best)[:2],
+        best=multi3.rank(best)[:2],
         best_seed=best['seed'],
         trials=len(new_trials),
         previous_trials=previous_trials,
@@ -595,10 +604,10 @@ def search(engine, name, args):
         valid=len(valid),
         invalid=len(new_trials) - len(valid),
         finish=finish,
-        improved_over_baseline=sum(m.rank(r)[:2] > baseline_score for r in valid),
+        improved_over_baseline=sum(multi3.rank(r)[:2] > baseline_score for r in valid),
         improved_partial_hp=sum(
             finish_rank(r) > finish_rank(baseline)
-            and m.rank(r)[:2] == baseline_score
+            and multi3.rank(r)[:2] == baseline_score
             and finish_rank(r)[2:4] > finish_rank(baseline)[2:4]
             for r in valid
         ),
@@ -626,9 +635,9 @@ def search(engine, name, args):
                 changed=len(changed),
                 valid=len(valid),
                 distinct_changed_orders=len({tuple(tuple(a) for a in r['moves']) for r in valid}),
-                better_than_parent=sum(m.rank(r)[:2] > m.rank(known[r['parent_seed']])[:2] for r in valid),
-                worse_than_parent=sum(m.rank(r)[:2] < m.rank(known[r['parent_seed']])[:2] for r in valid),
-                equal_to_parent=sum(m.rank(r)[:2] == m.rank(known[r['parent_seed']])[:2] for r in valid),
+                better_than_parent=sum(multi3.rank(r)[:2] > multi3.rank(known[r['parent_seed']])[:2] for r in valid),
+                worse_than_parent=sum(multi3.rank(r)[:2] < multi3.rank(known[r['parent_seed']])[:2] for r in valid),
+                equal_to_parent=sum(multi3.rank(r)[:2] == multi3.rank(known[r['parent_seed']])[:2] for r in valid),
             )
 
         result['combat'] = combat_summary(tactical_trials)
@@ -636,7 +645,7 @@ def search(engine, name, args):
             mode: combat_summary([r for r in tactical_trials if r['mutation']['mode'] == mode])
             for mode in ('single', 'freeze', 'haste', 'both')
         }
-    m.write_json(folder / 'summary.json', result)
+    multi3.write_json(folder / 'summary.json', result)
     print(name, 'replay search summary', result, flush=True)
     return result
 
@@ -693,25 +702,25 @@ def main():
         privileged=True,
         split='training',
         engine=current_engine,
-        project=revision(m.REPO),
+        project=revision(multi3.REPO),
         source_run=str(input_run),
         continuation=bool(args.continue_from),
         combat=args.combat,
         bases={},
     )
-    m.write_json(args.out / 'summary.json', result)
+    multi3.write_json(args.out / 'summary.json', result)
     try:
-        m.torch.set_num_threads(1)
-        with m.Engine(1) as engine:
+        multi3.torch.set_num_threads(1)
+        with multi3.Engine(1) as engine:
             for name in args.bases:
                 result['bases'][name] = search(engine, name, args)
-                m.write_json(args.out / 'summary.json', result)
+                multi3.write_json(args.out / 'summary.json', result)
         result['status'] = 'completed'
     except BaseException as e:
         result.update(status='failed', error=f'{type(e).__name__}: {e}')
         raise
     finally:
-        m.write_json(args.out / 'summary.json', result)
+        multi3.write_json(args.out / 'summary.json', result)
 
 
 if __name__ == '__main__':

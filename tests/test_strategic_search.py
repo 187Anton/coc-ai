@@ -6,21 +6,24 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from support import fixture
-import strategic_search as s
+import multi3
+import phase_search
+import replay_search
+import strategic_search
 
 
 class StrategicTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        s.r.m.torch.set_num_threads(1)
+        multi3.torch.set_num_threads(1)
         cls.env,cls.layout=fixture('Base08')
 
     def test_strategic_pairs_distinct_legal_and_matched(self):
-        plans=list(s.pairs(self.layout,8,601))
+        plans=list(strategic_search.pairs(self.layout,8,601))
         self.assertEqual(len(plans),48)
-        self.assertEqual(set(x[0] for x in plans),set(s.CONCEPTS))
-        self.assertEqual(len({s.plan_key(x[3]) for x in plans}),48)
-        self.assertEqual(plans,list(s.pairs(self.layout,8,601)))
+        self.assertEqual(set(x[0] for x in plans),set(strategic_search.CONCEPTS))
+        self.assertEqual(len({strategic_search.plan_key(x[3]) for x in plans}),48)
+        self.assertEqual(plans,list(strategic_search.pairs(self.layout,8,601)))
         independent=0
         for concept,params,line,plan in plans:
             self.assertEqual(params['entry_slot'],plan['entry_slot'])
@@ -33,9 +36,9 @@ class StrategicTests(unittest.TestCase):
         self.assertGreater(independent,0)
 
     def test_private_rollout_uses_geometry_without_altering_layout(self):
-        concept,params,_,plan=next(s.pairs(self.layout,1,601))
+        concept,params,_,plan=next(strategic_search.pairs(self.layout,1,601))
         before=list(self.layout.openings)
-        row=s.single_rollout(self.env,self.layout,params,plan,1)
+        row=strategic_search.single_rollout(self.env,self.layout,params,plan,1)
         self.assertEqual(self.layout.openings,before)
         self.assertTrue(row['privileged'])
         self.assertFalse(row['rejected'])
@@ -55,9 +58,9 @@ class StrategicTests(unittest.TestCase):
         def fight(env,layout,params,plan,seed):
             return dict(seed=seed,stars=2,destruction=78+seed%2,tick=900,
                         actions=[],moves=[],rejected=[],privileged=True)
-        with tempfile.TemporaryDirectory() as dest, patch.object(s,'single_rollout',side_effect=fight):
+        with tempfile.TemporaryDirectory() as dest, patch.object(strategic_search,'single_rollout',side_effect=fight):
             folder=Path(dest)
-            rows,stats=s.exploration(self.env,self.layout,args,folder)
+            rows,stats=strategic_search.exploration(self.env,self.layout,args,folder)
             self.assertEqual(len(rows),12)
             self.assertEqual(stats['paired']['coupled_win'],6)
             self.assertEqual(len((folder/'exploration.jsonl').read_text().splitlines()),12)
@@ -66,16 +69,16 @@ class StrategicTests(unittest.TestCase):
         env=self.env
         cell=int(env.deploy_cells.nonzero()[0][0])
         cmds=[(0,2,cell),(70,13,23),(140,6,cell),(210,9,cell)]
-        actions=s.p.compile_actions(cmds)
+        actions=phase_search.compile_actions(cmds)
         parent=dict(candidate_id='parent',valid=True,stars=2,destruction=70,tick=900,
                     actions=actions,moves=[],remaining=[],rejected=[])
         cases={}
         def propose(env,row,rng,phase,operator,count):
-            index=s.p.PHASES.index(phase)
+            index=phase_search.PHASES.index(phase)
             changed=list(cmds)
             t,c,v=changed[index]
             changed[index]=(t,c,v+1)
-            proposed=s.p.compile_actions(changed)
+            proposed=phase_search.compile_actions(changed)
             cases[proposed]=phase
             return proposed,dict(kind=operator,phase=phase)
         def batch(engine,env,jobs):
@@ -90,10 +93,10 @@ class StrategicTests(unittest.TestCase):
                 return dict(valid=False,invalid_card='test',invalid_tick=0)
             return dict(parent,actions=actions,destruction=80)
         args=SimpleNamespace(seed=1,batch_per_phase=1,verify_per_group=1)
-        with tempfile.TemporaryDirectory() as dest, patch.object(s.p,'mutate',side_effect=propose), \
-                patch.object(s,'batch_candidates',side_effect=batch), patch.object(s.r,'execute',side_effect=live), \
-                patch.object(s.r.m,'save_best'):
-            report=s.exploit(None,env,[('test',parent)],set(),args,Path(dest))
+        with tempfile.TemporaryDirectory() as dest, patch.object(phase_search,'mutate',side_effect=propose), \
+                patch.object(strategic_search,'batch_candidates',side_effect=batch), patch.object(replay_search,'execute',side_effect=live), \
+                patch.object(multi3,'save_best'):
+            report=strategic_search.exploit(None,env,[('test',parent)],set(),args,Path(dest))
             self.assertEqual(report['verified'],3)
             self.assertEqual(report['invalid_verified'],1)
             self.assertEqual(report['best'],[2,80])

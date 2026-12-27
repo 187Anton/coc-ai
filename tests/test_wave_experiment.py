@@ -1,7 +1,7 @@
 import unittest
 import support  # noqa: F401  (sets the import paths)
 from lalo_tactics import wave_floor, cohesive_reinforcement
-import wave_experiment as w
+import wave_experiment
 
 
 class WaveTests(unittest.TestCase):
@@ -21,7 +21,7 @@ class WaveTests(unittest.TestCase):
             return dict(arm=arm,source=source,verified=True,live=dict(stars=2,destruction=damage,tick=1000),
                         samples=[dict(age=12,squads_sent=8)])
         rows=[row('control','a',65),row('control','b',64),row('mass','a',80),row('mass','b',60)]
-        result=w.summarize(rows,'mass')
+        result=wave_experiment.summarize(rows,'mass')
         self.assertEqual(result['wins'],1)
         self.assertEqual(result['losses'],1)
         self.assertEqual(result['mean_paired_delta'],5.5)

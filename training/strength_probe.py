@@ -10,7 +10,7 @@ from statistics import mean
 from time import perf_counter
 from math import dist
 
-import multi3 as m
+import multi3
 from base_map import center, HERO_TYPES
 from engine_probe import revision, ENGINE_DIR
 from lalo_tactics import Controller, Layout, WARDEN
@@ -162,8 +162,8 @@ def fight(env, layout, seed, params):
 def compare(engine, name, args):
     if name not in DEVELOPMENT:
         raise ValueError("Privileged benchmark is restricted to training bases")
-    setup, _ = m.prepare(engine, "bases/"+name+".json")
-    env = m.LaloEnv(engine, setup)
+    setup, _ = multi3.prepare(engine, "bases/"+name+".json")
+    env = multi3.LaloEnv(engine, setup)
     layout = Layout(env, diagnostic_full=True)
     results = {}
     for method in args.methods:
@@ -171,14 +171,14 @@ def compare(engine, name, args):
         folder = args.out / name / method
         folder.mkdir(parents=True)
         for generation in range(args.generations):
-            for seed, params in m.candidates(method, len(layout.openings), args, generation, history):
+            for seed, params in multi3.candidates(method, len(layout.openings), args, generation, history):
                 row = fight(env, layout, seed, params)
                 history.append(row)
                 print(name, method, seed, row["stars"], row["destruction"], row["diagnostic"]["flags"], flush=True)
-            m.write_json(folder / "games.json", history)
-        best = max(history, key=m.rank)
+            multi3.write_json(folder / "games.json", history)
+        best = max(history, key=multi3.rank)
         # Replays are explicitly private training material and checked for exact score.
-        m.save_best(folder, env, best)
+        multi3.save_best(folder, env, best)
         # Store only reproducible, distinct successful training examples. They
         # stay under this explicitly privileged result root, not public planning.
         verified = []
@@ -192,9 +192,9 @@ def compare(engine, name, args):
             seen.add(signature)
             target = folder / "verified_triples" / str(row["seed"])
             target.mkdir(parents=True)
-            m.save_best(target, env, row)
+            multi3.save_best(target, env, row)
             verified.append(row["seed"])
-        summary = m.summary(history)
+        summary = multi3.summary(history)
         summary["triple_rate"] = summary["triples"] / len(history)
         summary["verified_distinct_triples"] = len(verified)
         summary["verified_triple_seeds"] = verified
@@ -219,20 +219,20 @@ def main():
         parser.error("Positive budget and unique bases/methods required")
     args.out.mkdir(parents=True, exist_ok=False)
     result = dict(status="running", privileged=True, split="training", engine=revision(ENGINE_DIR),
-                  project=revision(m.REPO), batch=args.batch, generations=args.generations, seed=args.seed, bases={})
-    m.write_json(args.out/"summary.json", result)
+                  project=revision(multi3.REPO), batch=args.batch, generations=args.generations, seed=args.seed, bases={})
+    multi3.write_json(args.out/"summary.json", result)
     try:
-        m.torch.set_num_threads(1)
-        with m.Engine(1) as engine:
+        multi3.torch.set_num_threads(1)
+        with multi3.Engine(1) as engine:
             for name in args.bases:
                 result["bases"][name] = compare(engine, name, args)
-                m.write_json(args.out/"summary.json", result)
+                multi3.write_json(args.out/"summary.json", result)
         result["status"] = "completed"
     except BaseException as error:
         result.update(status="failed", error=f"{type(error).__name__}: {error}")
         raise
     finally:
-        m.write_json(args.out/"summary.json", result)
+        multi3.write_json(args.out/"summary.json", result)
 
 
 if __name__ == "__main__":

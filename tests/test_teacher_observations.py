@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from dataclasses import replace
 
 from support import fixture
+import multi3
 import teacher_observations as teacher
 import strength_probe as strength
 import lookahead
@@ -44,11 +45,11 @@ class TeacherObservationTests(unittest.TestCase):
     def test_replay_pre_action_alignment_and_public_layout(self):
         actual, _ = fixture('Base04')
         layout = Layout(actual, diagnostic_full=True)
-        params = teacher.m.candidates('itzu', len(layout.openings), SimpleNamespace(seed=301, batch=1), 0, [])[0][1]
+        params = multi3.candidates('itzu', len(layout.openings), SimpleNamespace(seed=301, batch=1), 0, [])[0][1]
         row = strength.fight(actual, layout, 301, params)
         row.update(source='verified_replay_teacher', privileged=True)
         with redirect_stdout(StringIO()):
-            public = teacher.m.LaloEnv(actual.engine, lookahead.public_setup(actual.engine, 'Base04', training=True))
+            public = multi3.LaloEnv(actual.engine, lookahead.public_setup(actual.engine, 'Base04', training=True))
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp) / 'episode.jsonl.gz'
             result = teacher.replay_episode(actual, public, row, target)

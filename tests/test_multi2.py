@@ -12,7 +12,7 @@ from unittest.mock import patch
 import numpy as np
 
 import support  # noqa: F401  (sets the import paths)
-import multi2 as m
+import multi2
 from multi_data import discover, report, score
 from policy import LaloNet
 
@@ -55,7 +55,7 @@ class Tests(unittest.TestCase):
     def test_duplicate(self):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "bases"
-            shutil.copytree(m.ROOT / "data/bases", target)
+            shutil.copytree(multi2.ROOT / "data/bases", target)
             shutil.copyfile(target / "Base04.json", target / "Base20.json")
             with self.assertRaisesRegex(ValueError, "Same wall layout"):
                 discover(target)
@@ -72,7 +72,7 @@ class Tests(unittest.TestCase):
         for change in (quarter_turn, transpose):
             with self.subTest(change.__name__), tempfile.TemporaryDirectory() as folder:
                 target = Path(folder) / "bases"
-                shutil.copytree(m.ROOT / "data/bases", target)
+                shutil.copytree(multi2.ROOT / "data/bases", target)
                 document = json.loads((target / "Base04.json").read_bytes())
                 change(document)
                 positions = {}
@@ -90,30 +90,30 @@ class Tests(unittest.TestCase):
             start = Path(folder)
             out = start / "test"
             net = LaloNet(1, 2, 2)
-            m.save_net(dict(settings=net.settings, weights=net.state_dict()), start / "net_best.pt")
-            stack.enter_context(patch.object(m, "Engine", lambda workers: contextlib.nullcontext(object())))
-            stack.enter_context(patch.object(m, "ENGINE_DIR", m.ROOT.parent / "clash-battle-engine"))
+            multi2.save_net(dict(settings=net.settings, weights=net.state_dict()), start / "net_best.pt")
+            stack.enter_context(patch.object(multi2, "Engine", lambda workers: contextlib.nullcontext(object())))
+            stack.enter_context(patch.object(multi2, "ENGINE_DIR", multi2.ROOT.parent / "clash-battle-engine"))
             stack.enter_context(patch("learn.prepare", return_value=(None, None)))
             stack.enter_context(patch("learn.LaloEnv", Arena))
             stack.enter_context(patch("bases.LaloEnv", Arena))
             prepared = stack.enter_context(patch("bases.prepare", return_value=(None, None)))
-            stack.enter_context(patch.object(m.Multi, "save_replay"))
+            stack.enter_context(patch.object(multi2.Multi, "save_replay"))
             def execute(*extra):
                 argv = ["multi2", "--out", str(out), "--start", str(start), "--workers", "1",
                         "--exam-every", "2", "--minutes", "1", *extra]
                 with patch.object(sys, "argv", argv):
-                    m.main()
+                    multi2.main()
 
             # Jede Runde kostet hier künstlich 20 Sekunden.
             clock = [0]
-            original = m.Multi.train_round
+            original = multi2.Multi.train_round
             def step(*args):
                 clock[0] += 20
                 return original(*args)
-            stack.enter_context(patch.object(m.Multi, "train_round", step))
-            stack.enter_context(patch.object(m, "time", type("Clock", (), {"monotonic": lambda: clock[0]})))
+            stack.enter_context(patch.object(multi2.Multi, "train_round", step))
+            stack.enter_context(patch.object(multi2, "time", type("Clock", (), {"monotonic": lambda: clock[0]})))
             execute()
-            checkpoint = m.torch.load(out / "improve.pt")
+            checkpoint = multi2.torch.load(out / "improve.pt")
             self.assertEqual(len(checkpoint["history"]), 3)
             self.assertEqual(checkpoint["baseline"]["training"]["total"]["n"], 160)
             self.assertEqual(checkpoint["history"][1]["validation"]["total"]["n"], 80)
@@ -126,7 +126,7 @@ class Tests(unittest.TestCase):
             execute("--resume")
             rows = json.loads((out / "history.json").read_text())
             self.assertEqual(len(rows), 6)
-            best = m.torch.load(out / "net_best.pt")
+            best = multi2.torch.load(out / "net_best.pt")
             self.assertEqual(best["score"], max(score(r["validation"]) for r in
                 [checkpoint["baseline"], *rows] if "validation" in r))
             execute("--final-test")

@@ -18,13 +18,13 @@ import os
 import numpy as np
 import torch
 
-import multi3 as m
-import attack_search as a
-import strategic_search as s
+import multi3
+import attack_search
+import strategic_search
 import strength_probe as strength
-import phase_search as p
-import replay_search as r
-import lookahead as l
+import phase_search
+import replay_search
+import lookahead
 import continuous_policy as policy
 import continuous_ppo as ppo
 import continuous_strategy as strategy
@@ -42,8 +42,8 @@ def rank(row):
 
 def candidate_key(env, c):
     if c['kind'] == 'script':
-        return digest(['script', p.effective(c['actions'], env.cards)])
-    return digest(['macro', a.key(c['params']), c.get('plan')])
+        return digest(['script', phase_search.effective(c['actions'], env.cards)])
+    return digest(['macro', attack_search.key(c['params']), c.get('plan')])
 
 
 def feature(env, layout, c):
@@ -76,7 +76,7 @@ def feature(env, layout, c):
             add(name + ':x', x / 50)
             add(name + ':y', y / 50)
     else:
-        commands = p.effective(c['actions'], env.cards)
+        commands = phase_search.effective(c['actions'], env.cards)
         for t, card, cell in commands:
             name = env.cards[card]['name']
             add(name + ':phase:' + str(t // 1875), 0.2)
@@ -143,8 +143,8 @@ def record_score(rows):
 
 
 def setup_for(native, base):
-    setup, _ = m.prepare(native, 'bases/' + base + '.json')
-    env = m.LaloEnv(native, setup)
+    setup, _ = multi3.prepare(native, 'bases/' + base + '.json')
+    env = multi3.LaloEnv(native, setup)
     env.full_horizon = True
     return (
         env,
@@ -158,7 +158,9 @@ def generate(store, base, env, layout, setup, size, seed):
     history = list(store.experiences(base, setup))
     known = {x[0] for x in history}
     executed = {
-        digest(p.effective(x[4]['actions'], env.cards)) for x in history if x[4].get('valid') and x[4].get('actions')
+        digest(phase_search.effective(x[4]['actions'], env.cards))
+        for x in history
+        if x[4].get('valid') and x[4].get('actions')
     }
     parents = sorted(
         (x for x in history if x[4].get('valid') and x[4].get('actions')), key=lambda x: rank(x[4]), reverse=True
@@ -178,7 +180,7 @@ def generate(store, base, env, layout, setup, size, seed):
             return
         if ident in seen or ident in known:
             return
-        if c['kind'] == 'script' and digest(p.effective(c['actions'], env.cards)) in executed:
+        if c['kind'] == 'script' and digest(phase_search.effective(c['actions'], env.cards)) in executed:
             return
         try:
             f = feature(env, layout, c)
@@ -207,24 +209,26 @@ def generate(store, base, env, layout, setup, size, seed):
         if len(pool) >= size:
             break
         style = rng.choice(('itzu', 'selinho'))
-        params = m.candidates(style, len(layout.openings), SimpleNamespace(seed=rng.randrange(2**30), batch=1), 0, [])[
-            0
-        ][1]
+        params = multi3.candidates(
+            style, len(layout.openings), SimpleNamespace(seed=rng.randrange(2**30), batch=1), 0, []
+        )[0][1]
         # candidates(batch=1) always chooses opening zero; cover all lines.
         params['opening'] = rng.randrange(len(layout.openings))
         mode = j % 4
         if mode == 1:
-            concept = rng.choice(s.CONCEPTS)
+            concept = rng.choice(strategic_search.CONCEPTS)
             try:
-                plan = s.geometry(layout, concept, rng.randrange(96))
+                plan = strategic_search.geometry(layout, concept, rng.randrange(96))
             except (ValueError, IndexError):
                 continue
-            params.update(rng.choice(({},) + a.FORMATIONS))
+            params.update(rng.choice(({},) + attack_search.FORMATIONS))
             params.update(opening=0, entry_slot=plan['entry_slot'])
             offer(dict(kind='macro', operator='concept:' + concept, params=params, plan=plan))
         elif mode == 2 and macros:
             try:
-                params = next(a.refine_candidates(macros, 1, rng, len(layout.openings), layout.edges, set()))
+                params = next(
+                    attack_search.refine_candidates(macros, 1, rng, len(layout.openings), layout.edges, set())
+                )
             except (ValueError, RuntimeError, StopIteration, KeyError, TypeError):
                 continue
             offer(dict(kind='macro', operator='genome_mutation', params=params))
@@ -232,7 +236,7 @@ def generate(store, base, env, layout, setup, size, seed):
             parent = rng.choice(parents)
             # Existing phase operator; target requires measured remaining buildings.
             op = rng.choice(('position', 'timing', 'target') if 'remaining' in parent[4] else ('position', 'timing'))
-            change = p.mutate(env, parent[4], rng, rng.choice(p.PHASES), op, rng.choice((1, 2)))
+            change = phase_search.mutate(env, parent[4], rng, rng.choice(phase_search.PHASES), op, rng.choice((1, 2)))
             if change:
                 actions, edit = change
                 offer(
@@ -246,7 +250,7 @@ def generate(store, base, env, layout, setup, size, seed):
                     )
                 )
         else:
-            params.update(rng.choice(({},) + a.FORMATIONS))
+            params.update(rng.choice(({},) + attack_search.FORMATIONS))
             offer(dict(kind='macro', operator='fresh', params=params))
     return pool
 
@@ -270,10 +274,10 @@ def execute(env, layout, c, seed):
                     )
                 )
 
-        row = r.execute(env, c['actions'], trace=trace, observer=observe)
+        row = replay_search.execute(env, c['actions'], trace=trace, observer=observe)
         row.update(execution_trace=trace, frames=frames)
     elif c.get('plan'):
-        row = s.single_rollout(env, layout, c['params'], c['plan'], seed)
+        row = strategic_search.single_rollout(env, layout, c['params'], c['plan'], seed)
     else:
         row = strength.fight(env, layout, seed, c['params'])
     row = dict(row)
@@ -330,7 +334,7 @@ def batch(store, native, base, cycle, args, deadline):
         failure_flags=dict(failures),
         unique_executed=len(
             {
-                digest(p.effective(row['actions'], env.cards))
+                digest(phase_search.effective(row['actions'], env.cards))
                 for row in rows.values()
                 if row.get('valid') and row.get('actions')
             }
@@ -372,7 +376,7 @@ def teacher_candidates(records, cards, limit):
         row = item[4]
         if row['stars'] != best['stars'] or row['destruction'] < best['destruction'] - 8:
             continue
-        commands = p.effective(row['actions'], cards)
+        commands = phase_search.effective(row['actions'], cards)
         if commands in seen:
             continue
         seen.add(commands)
@@ -417,7 +421,7 @@ def train_policy(store, native, args, cycle, deadline):
         if monotonic() >= deadline:
             return None
         env, _, actual_setup = setup_for(native, base)
-        public = m.LaloEnv(native, l.public_setup(native, base, training=True))
+        public = multi3.LaloEnv(native, lookahead.public_setup(native, base, training=True))
         public.full_horizon = True
         if model is None:
             model = policy.new_model(public.cards)
@@ -487,7 +491,7 @@ def reinforce_policy(store, native, args, cycle, bc, deadline):
         previous = torch.load(prev, map_location='cpu', weights_only=True)
         if 'critic' in previous:
             critic.load_state_dict(previous['critic'])
-    names = list(l.TRAINING_BASES)
+    names = list(lookahead.TRAINING_BASES)
     episodes = []
     games = []
     for i in range(args.ppo_games):
@@ -495,7 +499,7 @@ def reinforce_policy(store, native, args, cycle, bc, deadline):
             return None
         base = names[((cycle - 1) * args.ppo_games + i) % len(names)]
         env, _, setup = setup_for(native, base)
-        public = m.LaloEnv(native, l.public_setup(native, base, training=True))
+        public = multi3.LaloEnv(native, lookahead.public_setup(native, base, training=True))
         public.full_horizon = True
         seed = args.seed + cycle * 100003 + i * 101
         ident = digest([base, setup, 'ppo-v3', args.seed, cycle, i])
@@ -568,9 +572,9 @@ def validate(store, native, args, cycle, state, deadline, bc=None):
         baseline = policy.LaloNet(**bc['settings'])
         baseline.load_state_dict(bc['weights'])
         baseline.eval()
-    for base in l.VALIDATION_BASES:
+    for base in lookahead.VALIDATION_BASES:
         env, layout, setup = setup_for(native, base)
-        public = m.LaloEnv(native, l.public_setup(native, base, validation=True))
+        public = multi3.LaloEnv(native, lookahead.public_setup(native, base, validation=True))
         public.full_horizon = True
         modes = {}
         seed = 400001 + int(base[-2:]) * 100
@@ -602,7 +606,9 @@ def validate(store, native, args, cycle, state, deadline, bc=None):
                     candidates.append(found)
                 chosen = max(candidates, key=rank)
                 actual = (
-                    r.execute(env, chosen['actions']) if chosen['valid'] else dict(valid=False, stars=0, destruction=0)
+                    replay_search.execute(env, chosen['actions'])
+                    if chosen['valid']
+                    else dict(valid=False, stars=0, destruction=0)
                 )
                 value = dict(
                     actual,
@@ -619,20 +625,20 @@ def validate(store, native, args, cycle, state, deadline, bc=None):
                     if monotonic() >= deadline:
                         return None
                     concept, style = next(concepts) if i % 3 == 1 else (None, ('itzu', 'selinho')[i % 2])
-                    params = m.candidates(
+                    params = multi3.candidates(
                         style, len(layout.openings), SimpleNamespace(seed=rng.randrange(2**30), batch=1), 0, []
                     )[0][1]
                     params['opening'] = rng.randrange(len(layout.openings))
-                    params.update(rng.choice(({},) + a.FORMATIONS))
+                    params.update(rng.choice(({},) + attack_search.FORMATIONS))
                     candidate = dict(kind='macro', params=params)
                     if concept is not None:
-                        plan = s.geometry(layout, concept, i)
+                        plan = strategic_search.geometry(layout, concept, i)
                         candidate.update(plan=plan)
                     elif i % 3 == 2:
                         best = max(rows, key=rank)
                         if best.get('valid') and best.get('actions'):
-                            change = p.mutate(
-                                env, best, rng, rng.choice(p.PHASES), rng.choice(('timing', 'position')), 1
+                            change = phase_search.mutate(
+                                env, best, rng, rng.choice(phase_search.PHASES), rng.choice(('timing', 'position')), 1
                             )
                             if change:
                                 candidate = dict(kind='script', actions=change[0])
@@ -764,7 +770,7 @@ def main():
         ap.error('Invalid budgets')
     deadline = monotonic() + args.minutes * 60
     engine = revision(ENGINE_DIR)
-    project = revision(m.REPO)
+    project = revision(multi3.REPO)
     if not engine or not project:
         ap.error('Require known engine and project revisions')
     if args.resume and not (args.out / 'experience.sqlite').is_file():
@@ -802,9 +808,9 @@ def main():
         elif not store.reports():
             print('History import', store.import_history(args.history, engine), flush=True)
         torch.set_num_threads(1)
-        with m.Engine(1) as native:
+        with multi3.Engine(1) as native:
             if args.from_run and not store.reports():
-                for base in l.TRAINING_BASES:
+                for base in lookahead.TRAINING_BASES:
                     env, _, current = setup_for(native, base)
                     known = {
                         row[0]
@@ -816,23 +822,23 @@ def main():
                 reports = store.reports()
                 cycle = len(reports) + 1
                 training = {}
-                for base in l.TRAINING_BASES:
+                for base in lookahead.TRAINING_BASES:
                     report = batch(store, native, base, cycle, args, deadline)
                     if report is None:
                         break
                     training[base] = report
-                if len(training) != len(l.TRAINING_BASES):
+                if len(training) != len(lookahead.TRAINING_BASES):
                     break
                 strategic_training = {}
                 if args.strategy_budget:
-                    for base in l.TRAINING_BASES:
+                    for base in lookahead.TRAINING_BASES:
                         sr = strategy.train_base(
                             store, native, base, cycle, args, deadline, setup_for, feature, fit_ranker, record_score
                         )
                         if sr is None:
                             break
                         strategic_training[base] = sr
-                    if len(strategic_training) != len(l.TRAINING_BASES):
+                    if len(strategic_training) != len(lookahead.TRAINING_BASES):
                         break
                 bc = train_policy(store, native, args, cycle, deadline)
                 if bc is None:

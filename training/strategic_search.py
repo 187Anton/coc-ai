@@ -16,8 +16,9 @@ import random
 from time import perf_counter as clock
 from statistics import mean
 
-import phase_search as p
-import replay_search as r
+import multi3
+import phase_search
+import replay_search
 import strength_probe as strength
 from base_map import center, line_distance, angle_between
 from candidate_benchmark import apparent_success
@@ -146,7 +147,7 @@ def pairs(layout, per_concept, seed):
                     break
             else:
                 raise RuntimeError(f'Unable to generate distinct strategic geometry: {concept}')
-            params = {k: rng.choice(v) for k, v in r.m.CHOICES.items()}
+            params = {k: rng.choice(v) for k, v in multi3.CHOICES.items()}
             params.update(
                 style=('itzu', 'selinho')[i % 2],
                 formation='concentrated',
@@ -174,16 +175,16 @@ def single_rollout(env, layout, params, plan, seed):
 
 def coarse_family(row):
     # Three deployment sectors, not every one-tile coordinate variation.
-    return tuple(None if pos is None else (pos[0] // 5, pos[1] // 5) for pos in r.root_family(row))
+    return tuple(None if pos is None else (pos[0] // 5, pos[1] // 5) for pos in replay_search.root_family(row))
 
 
 def report_rows(rows):
     valid = [x for x in rows if x.get('valid', not x['rejected'])]
-    best = max(valid, key=r.m.rank) if valid else None
+    best = max(valid, key=multi3.rank) if valid else None
     return dict(
         games=len(rows),
         valid=len(valid),
-        best=list(r.m.rank(best)[:2]) if best else None,
+        best=list(multi3.rank(best)[:2]) if best else None,
         mean_damage=mean(x['destruction'] for x in valid) if valid else None,
         triples=sum(x['stars'] == 3 for x in valid),
         unique_commands=len({digest(x['moves']) for x in valid}),
@@ -229,7 +230,7 @@ def exploration(env, layout, args, folder):
         if not (a['valid'] and b['valid']):
             wins['invalid_pair'] += 1
         else:
-            av, bv = r.m.rank(a)[:2], r.m.rank(b)[:2]
+            av, bv = multi3.rank(a)[:2], multi3.rank(b)[:2]
             wins['independent_win' if bv > av else 'coupled_win' if av > bv else 'tie'] += 1
     stats['paired'] = dict(wins)
     return rows, stats
@@ -265,11 +266,11 @@ def pick_parents(historical, explored, count):
     old = {}
     for row in historical:
         root = row['root_seed']
-        if root not in old or r.finish_rank(row) > r.finish_rank(old[root]):
+        if root not in old or replay_search.finish_rank(row) > replay_search.finish_rank(old[root]):
             old[root] = row
     selected = [(f'historical:{root}', row) for root, row in sorted(old.items())]
     used = {coarse_family(row) for _, row in selected}
-    eligible = sorted((x for x in explored if x['valid']), key=r.m.rank, reverse=True)
+    eligible = sorted((x for x in explored if x['valid']), key=multi3.rank, reverse=True)
     concepts = set()
     fresh = []
 
@@ -299,7 +300,7 @@ def pick_parents(historical, explored, count):
 def batch_candidates(engine, env, jobs):
     docs, slots = [], []
     for row in jobs:
-        commands = p.effective(row['actions'], env.cards)
+        commands = phase_search.effective(row['actions'], env.cards)
         if any(not env.cell_mask(c)[cell] for _, c, cell in commands):
             row['compile_error'] = 'static placement mask'
             continue
@@ -332,22 +333,22 @@ def exploit(engine, env, selected, known, args, folder):
     rng = random.Random(args.seed + 991)
     parents, archive, jobs, shortages = [], [], [], []
     for group, row in selected:
-        measured = r.execute(env, r.signature(row['actions']))
+        measured = replay_search.execute(env, replay_search.signature(row['actions']))
         if not measured['valid'] or any(measured[k] != row[k] for k in ('stars', 'destruction', 'tick')):
             raise RuntimeError(f'Parent reference mismatch: {group}')
         measured.update(candidate_id=row['candidate_id'], group=group, privileged=True)
         parents.append(measured)
         archive.append(measured)
-        for phase in p.PHASES:
+        for phase in phase_search.PHASES:
             for n in range(args.batch_per_phase):
                 count = 1 + n % 2
-                operator = p.OPERATORS[n % len(p.OPERATORS)]
+                operator = phase_search.OPERATORS[n % len(phase_search.OPERATORS)]
                 for _ in range(500):
-                    proposal = p.mutate(env, measured, rng, phase, operator, count)
+                    proposal = phase_search.mutate(env, measured, rng, phase, operator, count)
                     if proposal is None:
                         continue
                     actions, mutation = proposal
-                    key = p.effective(actions, env.cards)
+                    key = phase_search.effective(actions, env.cards)
                     if key in known:
                         continue
                     known.add(key)
@@ -360,21 +361,21 @@ def exploit(engine, env, selected, known, args, folder):
                             mutation=mutation,
                             actions=actions,
                             parent_score={k: measured[k] for k in ('stars', 'destruction', 'tick')},
-                            counterfactual=p.changes(measured['actions'], actions, env.cards),
+                            counterfactual=phase_search.changes(measured['actions'], actions, env.cards),
                             privileged=True,
                         )
                     )
                     break
                 else:
                     shortages.append(dict(group=group, phase=phase, count=count, operator=operator))
-    r.m.write_json(folder / 'refinement_parents.json', parents)
+    multi3.write_json(folder / 'refinement_parents.json', parents)
     t = clock()
     batch_candidates(engine, env, jobs)
     batch_s = clock() - t
-    r.m.write_json(folder / 'refinement.json', jobs)
+    multi3.write_json(folder / 'refinement.json', jobs)
     verified = 0
     t = clock()
-    for group, phase in product([g for g, _ in selected], p.PHASES):
+    for group, phase in product([g for g, _ in selected], phase_search.PHASES):
         ranked = sorted(
             (
                 x
@@ -386,7 +387,7 @@ def exploit(engine, env, selected, known, args, folder):
         )
         for row in ranked[: args.verify_per_group]:
             trace = {}
-            live = r.execute(env, row['actions'], trace=trace)
+            live = replay_search.execute(env, row['actions'], trace=trace)
             row['live'] = live
             row['execution_trace'] = trace
             verified += 1
@@ -398,12 +399,12 @@ def exploit(engine, env, selected, known, args, folder):
                 else:
                     # Any differing batch score invalidates the screening
                     # decision for this base. Keep diagnostics, fail closed.
-                    r.m.write_json(folder / 'refinement.json', jobs)
+                    multi3.write_json(folder / 'refinement.json', jobs)
                     raise RuntimeError(f'Batch/live score mismatch: {row["candidate_id"]}')
     verify_s = clock() - t
-    r.m.write_json(folder / 'refinement.json', jobs)
-    best = max(archive, key=r.finish_rank)
-    r.m.save_best(folder, env, best)
+    multi3.write_json(folder / 'refinement.json', jobs)
+    best = max(archive, key=replay_search.finish_rank)
+    multi3.save_best(folder, env, best)
     return dict(
         parents=len(parents),
         batch_candidates=len(jobs),
@@ -413,8 +414,8 @@ def exploit(engine, env, selected, known, args, folder):
         verified=verified,
         valid_verified=sum(x.get('live', {}).get('valid', False) for x in jobs),
         invalid_verified=sum('live' in x and not x['live']['valid'] for x in jobs),
-        parents_best=list(r.finish_rank(max(parents, key=r.finish_rank))[:2]),
-        best=list(r.finish_rank(best)[:2]),
+        parents_best=list(replay_search.finish_rank(max(parents, key=replay_search.finish_rank))[:2]),
+        best=list(replay_search.finish_rank(best)[:2]),
         best_id=best['candidate_id'],
         verified_triples=sum(x.get('live', {}).get('valid', False) and x['live']['stars'] == 3 for x in jobs),
         archive=report_rows(archive),
@@ -425,7 +426,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run', type=Path, required=True, help='Completed phase_search source')
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--bases', nargs='+', choices=p.BASES, default=list(p.BASES))
+    parser.add_argument('--bases', nargs='+', choices=phase_search.BASES, default=list(phase_search.BASES))
     parser.add_argument('--per-concept', type=int, default=8)
     parser.add_argument('--fresh-parents', type=int, default=4)
     parser.add_argument('--batch-per-phase', type=int, default=4)
@@ -437,7 +438,7 @@ def main():
         set(args.bases)
     ) != len(args.bases):
         parser.error('Positive budgets and distinct bases required')
-    engine_rev = p.validate_source(args.run)
+    engine_rev = phase_search.validate_source(args.run)
     manifest = json.loads((args.run / 'summary.json').read_text())
     args.out.mkdir(parents=True)
     report = dict(
@@ -445,7 +446,7 @@ def main():
         privileged=True,
         split='training',
         engine=engine_rev,
-        project=revision(r.m.REPO),
+        project=revision(multi3.REPO),
         source_run=str(args.run),
         seed=args.seed,
         per_concept=args.per_concept,
@@ -456,28 +457,30 @@ def main():
         bases={},
     )
     try:
-        r.m.torch.set_num_threads(1)
-        with r.m.Engine(args.workers) as native:
+        multi3.torch.set_num_threads(1)
+        with multi3.Engine(args.workers) as native:
             for name in args.bases:
                 folder = args.out / name
                 folder.mkdir()
-                setup, _ = r.m.prepare(native, 'bases/' + name + '.json')
-                env = r.m.LaloEnv(native, setup)
+                setup, _ = multi3.prepare(native, 'bases/' + name + '.json')
+                env = multi3.LaloEnv(native, setup)
                 private = dict(setup=setup, cards=env.cards, engine=engine_rev)
                 setup_hash = digest(private)
                 if manifest['bases'][name]['setup_hash'] != setup_hash:
                     raise ValueError('Setup mismatch')
-                r.m.write_json(folder / 'setup.json', private)
+                multi3.write_json(folder / 'setup.json', private)
                 layout = Layout(env, diagnostic_full=True)
                 t = clock()
                 rows, stats = exploration(env, layout, args, folder)
                 exploration_s = clock() - t
                 old, raw = historical_rows(args.run, name)
-                known = {p.effective(actions, env.cards) for actions in raw}
-                known.update(p.effective(x['actions'], env.cards) for x in rows)
+                known = {phase_search.effective(actions, env.cards) for actions in raw}
+                known.update(phase_search.effective(x['actions'], env.cards) for x in rows)
                 selected = pick_parents(old, rows, args.fresh_parents)
                 refinement = exploit(native, env, selected, known, args, folder)
-                refinement['historical_best'] = list(r.finish_rank(max(old, key=r.finish_rank))[:2])
+                refinement['historical_best'] = list(
+                    replay_search.finish_rank(max(old, key=replay_search.finish_rank))[:2]
+                )
                 triple_rows = [x for x in rows if x['valid'] and x['stars'] == 3]
                 for item in json.loads((folder / 'refinement.json').read_text()):
                     live = item.get('live')
@@ -485,26 +488,26 @@ def main():
                         triple_rows.append(dict(live, candidate_id=item['candidate_id']))
                 saved = []
                 families = set()
-                for row in sorted(triple_rows, key=r.m.rank, reverse=True):
+                for row in sorted(triple_rows, key=multi3.rank, reverse=True):
                     family = coarse_family(row)
                     if family in families:
                         continue
                     families.add(family)
                     target = folder / 'verified_triples' / str(len(saved))
                     target.mkdir(parents=True)
-                    r.m.save_best(target, env, row)
+                    multi3.save_best(target, env, row)
                     saved.append(row['candidate_id'])
                 refinement['verified_distinct_coarse_triples'] = saved
                 report['bases'][name] = dict(
                     setup_hash=setup_hash, exploration=stats, exploration_s=exploration_s, refinement=refinement
                 )
-                r.m.write_json(args.out / 'summary.json', report)
+                multi3.write_json(args.out / 'summary.json', report)
         report['status'] = 'completed'
     except BaseException as e:
         report.update(status='failed', error=f'{type(e).__name__}: {e}')
         raise
     finally:
-        r.m.write_json(args.out / 'summary.json', report)
+        multi3.write_json(args.out / 'summary.json', report)
 
 
 if __name__ == '__main__':

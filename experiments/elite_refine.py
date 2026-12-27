@@ -11,10 +11,11 @@ import random
 from time import perf_counter as clock
 
 import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
-import route_refine as q
-import phase_search as p
-import replay_search as r
-import strategic_search as s
+import multi3
+import route_refine
+import phase_search
+import replay_search
+import strategic_search
 from engine_probe import digest, revision
 from candidate_benchmark import apparent_success
 from replay_benchmark import document, score
@@ -33,7 +34,7 @@ def pair_score(row):
 
 
 def command_key(env, row):
-    return p.effective(row['actions'], env.cards)
+    return phase_search.effective(row['actions'], env.cards)
 
 
 def compatible_patch(base, changed, current):
@@ -55,14 +56,16 @@ def compatible_patch(base, changed, current):
 
 def beam_parents(env, archive, expanded, width):
     """Best first, then a different opening/entry family if available."""
-    ordered = sorted((x for x in archive if command_key(env, x) not in expanded), key=r.finish_rank, reverse=True)
+    ordered = sorted(
+        (x for x in archive if command_key(env, x) not in expanded), key=replay_search.finish_rank, reverse=True
+    )
     chosen = []
     families = set()
     keys = set()
     for diverse in (True, False):
         for row in ordered:
             key = command_key(env, row)
-            family = s.coarse_family(row)
+            family = strategic_search.coarse_family(row)
             # Diversity must not consume the entire exploitation budget
             # on substantially weaker families.
             competitive = not chosen or (
@@ -79,17 +82,17 @@ def beam_parents(env, archive, expanded, width):
 
 
 def timing_proposals(env, parent, rng):
-    actions = r.signature(parent['actions'])
+    actions = replay_search.signature(parent['actions'])
     orders = [
         x
-        for x in r.orders(actions, env.cards)
+        for x in replay_search.orders(actions, env.cards)
         if env.cards[x[2]]['name']
         in ('Haste', 'Freeze', 'Overgrowth', 'Fähigkeit Grand Warden', 'Balloon Squad', 'Minion', 'Archer')
     ]
     candidates = [(i, t, c, dt) for i, t, c, _ in orders for dt in (-128, -64, -32, -16, 16, 32, 64, 128)]
     rng.shuffle(candidates)
     for i, t, c, dt in candidates:
-        after = r.retime(actions, env.cards, i, dt)
+        after = replay_search.retime(actions, env.cards, i, dt)
         if after is not None:
             yield after, dict(kind='retime', card=env.cards[c]['name'], tick=t, shift_ticks=dt)
 
@@ -121,9 +124,9 @@ def wave_proposals(env, parent):
             updated = list(commands)
             for i in indices:
                 t, c, cell = commands[i]
-                updated[i] = (t, c, r.nearest_allowed(env, c, (cell % 50 + dx, cell // 50 + dy)))
-            if tuple(updated) != commands and p.warden_guard(commands, updated, env.cards):
-                actions = p.compile_actions(updated)
+                updated[i] = (t, c, replay_search.nearest_allowed(env, c, (cell % 50 + dx, cell // 50 + dy)))
+            if tuple(updated) != commands and phase_search.warden_guard(commands, updated, env.cards):
+                actions = phase_search.compile_actions(updated)
                 if actions:
                     yield actions, dict(kind=mode, indices=indices, offset=[dx, dy])
 
@@ -132,10 +135,10 @@ def local_proposals(env, parent, trace, rng):
     streams = []
 
     def stream(category, guided):
-        for _, actions, mutation in q.proposals(env, parent, trace, category, guided, rng):
+        for _, actions, mutation in route_refine.proposals(env, parent, trace, category, guided, rng):
             yield actions, dict(mutation, guide=guided, category=category)
 
-    for category in q.CATEGORIES:
+    for category in route_refine.CATEGORIES:
         if category == 'warden_timing':
             continue
         for guided in (True, False):
@@ -154,8 +157,8 @@ def combine_proposals(env, parent, patches):
     current = command_key(env, parent)
     for base, changed, origin in patches:
         after = compatible_patch(base, changed, current)
-        if after and p.warden_guard(current, after, env.cards):
-            actions = p.compile_actions(after)
+        if after and phase_search.warden_guard(current, after, env.cards):
+            actions = phase_search.compile_actions(after)
             if actions:
                 yield actions, dict(kind='reuse_verified_edit', origin=origin)
 
@@ -202,11 +205,13 @@ def shortlist(jobs, idx, count):
 
 def evaluate_live(env, row, parent):
     trace = {}
-    live = r.execute(copy(env), row['actions'], trace=trace)
+    live = replay_search.execute(copy(env), row['actions'], trace=trace)
     row['live'] = live
     row['execution_trace'] = trace
     row['live_verified'] = bool(live['valid'])
-    row['executed_all'] = p.effective(row['actions'], env.cards) == p.effective(trace['executed_actions'], env.cards)
+    row['executed_all'] = phase_search.effective(row['actions'], env.cards) == phase_search.effective(
+        trace['executed_actions'], env.cards
+    )
     row['score_equal'] = None
     if live['valid']:
         row['delta'] = {k: live[k] - parent[k] for k in ('stars', 'destruction', 'tick')}
@@ -216,7 +221,7 @@ def evaluate_live(env, row, parent):
 
 def diagnose_mismatch(native, env, row):
     live = row['live']
-    repeat = r.execute(copy(env), row['actions'])
+    repeat = replay_search.execute(copy(env), row['actions'])
     audit = dict(
         id=row['id'],
         category=row['category'],
@@ -257,9 +262,9 @@ def evaluate_round(native, env, jobs, parents, args, screening, log):
     before = screening['enabled']
     if before:
         t = clock()
-        s.batch_candidates(native, env, jobs)
+        strategic_search.batch_candidates(native, env, jobs)
         batch_s = clock() - t
-        r.m.write_json(log, jobs)
+        multi3.write_json(log, jobs)
     t = clock()
     if before:
         for idx, parent in enumerate(parents):
@@ -267,10 +272,10 @@ def evaluate_round(native, env, jobs, parents, args, screening, log):
                 evaluate_live(env, row, parent)
                 if row['score_equal'] is False:
                     # Persist the counterexample before doing any more work.
-                    r.m.write_json(log, jobs)
+                    multi3.write_json(log, jobs)
                     audit = diagnose_mismatch(native, env, row)
                     row['parity_audit'] = audit
-                    r.m.write_json(log, jobs)
+                    multi3.write_json(log, jobs)
                     if not audit['repeat_matches']:
                         raise RuntimeError('Live replay is non-deterministic; no elite admission')
                     screening['enabled'] = False
@@ -290,28 +295,28 @@ def evaluate_round(native, env, jobs, parents, args, screening, log):
 
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             list(pool.map(run, pending))
-    r.m.write_json(log, jobs)
+    multi3.write_json(log, jobs)
     return batch_s, clock() - t, ('batch' if screening['enabled'] else 'fallback_live' if before else 'live_only')
 
 
 def search(native, env, source, strategic, folder, args, prior, screening):
     archive, patches, seen = initial_data(env, source, strategic)
-    seen.update(p.effective(a, env.cards) for a in prior)
-    initial = max(archive, key=r.finish_rank)
-    r.m.write_json(folder / 'initial_archive.json', archive)
+    seen.update(phase_search.effective(a, env.cards) for a in prior)
+    initial = max(archive, key=replay_search.finish_rank)
+    multi3.write_json(folder / 'initial_archive.json', archive)
     expanded = set()
     history = []
     rng = random.Random(args.seed)
     for generation in range(args.rounds):
         parents = beam_parents(env, archive, expanded, args.width)
-        if not parents or initial['stars'] == 3 or max(archive, key=r.finish_rank)['stars'] == 3:
+        if not parents or initial['stars'] == 3 or max(archive, key=replay_search.finish_rank)['stars'] == 3:
             break
         jobs = []
         parent_stats = []
         for idx, parent in enumerate(parents):
             expanded.add(command_key(env, parent))
-            trace = q.FlightTrace(env)
-            measured = r.execute(env, r.signature(parent['actions']), observer=trace)
+            trace = route_refine.FlightTrace(env)
+            measured = replay_search.execute(env, replay_search.signature(parent['actions']), observer=trace)
             if not measured['valid'] or score(measured) != score(parent):
                 raise RuntimeError('Parent score mismatch')
             telemetry = trace.summary()
@@ -322,7 +327,7 @@ def search(native, env, source, strategic, folder, args, prior, screening):
                     id=parent['candidate_id'], score=score(parent), remaining=measured['remaining'], telemetry=telemetry
                 )
             )
-            residual = list(r.finishing_proposals(env, measured))
+            residual = list(replay_search.finishing_proposals(env, measured))
             rng.shuffle(residual)
             streams = {
                 'combine': combine_proposals(env, measured, patches),
@@ -341,8 +346,8 @@ def search(native, env, source, strategic, folder, args, prior, screening):
                     if sum(counts.values()) >= cap:
                         break
                     for actions, mutation in streams[cat]:
-                        key = p.effective(actions, env.cards)
-                        if key in seen or not p.warden_guard(command_key(env, parent), key, env.cards):
+                        key = phase_search.effective(actions, env.cards)
+                        if key in seen or not phase_search.warden_guard(command_key(env, parent), key, env.cards):
                             continue
                         seen.add(key)
                         jobs.append(
@@ -355,7 +360,7 @@ def search(native, env, source, strategic, folder, args, prior, screening):
                                 mutation=mutation,
                                 privileged=True,
                                 parent_score=score(parent),
-                                counterfactual=p.changes(parent['actions'], actions, env.cards),
+                                counterfactual=phase_search.changes(parent['actions'], actions, env.cards),
                             )
                         )
                         counts[cat] += 1
@@ -363,7 +368,7 @@ def search(native, env, source, strategic, folder, args, prior, screening):
                         break
                 active = remaining
             parent_stats[-1]['counts'] = dict(counts)
-        r.m.write_json(folder / f'round{generation}_parents.json', parent_stats)
+        multi3.write_json(folder / f'round{generation}_parents.json', parent_stats)
         batch_s, verification_s, evaluation_mode = evaluate_round(
             native, env, jobs, parents, args, screening, folder / f'round{generation}_candidates.json'
         )
@@ -379,7 +384,7 @@ def search(native, env, source, strategic, folder, args, prior, screening):
             archive.append(dict(live, privileged=True, candidate_id=row['id']))
             if pair_score(live) >= pair_score(parent):
                 patches.append((command_key(env, parent), command_key(env, live), row['id']))
-        best = max(archive, key=r.finish_rank)
+        best = max(archive, key=replay_search.finish_rank)
         result = dict(
             round=generation,
             parents=[x['candidate_id'] for x in parents],
@@ -398,9 +403,9 @@ def search(native, env, source, strategic, folder, args, prior, screening):
         )
         history.append(result)
         print(folder.name, json.dumps(result), flush=True)
-        r.m.write_json(folder / 'rounds.json', history)
-    best = max(archive, key=r.finish_rank)
-    r.m.save_best(folder, env, best)
+        multi3.write_json(folder / 'rounds.json', history)
+    best = max(archive, key=replay_search.finish_rank)
+    multi3.save_best(folder, env, best)
     return dict(
         baseline=score(initial),
         best=score(best),
@@ -416,7 +421,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--bases', nargs='+', choices=p.BASES, default=['Base15', 'Base11'])
+    parser.add_argument('--bases', nargs='+', choices=phase_search.BASES, default=['Base15', 'Base11'])
     parser.add_argument('--rounds', type=int, default=3)
     parser.add_argument('--width', type=int, default=2)
     parser.add_argument('--per-category', type=int, default=6)
@@ -429,10 +434,10 @@ def main():
         args.bases
     ):
         parser.error('Positive budgets and distinct bases required')
-    engine = p.validate_source(args.run)
+    engine = phase_search.validate_source(args.run)
     manifest = load(args.run / 'summary.json')
     strategic = Path(manifest['source_run'])
-    if p.validate_source(strategic) != engine:
+    if phase_search.validate_source(strategic) != engine:
         raise ValueError('Strategic source mismatch')
     source = Path(load(strategic / 'summary.json')['source_run'])
     args.out.mkdir(parents=True)
@@ -441,7 +446,7 @@ def main():
         privileged=True,
         split='training',
         engine=engine,
-        project=revision(r.m.REPO),
+        project=revision(multi3.REPO),
         source_run=str(args.run),
         seed=args.seed,
         width=args.width,
@@ -454,32 +459,32 @@ def main():
     screening = dict(enabled=not args.live_only)
     report['screening'] = screening
     try:
-        r.m.torch.set_num_threads(1)
-        with r.m.Engine(args.workers) as native:
+        multi3.torch.set_num_threads(1)
+        with multi3.Engine(args.workers) as native:
             if not getattr(native.pool, 'actor_visuals_available', False):
                 raise RuntimeError('Native actor visuals required')
             for name in args.bases:
                 folder = args.out / name
                 folder.mkdir()
-                setup, _ = r.m.prepare(native, 'bases/' + name + '.json')
-                env = r.m.LaloEnv(native, setup)
+                setup, _ = multi3.prepare(native, 'bases/' + name + '.json')
+                env = multi3.LaloEnv(native, setup)
                 private = dict(setup=setup, cards=env.cards, engine=engine)
                 if json.loads(json.dumps(private)) != load(args.run / name / 'setup.json'):
                     raise ValueError('Setup mismatch')
                 if digest(private) != load(strategic / 'summary.json')['bases'][name]['setup_hash']:
                     raise ValueError('Strategic setup mismatch')
-                r.m.write_json(folder / 'setup.json', private)
-                _, prior = s.historical_rows(source, name)
+                multi3.write_json(folder / 'setup.json', private)
+                _, prior = strategic_search.historical_rows(source, name)
                 report['bases'][name] = search(
                     native, env, args.run / name, strategic / name, folder, args, prior, screening
                 )
-                r.m.write_json(args.out / 'summary.json', report)
+                multi3.write_json(args.out / 'summary.json', report)
         report['status'] = 'completed'
     except BaseException as exc:
         report.update(status='failed', error=f'{type(exc).__name__}: {exc}')
         raise
     finally:
-        r.m.write_json(args.out / 'summary.json', report)
+        multi3.write_json(args.out / 'summary.json', report)
 
 
 if __name__ == '__main__':

@@ -8,11 +8,13 @@ from statistics import mean
 import json
 
 import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
-import block_probe as b
-import macro_search as m
-import route_refine as q
-import replay_search as r
-import phase_search as p
+import elite_refine
+import multi3
+import block_probe
+import macro_search
+import route_refine
+import replay_search
+import phase_search
 from engine_probe import revision
 from replay_benchmark import score
 from lalo_tactics import Layout
@@ -27,7 +29,7 @@ ARMS = {
 
 def evaluate(env, layout, trial, arm):
     profile = dict(trial['profile'], **ARMS[arm])
-    generated = m.adaptive_branch(env, layout, trial['prefix'], trial['entry'], profile)
+    generated = macro_search.adaptive_branch(env, layout, trial['prefix'], trial['entry'], profile)
     row = dict(arm=arm, source=trial['id'], profile=profile, live=generated, privileged=True)
     if not generated.get('valid'):
         if arm == 'control':
@@ -35,24 +37,25 @@ def evaluate(env, layout, trial, arm):
         return row
     if arm == 'control' and (
         score(generated) != score(trial['live'])
-        or p.effective(generated['actions'], env.cards) != p.effective(trial['live']['actions'], env.cards)
+        or phase_search.effective(generated['actions'], env.cards)
+        != phase_search.effective(trial['live']['actions'], env.cards)
     ):
         raise RuntimeError('Control does not reproduce original adaptive attack')
     # Measure all valid arms against the same native replay evaluator.
     local = copy(env)
-    trace = q.FlightTrace(local)
-    live = r.execute(local, generated['actions'], observer=trace)
+    trace = route_refine.FlightTrace(local)
+    live = replay_search.execute(local, generated['actions'], observer=trace)
     if (
         not live['valid']
         or score(live) != score(generated)
-        or p.effective(live['actions'], env.cards) != p.effective(generated['actions'], env.cards)
+        or phase_search.effective(live['actions'], env.cards) != phase_search.effective(generated['actions'], env.cards)
     ):
         raise RuntimeError('Generated attack replay mismatch')
     row['live'] = live
     row['verified'] = True
     summary = trace.summary()
-    prefix = m.prefix_of(env, live)
-    row['samples'] = b.stage_samples(trace, prefix['tick'], env)
+    prefix = macro_search.prefix_of(env, live)
+    row['samples'] = block_probe.stage_samples(trace, prefix['tick'], env)
     row['peak_balloons'] = summary['peak_balloons']
     row['warden_coverage'] = summary['sampled_warden_coverage']
     return row
@@ -94,16 +97,16 @@ def summarize(rows, arm):
 
 def run_base(env, folder, source, args):
     layout = Layout(env, diagnostic_full=True)
-    refs = m.e.load(source / 'references.json')
-    trials = m.e.load(source / 'trials.json')
-    selected = b.select_pairs(env, refs, trials, args.pairs)
+    refs = elite_refine.load(source / 'references.json')
+    trials = elite_refine.load(source / 'trials.json')
+    selected = block_probe.select_pairs(env, refs, trials, args.pairs)
     if not selected:
         raise RuntimeError('No matched macro contexts')
     by_id = {x['id']: x for x in trials}
     trial_rows = [by_id[x['adaptive']['candidate_id']] for x in selected]
     # The control must match the exact prior main policy, including its
     # original entry proposal (not just the actual rounded Hound cell).
-    r.m.write_json(
+    multi3.write_json(
         folder / 'contexts.json',
         [
             dict(source=t['id'], profile=t['profile'], prefix=t['prefix'], entry=t['entry'], parent=t['parent'])
@@ -124,13 +127,13 @@ def run_base(env, folder, source, args):
                 score(row['live']) if row.get('verified') else row['live'],
                 flush=True,
             )
-    r.m.write_json(folder / 'trials.json', rows)
-    baseline = m.e.load(source / 'best.json')
+    multi3.write_json(folder / 'trials.json', rows)
+    baseline = elite_refine.load(source / 'best.json')
     archive = [baseline] + [
         dict(x['live'], privileged=True, candidate_id=x['source'] + ':' + x['arm']) for x in rows if x.get('verified')
     ]
-    best = max(archive, key=r.finish_rank)
-    r.m.save_best(folder, env, best)
+    best = max(archive, key=replay_search.finish_rank)
+    multi3.save_best(folder, env, best)
     report = dict(
         baseline=score(baseline),
         best=score(best),
@@ -146,14 +149,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--bases', nargs='+', choices=p.BASES, default=['Base15', 'Base11'])
+    parser.add_argument('--bases', nargs='+', choices=phase_search.BASES, default=['Base15', 'Base11'])
     parser.add_argument('--pairs', type=int, default=4)
     parser.add_argument('--workers', type=int, default=2)
     args = parser.parse_args()
     if min(args.pairs, args.workers) < 1 or len(set(args.bases)) != len(args.bases):
         parser.error('Positive budgets and distinct bases required')
-    engine = p.validate_source(args.run)
-    if m.e.load(args.run / 'summary.json').get('evaluation') != 'native_full_horizon':
+    engine = phase_search.validate_source(args.run)
+    if elite_refine.load(args.run / 'summary.json').get('evaluation') != 'native_full_horizon':
         raise ValueError('Require full-horizon source')
     args.out.mkdir(parents=True)
     report = dict(
@@ -161,34 +164,34 @@ def main():
         privileged=True,
         split='training',
         engine=engine,
-        project=revision(r.m.REPO),
+        project=revision(multi3.REPO),
         evaluation='native_full_horizon',
         source_run=str(args.run),
         bases={},
     )
     try:
-        r.m.torch.set_num_threads(1)
-        with r.m.Engine(args.workers) as native:
+        multi3.torch.set_num_threads(1)
+        with multi3.Engine(args.workers) as native:
             if not getattr(native.pool, 'actor_visuals_available', False):
                 raise RuntimeError('Native actor targeting required')
             for name in args.bases:
                 folder = args.out / name
                 folder.mkdir()
-                setup, _ = r.m.prepare(native, 'bases/' + name + '.json')
-                env = r.m.LaloEnv(native, setup)
+                setup, _ = multi3.prepare(native, 'bases/' + name + '.json')
+                env = multi3.LaloEnv(native, setup)
                 private = dict(setup=setup, cards=env.cards, engine=engine)
-                if json.loads(json.dumps(private)) != m.e.load(args.run / name / 'setup.json'):
+                if json.loads(json.dumps(private)) != elite_refine.load(args.run / name / 'setup.json'):
                     raise ValueError('Setup mismatch')
                 env.full_horizon = True
-                r.m.write_json(folder / 'setup.json', private)
+                multi3.write_json(folder / 'setup.json', private)
                 report['bases'][name] = run_base(env, folder, args.run / name, args)
-                r.m.write_json(args.out / 'summary.json', report)
+                multi3.write_json(args.out / 'summary.json', report)
         report['status'] = 'completed'
     except BaseException as exc:
         report.update(status='failed', error=f'{type(exc).__name__}: {exc}')
         raise
     finally:
-        r.m.write_json(args.out / 'summary.json', report)
+        multi3.write_json(args.out / 'summary.json', report)
 
 
 if __name__ == '__main__':

@@ -9,7 +9,7 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
-import multi3 as m
+import multi3
 import strength_probe as strength
 import replay_search as replay
 from engine_probe import revision, ENGINE_DIR
@@ -162,7 +162,7 @@ def collect(runs, out, engine_version, per_family=3, per_base=12):
         selected=len(selected),
         bases=stats,
     )
-    m.write_json(out / 'summary.json', result)
+    multi3.write_json(out / 'summary.json', result)
     print('teacher corpus summary', result, flush=True)
     return result
 

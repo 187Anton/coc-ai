@@ -7,8 +7,9 @@ from pathlib import Path
 from time import perf_counter as clock
 
 import _paths  # noqa: F401  (adds training/ and attack/ to the import path)
-import phase_search as p
-import replay_search as r
+import multi3
+import phase_search
+import replay_search
 from engine_probe import digest, revision
 
 
@@ -38,7 +39,7 @@ def lineage(roots, trials, seed=None):
 
 def factorial_plan(chain, cards, max_edits=8):
     """Fail closed for interacting edits to the same slot or changes in timing/order."""
-    original = p.effective(chain[0]['actions'], cards)
+    original = phase_search.effective(chain[0]['actions'], cards)
     current, edits, indices = list(original), [], set()
     checkpoints = {0: chain[0]}
     for child in chain[1:]:
@@ -59,7 +60,7 @@ def factorial_plan(chain, cards, max_edits=8):
             indices.add(i)
             edits.append(dict(edit, before=before, after=after, child_seed=child['seed']))
             current[i] = after
-        if tuple(current) != p.effective(child['actions'], cards):
+        if tuple(current) != phase_search.effective(child['actions'], cards):
             raise ValueError('Lineage contains additional or truncated commands; cannot isolate edits')
         checkpoints[(1 << len(edits)) - 1] = child
     if not edits or len(edits) > max_edits:
@@ -71,7 +72,7 @@ def factorial_plan(chain, cards, max_edits=8):
         for bit, edit in zip(bits, edits):
             if bit:
                 commands[edit['index']] = edit['after']
-        actions = p.compile_actions(commands)
+        actions = phase_search.compile_actions(commands)
         if actions is None:
             raise ValueError('Non-compilable factorial variant')
         variants.append(
@@ -91,7 +92,7 @@ def analyze(env, chain, log, max_edits=8):
     for item in variants:
         trace = {}
         t = clock()
-        row = r.execute(env, item['actions'], trace=trace)
+        row = replay_search.execute(env, item['actions'], trace=trace)
         expected = item['expected']
         record = dict(
             mask=item['mask'],
@@ -146,12 +147,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--run', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
-    parser.add_argument('--base', choices=p.BASES, default='Base08')
-    parser.add_argument('--arm', choices=p.ARMS, default='phased_coordinated')
+    parser.add_argument('--base', choices=phase_search.BASES, default='Base08')
+    parser.add_argument('--arm', choices=phase_search.ARMS, default='phased_coordinated')
     parser.add_argument('--seed', type=int, help='Child ID; default is first valid triple')
     parser.add_argument('--max-edits', type=int, choices=range(1, 9), default=8)
     args = parser.parse_args()
-    engine_rev = p.validate_source(args.run)
+    engine_rev = phase_search.validate_source(args.run)
     folder = args.run / args.base / args.arm
     roots = json.loads((folder / 'parents.json').read_text())
     trials = [json.loads(line) for line in (folder / 'trials.jsonl').read_text().splitlines()]
@@ -162,17 +163,17 @@ def main():
         privileged=True,
         split='training',
         engine=engine_rev,
-        project=revision(r.m.REPO),
+        project=revision(multi3.REPO),
         base=args.base,
         arm=args.arm,
         source_run=str(args.run),
         lineage=[x['seed'] for x in chain],
     )
     try:
-        r.m.torch.set_num_threads(1)
-        with r.m.Engine(1) as native:
-            setup, _ = r.m.prepare(native, 'bases/' + args.base + '.json')
-            env = r.m.LaloEnv(native, setup)
+        multi3.torch.set_num_threads(1)
+        with multi3.Engine(1) as native:
+            setup, _ = multi3.prepare(native, 'bases/' + args.base + '.json')
+            env = multi3.LaloEnv(native, setup)
             setup_hash = digest(dict(setup=setup, cards=env.cards, engine=engine_rev))
             if any(row['setup_hash'] != setup_hash for row in chain[1:]):
                 raise ValueError('Setup does not match the saved lineage')
@@ -186,7 +187,7 @@ def main():
         report.update(status='failed', error=f'{type(e).__name__}: {e}')
         raise
     finally:
-        r.m.write_json(args.out / 'summary.json', report)
+        multi3.write_json(args.out / 'summary.json', report)
 
 
 if __name__ == '__main__':
