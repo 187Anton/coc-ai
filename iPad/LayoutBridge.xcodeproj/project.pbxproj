@@ -82,11 +82,11 @@
 				};
 			};
 			buildConfigurationList = C372D8F65084839DAF33364F /* Build configuration list for PBXProject "LayoutBridge" */;
-			developmentRegion = de;
+			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				Base,
-				de,
+				en,
 			);
 			mainGroup = 42C2B2C5014926BCF0E3C51E;
 			minimizedProjectReferenceProxies = 1;

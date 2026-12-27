@@ -15,7 +15,7 @@ private struct Entry: Identifiable {
         guard let file = Bundle.main.url(forResource:"open-layout-index", withExtension:"json", subdirectory:"Resources"),
               let data = try? Data(contentsOf:file),
               let index = try? JSONDecoder().decode([String:String].self, from:data) else { return [] }
-        let labels = ["war":"Krieg", "defence":"Verteidigung", "farm":"Farm", "troll":"Troll"]
+        let labels = ["war":"War", "defence":"Defense", "farm":"Farm", "troll":"Troll"]
         return index.compactMap { id, path -> Entry? in
             let parts = URL(fileURLWithPath:path).deletingPathExtension().lastPathComponent.split(separator:"_")
             guard LayoutLink.valid(id), parts.count == 2, let label = labels[String(parts[0])],
@@ -40,7 +40,7 @@ private struct Collector: View {
     @ViewState private var reset = false
     private var link: LayoutLink? { LayoutLink(text) }
     private var title: String {
-        Self.entries.first { $0.id == link?.id }?.title ?? "Katalog (\(Self.entries.count))"
+        Self.entries.first { $0.id == link?.id }?.title ?? "Catalog (\(Self.entries.count))"
     }
     private let accent = Color(red:0.02, green:0.46, blue:0.41)
 
@@ -48,7 +48,7 @@ private struct Collector: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment:.leading, spacing:22) {
-                    Label("COC-AI  /  RH19", systemImage:"square.3.layers.3d")
+                    Label("COC-AI  /  TH19", systemImage:"square.3.layers.3d")
                         .font(.subheadline.bold()).foregroundStyle(accent)
                     GroupBox {
                         VStack(alignment:.leading, spacing:14) {
@@ -60,59 +60,59 @@ private struct Collector: View {
                                 } label: { Label(title, systemImage:"list.bullet") }
                                 .disabled(!images.isEmpty || busy)
                             }
-                            TextField("OpenLayout-Link einfügen", text:$text, axis:.vertical)
+                            TextField("Enter OpenLayout link", text:$text, axis:.vertical)
                                 .font(.callout.monospaced()).lineLimit(2...5)
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                                 .textFieldStyle(.roundedBorder).keyboardType(.URL)
                                 .disabled(!images.isEmpty || busy)
                             if let link {
                                 Link(destination:link.url) {
-                                    Label("\(link.kind) in Clash öffnen", systemImage:"arrow.up.forward.app")
+                                    Label("Open \(link.kind.lowercased()) in Clash", systemImage:"arrow.up.forward.app")
                                         .frame(maxWidth:.infinity)
                                 }.buttonStyle(.borderedProminent).controlSize(.large)
                             } else if !text.isEmpty {
-                                Text("Bitte einen vollständigen RH19-Link von link.clashofclans.com einfügen.").foregroundStyle(.secondary)
+                                Text("Enter a complete TH19 link from link.clashofclans.com.").foregroundStyle(.secondary)
                             }
                         }.padding(.top,8)
-                    } label: { Text("1   Basis auswählen") }
+                    } label: { Text("1   Choose base") }
                     GroupBox {
                         VStack(alignment:.leading, spacing:12) {
-                            Text("Optional bei bekannten Links. Sonst die ganze Basis im Spiel aufnehmen. Für weitere Ansichten die Basis im Uhrzeigersinn drehen.")
+                            Text("Optional for known links. Otherwise capture the whole base in the game. Rotate the base clockwise for further views.")
                                 .font(.subheadline).foregroundStyle(.secondary)
                             LazyVGrid(columns:[GridItem(.adaptive(minimum:135),spacing:12)],spacing:12) {
                                 ForEach(0..<4, id: \.self) { n in slot(n) }
                             }
-                            if busy { ProgressView("Aufnahme wird verarbeitet …") }
-                            if !images.isEmpty && images[0] == nil { Text("Die 0°-Aufnahme fehlt.").foregroundStyle(.orange) }
+                            if busy { ProgressView("Processing capture …") }
+                            if !images.isEmpty && images[0] == nil { Text("The 0° capture is missing.").foregroundStyle(.orange) }
                         }.padding(.top,6)
-                    } label: { Text("2   Screenshots hinzufügen") }
+                    } label: { Text("2   Add screenshots") }
                     GroupBox {
                         VStack(alignment:.leading, spacing:12) {
-                            Text(images.isEmpty ? "Nur die Layout-ID. Der Mac sucht die zugehörigen Daten im Katalog." :
-                                 "\(images.count) Aufnahme(n) und Layout-ID. Auf dem Mac mit „JSON öffnen“ laden.")
+                            Text(images.isEmpty ? "Only the layout ID. The Mac looks up its data in the catalog." :
+                                 "\(images.count) capture(s) and layout ID. Load the file on the Mac with “Open JSON”.")
                                 .foregroundStyle(.secondary).font(.subheadline)
                             if let file {
                                 ShareLink(item:file) {
-                                    Label("Per AirDrop teilen", systemImage:"square.and.arrow.up")
+                                    Label("Share with AirDrop", systemImage:"square.and.arrow.up")
                                         .frame(maxWidth:.infinity)
                                 }.buttonStyle(.borderedProminent).controlSize(.large)
                             } else {
                                 Button(action:prepare) {
-                                    Label("Export vorbereiten",systemImage:"doc.badge.plus")
+                                    Label("Prepare export",systemImage:"doc.badge.plus")
                                         .frame(maxWidth:.infinity)
                                 }.buttonStyle(.borderedProminent).controlSize(.large)
                                     .disabled(link == nil || busy || (!images.isEmpty && images[0] == nil))
                             }
                             if let error { Text(error).foregroundStyle(.red) }
                         }.padding(.top,6)
-                    } label: { Text("3   Auf den Mac übertragen") }
-                    Text("Nur ausgewählte Bilder und die Layout-ID werden exportiert. Die App hat keinen Zugriff auf dein Spielkonto.").font(.footnote).foregroundStyle(.secondary)
+                    } label: { Text("3   Transfer to the Mac") }
+                    Text("Only the selected images and the layout ID are exported. The app has no access to your game account.").font(.footnote).foregroundStyle(.secondary)
                 }.frame(maxWidth:730).padding(20).frame(maxWidth:.infinity)
             }
             .navigationTitle("Layout Bridge")
-            .toolbar { Button("Neue Basis") { reset = true }.disabled(busy) }
-            .confirmationDialog("Auswahl zurücksetzen?",isPresented:$reset,titleVisibility:.visible) {
-                Button("Zurücksetzen",role:.destructive) {
+            .toolbar { Button("New base") { reset = true }.disabled(busy) }
+            .confirmationDialog("Reset the selection?",isPresented:$reset,titleVisibility:.visible) {
+                Button("Reset",role:.destructive) {
                     images = [:]; thumbnails = [:]; selections = Array(repeating:nil,count:4)
                     text = ""; file = nil; error = nil
                 }
@@ -140,7 +140,7 @@ private struct Collector: View {
                  Task { await receive(new, at:n) }
              }
             if images[n] != nil {
-                Button("Entfernen") {
+                Button("Remove") {
                     selections[n] = nil; images[n] = nil; thumbnails[n] = nil; file = nil
                 }.font(.caption).disabled(busy)
             }
@@ -162,7 +162,7 @@ private struct Collector: View {
             images[n] = png; thumbnails[n] = preview
         } catch {
             selections[n] = nil
-            self.error = "Bitte einen lesbaren Screenshot im Querformat auswählen."
+            self.error = "Choose a readable screenshot in landscape format."
         }
     }
 
@@ -176,7 +176,7 @@ private struct Collector: View {
                 file = try await Task.detached {
                     try Capture(link:link,images:frames).write(in:FileManager.default.temporaryDirectory)
                 }.value
-            } catch { self.error = "Export fehlgeschlagen. Prüfe freien Speicher und die Bildgröße (maximal 64 MB insgesamt)." }
+            } catch { self.error = "Export failed. Check the free storage and the image size (at most 64 MB in total)." }
         }
     }
 }

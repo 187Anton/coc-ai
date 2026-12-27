@@ -29,7 +29,7 @@ struct LayoutLink: Equatable {
     }
 
     var url: URL { URL(string: Self.address(id))! }
-    var kind: String { id.hasPrefix("TH19:WB:") ? "Kriegsbasis" : "Heimatdorf" }
+    var kind: String { id.hasPrefix("TH19:WB:") ? "War base" : "Home village" }
 }
 
 struct Capture: Encodable {
@@ -58,7 +58,7 @@ struct Capture: Encodable {
     }
 
     func write(in directory: URL) throws -> URL {
-        let file = directory.appendingPathComponent("RH19-\(layoutId.suffix(8))-\(UUID().uuidString.prefix(6)).coccapture.json")
+        let file = directory.appendingPathComponent("TH19-\(layoutId.suffix(8))-\(UUID().uuidString.prefix(6)).coccapture.json")
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes]
         try encoder.encode(self).write(to:file, options:.atomic)

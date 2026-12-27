@@ -2,7 +2,7 @@ name: LayoutBridge
 options:
   deploymentTarget:
     iOS: "17.0"
-  developmentLanguage: de
+  developmentLanguage: en
 targets:
   LayoutBridge:
     type: application
