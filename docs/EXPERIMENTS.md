@@ -23,6 +23,38 @@ Two evaluation rules were used. Early runs stop when the environment considers t
 
 The target cell calculation was corrected during the repository cleanup. Plans generated today for a given seed can therefore differ from the plans in these runs. Saved command sequences are unaffected. Use commit `bf791a7` to repeat a run exactly.
 
+## Moved scripts
+
+The completed studies moved from `training/` and `attack/` to `experiments/`. Names and options are unchanged unless noted. There are no wrappers at the old paths. Older notes, shell histories and saved commands need the new path.
+
+| Old path | New path |
+| --- | --- |
+| `attack/hero_planner.py` | `experiments/hero_planner.py` |
+| `attack/lalo_live.py` | `experiments/lalo_live.py` |
+| `training/ablate_plans.py` | `experiments/ablate_plans.py` |
+| `training/audit_plans.py` | `experiments/audit_plans.py` |
+| `training/block_probe.py` | `experiments/block_probe.py` |
+| `training/compare_plans.py` | `experiments/compare_plans.py` |
+| `training/coverage_audit.py` | `experiments/coverage_audit.py` |
+| `training/elite_refine.py` | `experiments/elite_refine.py` |
+| `training/failure_windows.py` | `experiments/failure_windows.py` |
+| `training/hidden_scenarios.py` (module) | `experiments/hidden_scenarios.py` |
+| `training/macro_search.py` | `experiments/macro_search.py` |
+| `training/multi2.py` | `experiments/multi2.py` |
+| `training/multi_report.py` (module) | `experiments/multi_report.py` |
+| `training/phase_ablation.py` | `experiments/phase_ablation.py` |
+| `training/protection_probe.py` | `experiments/protection_probe.py` |
+| `training/route_refine.py` | `experiments/route_refine.py` |
+| `training/stress_plans.py` | `experiments/stress_plans.py` |
+| `training/survival_branch.py` | `experiments/survival_branch.py` |
+| `training/template_transfer.py` | `experiments/template_transfer.py` |
+| `training/test_base.py` | `experiments/evaluate_network.py` (renamed) |
+| `training/trajectory.py` (module) | `experiments/trajectory.py` |
+| `training/wave_experiment.py` | `experiments/wave_experiment.py` |
+| `training/test_multi2.py`, `training/test_multi3.py` | `tests/test_multi2.py`, `tests/test_multi3.py`, run with the unit tests |
+
+Default output directories did not change. Resuming a run still requires the commit it was started with, see [TRAINING.md](TRAINING.md#continuing-a-run).
+
 ## Networks trained on single commands
 
 | Study | Script | Outcome |
