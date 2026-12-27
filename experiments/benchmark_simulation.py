@@ -810,6 +810,7 @@ def synthetic_archive(path, records, seed=5):
 
 def run_storage(args, report):
     """Archive reads for the linear rankers, original full decode against cached inputs."""
+    from contextlib import closing
     import shutil
     import sqlite3
     import tempfile
@@ -821,17 +822,18 @@ def run_storage(args, report):
         copy_path = folder / "experience.sqlite"
         if args.archive:
             # Read the historical archive read-only and benchmark a private copy.
-            source = sqlite3.connect(f"file:{args.archive}?mode=ro", uri=True)
-            target = sqlite3.connect(copy_path)
-            source.backup(target)
-            source.close()
-            target.close()
+            with closing(sqlite3.connect(args.archive.resolve().as_uri() + "?mode=ro", uri=True)) as source:
+                with closing(sqlite3.connect(copy_path)) as target:
+                    source.backup(target)
             origin = str(args.archive)
         else:
             synthetic_archive(copy_path, args.archive_records)
             origin = "synthetic"
-        config = continuous.Store(copy_path, {}).db.execute("SELECT value FROM meta WHERE key='config'").fetchone()
-        store = continuous.Store(copy_path, continuous_store.unpack(config[0]) if config else {})
+        with closing(sqlite3.connect(copy_path)) as db:
+            config = db.execute("SELECT value FROM meta WHERE key='config'").fetchone()
+        if config is None:
+            raise ValueError("Missing training configuration in archive metadata")
+        store = continuous.Store(copy_path, continuous_store.unpack(config[0]))
         rows = store.db.execute("SELECT count(*), sum(length(candidate)+length(payload)) FROM experience").fetchone()
         timings = {}
 

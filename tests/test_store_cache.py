@@ -3,10 +3,12 @@ import random
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 import numpy as np
 
 import support  # noqa: F401  (sets the import paths)
+import benchmark_simulation
 import continuous
 import continuous_strategy
 from continuous_store import pack
@@ -29,6 +31,20 @@ def fill(store, rng, count, start=0):
 
 
 class StoreCacheTests(unittest.TestCase):
+    def test_benchmark_preserves_configured_archive(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "experience.sqlite"
+            store = continuous.Store(path, {"schema": 4, "seed": 123})
+            fill(store, random.Random(5), 120)
+            store.close()
+            before = path.read_bytes()
+            report = {}
+            benchmark_simulation.run_storage(SimpleNamespace(archive=path), report)
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(report["storage"]["rows"], 120)
+            self.assertTrue(report["storage"]["offline_weights_identical"])
+            self.assertTrue(report["storage"]["strategic_weights_identical"])
+
     def test_weights_match_full_decode_before_and_after_new_rows(self):
         rng = random.Random(3)
         with TemporaryDirectory() as folder:
