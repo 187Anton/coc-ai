@@ -1,7 +1,50 @@
 # V5: isolated pure PPO design proposal
 
-Status: design only, no implementation or training authorized by this document. The
-V4 evaluation uses all five original archives and reconstructed complete
+## Running the first implementation
+
+Run from the repository root with the Python environment and adjacent
+battle engine checkout described in [SETUP.md](SETUP.md).
+
+```sh
+python3 -B -m unittest discover -s tests -p test_v5.py
+python3 -B training/v5_ppo.py --synthetic --all-training --decisions 512
+python3 -B training/v5_ppo.py --base Base04 --seed 2026 --decisions 512
+```
+
+The last command needs the native Linux x86-64 runtime. Synthetic scores
+are unsuitable for evaluating attack strength. The default is one
+64-decision trajectory on Base04. Each layout starts with a fresh policy
+and optimizer using the selected seed. The command prints one JSON record
+per layout and writes no checkpoints. A false `terminated` flag means
+the decision cap cut the trajectory short and the critic bootstrapped the
+return.
+
+[Environment](../training/v5_env.py) and [policy](../training/v5_ppo.py)
+implement a CPU smoke test. Both actor and critic use the same public
+frame. The policy samples action type, then the active parameters. Spatial
+logits use a 50×50 field. Each 25×25 bin gets the log-sum-exp of its legal
+subcells, so this decomposition preserves the fine distribution without
+reducing the logit count. One group contains one to four card taps, six
+ticks apart. Each squad tap spends one squad card. Wait lengths are 16,
+32, 64, 128 and 256 ticks, clipped and deduplicated at battle end.
+
+The boundary reward is the change in stars plus 0.001 times the change
+in destruction percentage points. GAE defaults to gamma 1 and lambda 0.95
+per second. Two shuffled PPO epochs use 16 samples per minibatch, clipping
+at 0.2 and Adam at 0.0003. These are pilot settings.
+
+The model encodes building types and footprints, explicitly configured
+Sweeper and Firespitter directions, team and hero density, health bars,
+inventory, action availability and recent taps. The public frame retains
+more detail than the encoder. Individual unit identities, motion and spell
+zones are not fully represented. A worker rejection aborts collection
+before optimization, including ambiguous hero receipts. Native command
+validation, repeated training, checkpointing and comparisons with a random
+policy remain open. The following sections describe the broader proposal.
+
+## Background
+
+The V4 evaluation uses all five original archives and reconstructed complete
 historical candidate pools in the Codespace. The proposed architecture is a
 hypothesis, not a conclusion that PPO is better. See [V4_EVALUATION.md](V4_EVALUATION.md).
 

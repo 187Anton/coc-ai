@@ -4,6 +4,13 @@ COC-AI trains a model to select attack plans for Town Hall 19 bases in Clash of 
 
 The goal is to plan and adjust attacks using only information visible on screen. Training and evaluation currently run offline in the Clash Battle Engine. The layout editor can read base screenshots before an attack. Reading the screen and controlling an attack during a live battle are still open tasks.
 
+## V5 experiment
+
+[V5](docs/V5_DESIGN.md) tests a policy that chooses its own deployments,
+abilities and waits. The current smoke test runs a single trajectory and
+a PPO update from random weights. It has no demonstration or search inputs.
+No V5 performance comparison is available yet.
+
 ## How V4 works
 
 The [planner](training/continuous_strategy.py) generates attack plans with different entry points, initial targets and intended Balloon routes. The model learns from previous attacks to rank these plans based on the visible base layout.
