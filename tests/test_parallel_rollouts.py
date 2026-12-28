@@ -2,6 +2,7 @@
 import contextlib
 import functools
 import io
+import multiprocessing
 import os
 import time
 import unittest
@@ -35,7 +36,7 @@ def exit_task(context, task):
 
 
 def pid_task(context, task):
-    return os.getpid(), [child for child in os.listdir("/proc") if child.isdigit()]
+    return os.getpid()
 
 
 class Args:
@@ -70,15 +71,15 @@ class RolloutPoolTests(unittest.TestCase):
 
     def test_lost_worker_is_reported_and_processes_end(self):
         pool = RolloutPool(2, FACTORY)
-        children = {pid for pid, _ in pool.map(pid_task, range(4))}
+        pids = set(pool.map(pid_task, range(4)))
+        children = [p for p in multiprocessing.active_children() if p.pid in pids]
+        self.assertEqual({p.pid for p in children}, pids)
         with self.assertRaisesRegex(WorkerLost, "Unfinished tasks"):
             pool.map(exit_task, ["a", "exit", "b", "c"])
         pool.close()
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline and any(os.path.exists(f"/proc/{pid}") for pid in children):
-            time.sleep(0.1)
-        self.assertFalse([pid for pid in children if os.path.exists(f"/proc/{pid}")
-                          and "Z" not in open(f"/proc/{pid}/stat").read().split()[2]])
+        for child in children:
+            child.join(timeout=10)
+            self.assertFalse(child.is_alive(), child.pid)
 
     def test_task_seeds_are_stable_and_distinct(self):
         self.assertEqual(task_seed(5, "D", "Base04", 3), task_seed(5, "D", "Base04", 3))

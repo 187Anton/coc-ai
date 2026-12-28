@@ -133,6 +133,8 @@ def ancestors():
 
 def active_training():
     """Other Python processes that run training, evaluation or benchmark scripts."""
+    if not Path("/proc").is_dir():
+        return None
     found, own = [], ancestors()
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit() or int(entry.name) in own:
@@ -417,7 +419,7 @@ def run_task(context, task):
                 python_cpu_s=cpu, worker_cpu_s=(worker_after.get("cpuNs", 0) - worker_before.get("cpuNs", 0)) / 1e9,
                 steps=steps, decisions=decisions, outcome=outcome,
                 outcome_digest=digest_outcome(outcome), counters=counters,
-                python_peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+                python_peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // (1024 if sys.platform == "darwin" else 1),
                 worker_peak_rss_kib=worker_after.get("peakRssKiB"), pid=os.getpid())
 
 
@@ -459,7 +461,7 @@ def summarize(rows, wall, jiffies, workers):
         for key, value in row["counters"].items():
             counters[key] = counters.get(key, 0) + value
     battles = len(rows)
-    busy_cpu_s = (total - idle) / hertz
+    busy_cpu_s = (total - idle) / hertz if total else None
     return dict(
         battles=battles, workers=workers, wall_s=wall,
         battles_per_s=battles / wall if wall else None,
@@ -472,7 +474,7 @@ def summarize(rows, wall, jiffies, workers):
         worker_cpu_s_per_battle=statistics.mean(row["worker_cpu_s"] for row in rows) if rows else None,
         native_simulation_s_per_battle=counters.get("native_simulation_us", 0) / 1e6 / battles if battles else None,
         system_busy_cpu_s=busy_cpu_s, system_cpu_utilization=(total - idle) / total if total else None,
-        system_busy_cpu_s_per_battle=busy_cpu_s / battles if battles else None,
+        system_busy_cpu_s_per_battle=busy_cpu_s / battles if battles and total else None,
         python_peak_rss_kib=max((row["python_peak_rss_kib"] for row in rows), default=None),
         worker_peak_rss_kib=max((row["worker_peak_rss_kib"] or 0 for row in rows), default=None),
         counters=counters, counters_per_battle={k: v / battles for k, v in counters.items()} if battles else {},
@@ -931,10 +933,12 @@ def write_outputs(report, out):
     lines += ["| Mode | Variant | Workers | Battles | Battles/s | Steps/s | Median s | P95 s | Python CPU s | "
               "Worker CPU s | CPU use | Identical |", "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|"]
     for row in report["runs"] + report["components"]:
+        usage = row["system_cpu_utilization"]
+        percentage = f"{usage:.0%}" if usage is not None else "unknown"
         lines.append(f"| {row['mode']} | {row.get('variant', 'optimized')} | {row['workers']} | {row['battles']} | "
                      f"{row['battles_per_s']:.3f} | {row['steps_per_s']:.1f} | {row['battle_s_median']:.3f} | "
                      f"{row['battle_s_p95']:.3f} | {row['python_cpu_s_per_battle']:.3f} | "
-                     f"{row['worker_cpu_s_per_battle']:.3f} | {row['system_cpu_utilization']:.0%} | "
+                     f"{row['worker_cpu_s_per_battle']:.3f} | {percentage} | "
                      f"{row.get('identical_to_first_configuration', row.get('identical_to_original'))} |")
     if report.get("inference"):
         lines += ["", "## Inference", "", "| Threads | Batch | Forward ms | Decisions/s |", "|---:|---:|---:|---:|"]
@@ -1006,6 +1010,8 @@ def main(argv=None):
     if args.out.exists() and any(args.out.iterdir()):
         parser.error(f"{args.out} is not empty; use a new output directory")
     busy = active_training()
+    if busy is None and not args.allow_busy:
+        parser.error("Cannot check running jobs without /proc. Check manually before using --allow-busy.")
     if busy and not args.allow_busy:
         parser.error(f"Active training or benchmark processes found, measurements would interfere: {busy}")
     report = dict(environment=environment(args.engine), arguments={k: str(v) if isinstance(v, Path) else v
